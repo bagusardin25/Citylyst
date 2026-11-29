@@ -1,0 +1,306 @@
+/**
+ * Citylyst domain contract shared by the frontend and the FastAPI backend.
+ * Mirrors docs/frontend-plan.md §6. Runtime validation lives in
+ * `src/lib/api/schemas.ts`; keep the two files in lockstep.
+ */
+
+export type AppMode = "recommend" | "inspect_point" | "find_location";
+export type CompetitionPattern = "dispersed" | "clustered";
+export type UserFitLevel = "good_fit" | "conditional_fit" | "low_fit";
+export type ConfidenceLevel = "high" | "medium" | "low";
+export type PermitRiskLevel = "low" | "medium_low" | "medium_high" | "high";
+export type ZoningStatus = "allowed" | "restricted" | "not_available";
+export type DataMode = "mock" | "live";
+
+/** `[lng, lat]`, GeoJSON order. */
+export type LngLat = [number, number];
+
+export interface SourceCitation {
+  /** e.g. "Overture Maps Places" */
+  source: string;
+  /** e.g. "CDLA Permissive 2.0" */
+  license: string;
+  /** e.g. "2026-10" */
+  as_of: string;
+  url?: string;
+}
+
+export type AgentToolName =
+  | "get_city_profile"
+  | "get_demand"
+  | "get_competitors"
+  | "get_anchors"
+  | "score_locations"
+  | "get_similar_areas"
+  | "get_saturated"
+  | "check_permit"
+  | "required_customers"
+  | "compare";
+
+export interface MapAction {
+  type: "fly_to" | "highlight_cells" | "show_peers";
+  target?: LngLat;
+  zoom?: number;
+  h3_cells?: string[];
+  /** Which business layer the map should switch to, if any. */
+  business_id?: string;
+}
+
+export interface AgentStepEvent {
+  step_id: string;
+  index: number;
+  tool: AgentToolName;
+  status: "running" | "done" | "error";
+  /** Human-readable log line, e.g. `get_city_profile(Surabaya)` */
+  label: string;
+  /** e.g. "12 peer areas avg 5.1 vs 1 actual" */
+  summary?: string;
+  duration_ms?: number;
+  /** Map choreography hook. */
+  map_action?: MapAction;
+  /** Raw tool payload, shown in the UI as an audit trail. */
+  raw_output?: Record<string, unknown>;
+}
+
+export interface RecommendationItem {
+  id: string;
+  rank: number;
+  business_id: string;
+  business_name: string;
+  area_name: string;
+  h3_index: string;
+  centroid: LngLat;
+  catchment_radius_m: number;
+  competition_pattern: CompetitionPattern;
+  scores: {
+    /** 0–100, scaled per city. */
+    feasibility: number;
+    feasibility_percentile: number;
+    /** Wajar(h, b) */
+    expected_count: number;
+    /** Ada(h, b) */
+    existing_count: number;
+    /** Wajar − Ada */
+    gap: number;
+  };
+  confidence: {
+    level: ConfidenceLevel;
+    reason: string;
+  };
+  user_fit: {
+    level: UserFitLevel;
+    reasons: string[];
+  };
+  comparable_areas: {
+    peer_count: number;
+    peer_avg_existing: number;
+    peer_cells: { h3_index: string; area_name: string; existing: number; centroid: LngLat }[];
+    top_factors: { factor: string; weight_pct: number; value_label: string }[];
+  };
+  risks: string[];
+  permit: {
+    kbli_code: string;
+    kbli_title: string;
+    risk_level: PermitRiskLevel;
+    license_summary: string;
+    special_requirements: { text: string; source_url?: string }[];
+    zoning_status: ZoningStatus;
+    gistaru_url: string;
+  };
+  break_even_defaults: {
+    catchment_population: number;
+    initial_capital_idr: number;
+    monthly_rent_idr: number;
+    other_monthly_costs_idr: number;
+    avg_ticket_idr: number;
+    gross_margin_pct: number;
+    payback_months: number;
+    open_days_per_month: number;
+    /** Per-field provenance: the literal "assumption" or a source name. */
+    assumptions_meta: Record<string, "assumption" | string>;
+  };
+  citations: SourceCitation[];
+}
+
+export interface SaturatedItem {
+  id: string;
+  business_id: string;
+  business_name: string;
+  area_name: string;
+  h3_index: string;
+  centroid: LngLat;
+  expected_count: number;
+  existing_count: number;
+  gap: number;
+  note: string;
+}
+
+export type TimeAvailability = "full_time" | "part_time" | "passive";
+export type RiskTolerance = "low" | "medium" | "high";
+
+export interface UserProfile {
+  skills: string[];
+  time: TimeAvailability | null;
+  risk: RiskTolerance | null;
+}
+
+export interface AgentRunRequest {
+  mode: AppMode;
+  city: string;
+  query_text?: string;
+  budget_idr: number;
+  /** M1: optional home pin. */
+  home?: LngLat;
+  max_distance_km?: number;
+  /** M2: business to locate. */
+  business_id?: string;
+  /** M3: the inspected point. */
+  point?: LngLat;
+  profile: UserProfile;
+}
+
+export interface AgentSynthesis {
+  text: string;
+  /** Pills that link the narrative back to the tool output it came from. */
+  citations: { step_id: string; label: string }[];
+  /** Numbers in the narrative the server could not match to tool output. */
+  flagged_numbers: string[];
+  /** "template" = deterministic fixture text, "llm" = live model output. */
+  origin: "template" | "llm";
+}
+
+export interface AgentRunResult {
+  run_id: string;
+  mode: AppMode;
+  city: string;
+  request: AgentRunRequest;
+  /** Business whose gap layer the map should show by default. */
+  heatmap_business_id: string | null;
+  recommendations: RecommendationItem[];
+  avoid: SaturatedItem[];
+  synthesis: AgentSynthesis | null;
+  inspected_point?: {
+    h3_index: string;
+    centroid: LngLat;
+    area_name: string;
+    in_coverage: boolean;
+  };
+  /** Present when filters left nothing to rank. Never an empty screen. */
+  empty?: {
+    reason: string;
+    suggestions: string[];
+  };
+}
+
+export type AgentStreamEvent =
+  | { type: "step"; data: AgentStepEvent }
+  | { type: "result"; data: AgentRunResult }
+  | { type: "error"; data: { message: string } };
+
+export interface HexCell {
+  h3_index: string;
+  area_name: string;
+  feasibility: number;
+  expected_count: number;
+  existing_count: number;
+  gap: number;
+  /** Passed the feasibility threshold (top quartile of the city). */
+  eligible: boolean;
+  confidence: ConfidenceLevel;
+}
+
+export interface CellLayerResponse {
+  city: string;
+  business_id: string;
+  /** Percentile (0–100) a cell must reach to be rankable. */
+  feasibility_threshold_pct: number;
+  cells: HexCell[];
+}
+
+export interface BusinessType {
+  id: string;
+  name: string;
+  short_name: string;
+  kbli_code: string;
+  competition_pattern: CompetitionPattern;
+  catchment_radius_m: number;
+  capital_min_idr: number;
+  capital_max_idr: number;
+  segment_label: string;
+}
+
+export type AnchorType = "campus" | "station" | "hospital" | "market" | "mall" | "office";
+
+export interface AnchorPoint {
+  id: string;
+  name: string;
+  type: AnchorType;
+  position: LngLat;
+}
+
+export interface PoiPoint {
+  id: string;
+  label: string;
+  position: LngLat;
+  h3_index: string;
+}
+
+export interface CityProfile {
+  id: string;
+  name: string;
+  center: LngLat;
+  zoom: number;
+  cell_count: number;
+  population: number;
+  h3_resolution: number;
+  data_layers: string[];
+  area_names: { name: string; position: LngLat }[];
+}
+
+export interface HoldoutSeries {
+  key: "model" | "population" | "random";
+  label: string;
+  recall_pct: number[];
+}
+
+export interface HoldoutReport {
+  /** "fixture" until the real holdout run has been measured. */
+  status: "fixture" | "measured";
+  business_scope: string;
+  holdout_share_pct: number;
+  k_values: number[];
+  series: HoldoutSeries[];
+  headline: {
+    k: number;
+    model_recall_pct: number;
+    population_recall_pct: number;
+    random_recall_pct: number;
+    lift_vs_population: number;
+  };
+  note: string;
+}
+
+export interface DataCoverageRow {
+  category: string;
+  overture: number;
+  foursquare: number;
+  osm: number;
+  merged: number;
+}
+
+export interface DataSourceInfo {
+  name: string;
+  provides: string;
+  license: string;
+  as_of: string;
+  url: string;
+}
+
+export interface MethodologyReport {
+  holdout: HoldoutReport;
+  coverage: {
+    status: "fixture" | "measured";
+    rows: DataCoverageRow[];
+  };
+  sources: DataSourceInfo[];
+}
