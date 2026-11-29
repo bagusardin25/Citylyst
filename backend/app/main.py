@@ -1,0 +1,211 @@
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator
+from typing import get_args
+
+import numpy as np
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+
+from app import agent, engine
+from app.config import get_settings
+from app.schemas import (
+    AgentRunRequest,
+    AnchorPoint,
+    AnchorType,
+    BusinessType,
+    CellLayerResponse,
+    CityProfile,
+    CompareRequest,
+    DossierRequest,
+    PoiPoint,
+    RecommendationItem,
+)
+from app.store import RegionData, get_regions
+from pipeline.vocabulary import load_vocabulary, normalized_business_types
+
+settings = get_settings()
+
+app = FastAPI(
+    title="Citylyst API",
+    version="0.2.0",
+    description="Spatial scoring engine and agent for Citylyst. Numbers come from the offline pipeline; "
+    "the agent narrates them (template text in Phase 1, LLM from Phase 2).",
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
+
+
+def _region(city_id: str) -> RegionData:
+    region = get_regions().get(city_id)
+    if region is None:
+        raise HTTPException(404, f"Unknown city '{city_id}'. Available: {', '.join(get_regions()) or 'none'}")
+    return region
+
+
+def _business(region: RegionData, business_id: str) -> dict:
+    bt = region.business_types.get(business_id)
+    if bt is None:
+        raise HTTPException(404, f"Unknown business type '{business_id}'")
+    return bt
+
+
+def _jsonable(value):
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, np.generic):
+        return value.item()
+    return value
+
+
+@app.get("/health")
+def health() -> dict:
+    regions = get_regions()
+    return {
+        "status": "ok",
+        "regions": {rid: r.manifest["artifact_version"] for rid, r in regions.items()},
+    }
+
+
+@app.get("/cities")
+def cities() -> list[dict]:
+    return [{"id": r.id, "name": r.city["name"], "readiness": r.readiness["status"]} for r in get_regions().values()]
+
+
+@app.get("/cities/{city_id}", response_model=CityProfile)
+def city_profile(city_id: str) -> dict:
+    city = dict(_region(city_id).city)
+    city.pop("citations", None)
+    return city
+
+
+@app.get("/business-types", response_model=list[BusinessType])
+def business_types() -> list[dict]:
+    regions = list(get_regions().values())
+    if not regions:
+        return []
+    return [engine.business_type_out(bt) for bt in regions[0].business_types.values()]
+
+
+@app.get("/vocabulary")
+def vocabulary() -> dict:
+    """Controlled vocabulary: sectors, factor groups, drivers, anchor types, enums and unit conventions."""
+    return load_vocabulary()
+
+
+@app.get("/catalog/business-types")
+def business_catalog(sector: str | None = None) -> list[dict]:
+    """Every configured business type, normalised (canonical drivers, sector labels); `scored` tells whether
+    the pipeline produces scores for it yet."""
+    served = {bid for region in get_regions().values() for bid in region.business_types}
+    items = [dict(bt, scored=bt["business_id"] in served) for bt in normalized_business_types()]
+    return [bt for bt in items if sector is None or bt["sector"] == sector]
+
+
+MAP_ANCHOR_TYPES = set(get_args(AnchorType))
+
+
+@app.get("/cities/{city_id}/anchors", response_model=list[AnchorPoint])
+def anchors(city_id: str) -> list[dict]:
+    """The anchors drawn on the map (largest per type). The agent counts every anchor; see engine.anchors_near."""
+    region = _region(city_id)
+    shown = region.anchors[region.anchors["on_map"] & region.anchors["anchor_type"].isin(MAP_ANCHOR_TYPES)]
+    return [
+        {
+            "id": a.anchor_id,
+            "name": a.name if isinstance(a.name, str) else "Unnamed",
+            "type": a.anchor_type,
+            "position": (round(a.lon, 6), round(a.lat, 6)),
+        }
+        for a in shown.itertuples(index=False)
+    ]
+
+
+@app.get("/cities/{city_id}/cells", response_model=CellLayerResponse)
+def cells(city_id: str, business: str = Query(...)) -> dict:
+    region = _region(city_id)
+    _business(region, business)
+    frame = region.scores[business]
+    return {
+        "city": region.id,
+        "business_id": business,
+        "feasibility_threshold_pct": engine.FEASIBILITY_THRESHOLD_PCT,
+        "cells": [
+            {
+                "h3_index": cell,
+                "area_name": r.area_name,
+                "feasibility": round(float(r.feasibility)),
+                "expected_count": round(float(r.expected_count), 2),
+                "existing_count": int(round(r.existing_count)),
+                "gap": round(float(r.gap), 2),
+                "eligible": bool(r.eligible),
+                "confidence": r.confidence_level,
+            }
+            for cell, r in zip(frame.index, frame.itertuples(index=False), strict=True)
+        ],
+    }
+
+
+@app.get("/cities/{city_id}/competitors", response_model=list[PoiPoint])
+def competitors(city_id: str, business: str = Query(...)) -> list[dict]:
+    region = _region(city_id)
+    _business(region, business)
+    poi = region.poi[region.poi["business_id"] == business]
+    return [
+        {
+            "id": p.poi_id,
+            "label": p.name if isinstance(p.name, str) else "Unnamed",
+            "position": (round(p.lon, 6), round(p.lat, 6)),
+            "h3_index": p.h3_index,
+        }
+        for p in poi.itertuples(index=False)
+    ]
+
+
+# exclude_none: optional fields such as special_requirements[].source_url are omitted, not null.
+@app.post("/cities/{city_id}/dossier", response_model=RecommendationItem | None, response_model_exclude_none=True)
+def dossier(city_id: str, body: DossierRequest) -> dict | None:
+    region = _region(city_id)
+    _business(region, body.business_id)
+    return engine.build_item(region, body.business_id, body.h3_index, body.budget_idr, body.profile)
+
+
+@app.post("/cities/{city_id}/compare")
+def compare(city_id: str, body: CompareRequest) -> dict:
+    region = _region(city_id)
+    _business(region, body.business_id)
+    result = engine.compare(region, body.business_id, body.h3_a, body.h3_b, body.budget_idr, body.profile)
+    if result is None:
+        raise HTTPException(404, "One of the cells is not scored for this business type.")
+    return _jsonable(result)
+
+
+@app.get("/cities/{city_id}/methodology")
+def methodology(city_id: str) -> dict:
+    return _region(city_id).methodology
+
+
+@app.post("/agent/run")
+async def agent_run(body: AgentRunRequest) -> StreamingResponse:
+    region = _region(body.city)
+
+    async def events() -> AsyncIterator[str]:
+        try:
+            async for event in agent.stream(region, body):
+                yield f"event: {event['type']}\ndata: {json.dumps(_jsonable(event['data']), ensure_ascii=False)}\n\n"
+        except Exception as exc:  # surface failures to the timeline instead of a broken stream
+            message = {"message": f"The agent hit an internal error: {type(exc).__name__}."}
+            yield f"event: error\ndata: {json.dumps(message)}\n\n"
+            raise
+
+    return StreamingResponse(
+        events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    )
