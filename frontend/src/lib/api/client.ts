@@ -1,0 +1,226 @@
+import type { z } from "zod";
+import type {
+  AgentRunRequest,
+  AgentStreamEvent,
+  AnchorPoint,
+  BusinessType,
+  CellLayerResponse,
+  CityProfile,
+  DataMode,
+  MethodologyReport,
+  PoiPoint,
+  RecommendationItem,
+  UserProfile,
+} from "@/types/citylyst";
+import {
+  agentStreamEventSchema,
+  anchorPointSchema,
+  businessTypeSchema,
+  cellLayerResponseSchema,
+  cityProfileSchema,
+  methodologyReportSchema,
+  poiPointSchema,
+  recommendationItemSchema,
+} from "./schemas";
+
+/**
+ * Single data boundary for the app.
+ *
+ *   NEXT_PUBLIC_DATA_MODE=mock  → seeded fixture in `src/lib/mock` (default)
+ *   NEXT_PUBLIC_DATA_MODE=live  → FastAPI at NEXT_PUBLIC_API_BASE_URL
+ *
+ * Both paths return the same contract, and live responses are Zod-parsed
+ * before the UI sees them. Components never branch on the data mode — only the
+ * `DEV FIXTURE` badge does.
+ */
+export const DATA_MODE: DataMode = process.env.NEXT_PUBLIC_DATA_MODE === "live" ? "live" : "mock";
+export const IS_FIXTURE = DATA_MODE === "mock";
+
+const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(/\/$/, "");
+const CITY = "surabaya";
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
+  if (!API_BASE) {
+    throw new ApiError("Live mode is on but NEXT_PUBLIC_API_BASE_URL is not set.");
+  }
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: { Accept: "application/json", ...init?.headers },
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new ApiError("Could not reach the Citylyst API. Check your connection and try again.");
+  }
+  if (!response.ok) {
+    throw new ApiError(`The Citylyst API answered with an error (${response.status}).`, response.status);
+  }
+  const parsed = schema.safeParse(await response.json());
+  if (!parsed.success) {
+    throw new ApiError("The API response did not match the expected contract.");
+  }
+  return parsed.data;
+}
+
+const engine = () => import("@/lib/mock/engine");
+
+const cellLayerCache = new Map<string, Promise<CellLayerResponse>>();
+const competitorCache = new Map<string, Promise<PoiPoint[]>>();
+
+function cached<T>(cache: Map<string, Promise<T>>, key: string, load: () => Promise<T>): Promise<T> {
+  let hit = cache.get(key);
+  if (!hit) {
+    hit = load().catch((error) => {
+      cache.delete(key);
+      throw error;
+    });
+    cache.set(key, hit);
+  }
+  return hit;
+}
+
+export interface DossierParams {
+  h3_index: string;
+  business_id: string;
+  budget_idr: number;
+  profile: UserProfile;
+}
+
+export const api = {
+  async cityProfile(): Promise<CityProfile> {
+    if (IS_FIXTURE) return (await engine()).mockCityProfile();
+    return request(`/cities/${CITY}`, cityProfileSchema);
+  },
+
+  async businessTypes(): Promise<BusinessType[]> {
+    if (IS_FIXTURE) return (await engine()).mockBusinessTypes();
+    return request(`/business-types`, businessTypeSchema.array());
+  },
+
+  async anchors(): Promise<AnchorPoint[]> {
+    if (IS_FIXTURE) return (await engine()).mockAnchors();
+    return request(`/cities/${CITY}/anchors`, anchorPointSchema.array());
+  },
+
+  cellLayer(businessId: string): Promise<CellLayerResponse> {
+    return cached(cellLayerCache, businessId, async () => {
+      if (IS_FIXTURE) return (await engine()).mockCellLayer(businessId);
+      return request(`/cities/${CITY}/cells?business=${encodeURIComponent(businessId)}`, cellLayerResponseSchema);
+    });
+  },
+
+  competitors(businessId: string): Promise<PoiPoint[]> {
+    return cached(competitorCache, businessId, async () => {
+      if (IS_FIXTURE) return (await engine()).mockCompetitors(businessId);
+      return request(
+        `/cities/${CITY}/competitors?business=${encodeURIComponent(businessId)}`,
+        poiPointSchema.array(),
+      );
+    });
+  },
+
+  /** Full dossier for any hexagon × business — used when a cell is clicked on the map. */
+  async dossier(params: DossierParams, signal?: AbortSignal): Promise<RecommendationItem | null> {
+    if (IS_FIXTURE) return (await engine()).mockDossier(params);
+    return request(`/cities/${CITY}/dossier`, recommendationItemSchema.nullable(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+      signal,
+    });
+  },
+
+  async methodology(): Promise<MethodologyReport> {
+    if (IS_FIXTURE) return (await engine()).mockMethodology();
+    return request(`/cities/${CITY}/methodology`, methodologyReportSchema);
+  },
+
+  /**
+   * Runs the agent and streams its tool calls. Resolves once the stream ends;
+   * rejects with `AbortError` if cancelled, or `ApiError` on transport failure.
+   */
+  async streamAgentRun(
+    req: AgentRunRequest,
+    onEvent: (event: AgentStreamEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (IS_FIXTURE) {
+      const { mockAgentStream } = await engine();
+      for await (const event of mockAgentStream(req, signal)) {
+        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        onEvent(event);
+      }
+      return;
+    }
+
+    if (!API_BASE) throw new ApiError("Live mode is on but NEXT_PUBLIC_API_BASE_URL is not set.");
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE}/agent/run`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+        body: JSON.stringify(req),
+        signal,
+      });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") throw error;
+      throw new ApiError("Could not reach the agent service. Check your connection and try again.");
+    }
+    if (!response.ok || !response.body) {
+      throw new ApiError(`The agent service answered with an error (${response.status}).`, response.status);
+    }
+    for await (const message of readSse(response.body)) {
+      let payload: unknown;
+      try {
+        payload = JSON.parse(message.data);
+      } catch {
+        throw new ApiError("The agent stream sent malformed JSON.");
+      }
+      const parsed = agentStreamEventSchema.safeParse({ type: message.event, data: payload });
+      if (!parsed.success) throw new ApiError("An agent event did not match the expected contract.");
+      onEvent(parsed.data);
+    }
+  },
+};
+
+/** Minimal Server-Sent Events reader over a fetch `ReadableStream`. */
+async function* readSse(
+  body: ReadableStream<Uint8Array>,
+): AsyncGenerator<{ event: string; data: string }, void, void> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary !== -1) {
+        const block = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        let event = "message";
+        const data: string[] = [];
+        for (const line of block.split("\n")) {
+          if (line.startsWith("event:")) event = line.slice(6).trim();
+          else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+        }
+        if (data.length > 0) yield { event, data: data.join("\n") };
+        boundary = buffer.indexOf("\n\n");
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}

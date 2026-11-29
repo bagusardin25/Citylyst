@@ -1,0 +1,377 @@
+import { create } from "zustand";
+import { ApiError, api } from "@/lib/api/client";
+import { playSfx, setSfxEnabled } from "@/lib/sound/sfx";
+import type {
+  AgentRunRequest,
+  AgentRunResult,
+  AgentStepEvent,
+  AppMode,
+  LngLat,
+  MapAction,
+  RecommendationItem,
+  RiskTolerance,
+  TimeAvailability,
+  UserProfile,
+} from "@/types/citylyst";
+
+export interface CameraCommand {
+  center: LngLat;
+  zoom: number;
+  /** Extra bearing applied on top of the current 2D/3D pose. */
+  bearing?: number;
+  nonce: number;
+}
+
+export type RunStatus = "idle" | "running" | "done" | "error";
+
+export const MR_A_PRESET = {
+  label: "Mr. A — IDR 50M",
+  queryText: "I was just laid off and have Rp50M in severance. What business should I open in Surabaya?",
+  budgetIdr: 50_000_000,
+} as const;
+
+const CITY = "surabaya";
+const CITY_CENTER: LngLat = [112.722, -7.274];
+const CITY_ZOOM = 11.15;
+
+interface WorkspaceState {
+  mode: AppMode;
+  view3d: boolean;
+  sfxEnabled: boolean;
+  showCompetitors: boolean;
+  showAnchors: boolean;
+  showPeers: boolean;
+
+  // Composer
+  queryText: string;
+  budgetIdr: number;
+  home: LngLat | null;
+  homeLabel: string | null;
+  maxDistanceKm: number;
+  pinMode: boolean;
+  profile: UserProfile;
+  findBusinessId: string | null;
+
+  // Agent run
+  runStatus: RunStatus;
+  steps: AgentStepEvent[];
+  runError: string | null;
+  lastRequest: AgentRunRequest | null;
+  result: AgentRunResult | null;
+  notice: string | null;
+  /** Timeline row whose raw tool output is expanded. */
+  openStepId: string | null;
+
+  // Map + selection
+  heatmapBusinessId: string | null;
+  selected: RecommendationItem | null;
+  selecting: boolean;
+  hoveredRecId: string | null;
+  peerFlash: { origin: LngLat; cells: string[] } | null;
+  inspectPoint: LngLat | null;
+  camera: CameraCommand | null;
+  compare: [RecommendationItem, RecommendationItem] | null;
+
+  setMode: (mode: AppMode) => void;
+  toggle3d: () => void;
+  toggleSfx: () => void;
+  setLayer: (layer: "showCompetitors" | "showAnchors" | "showPeers", value: boolean) => void;
+
+  setQueryText: (text: string) => void;
+  setBudget: (idr: number) => void;
+  setHome: (home: LngLat | null, label?: string | null) => void;
+  setMaxDistance: (km: number) => void;
+  setPinMode: (on: boolean) => void;
+  toggleSkill: (skill: string) => void;
+  setTime: (time: TimeAvailability | null) => void;
+  setRisk: (risk: RiskTolerance | null) => void;
+  applyMrAPreset: () => void;
+
+  run: (overrides?: Partial<AgentRunRequest>) => Promise<void>;
+  retry: () => Promise<void>;
+  cancelRun: () => void;
+  inspectAt: (point: LngLat) => Promise<void>;
+  findLocationsFor: (businessId: string) => Promise<void>;
+
+  selectRecommendation: (item: RecommendationItem | null) => void;
+  selectCell: (h3Index: string, businessOverride?: string) => Promise<void>;
+  setHoveredRec: (id: string | null) => void;
+  flyTo: (center: LngLat, zoom: number, bearing?: number) => void;
+  resetCamera: () => void;
+  openCompare: (a: RecommendationItem, b: RecommendationItem) => void;
+  closeCompare: () => void;
+  setNotice: (notice: string | null) => void;
+  toggleStep: (stepId: string) => void;
+  /** Open a step's raw output and scroll it into view (used by synthesis citations). */
+  focusStep: (stepId: string) => void;
+}
+
+let controller: AbortController | null = null;
+let cameraNonce = 0;
+
+const emptyProfile: UserProfile = { skills: [], time: null, risk: null };
+
+export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
+  function applyMapAction(action: MapAction | undefined): void {
+    if (!action) return;
+    if (action.type === "fly_to" && action.target) {
+      get().flyTo(action.target, action.zoom ?? CITY_ZOOM);
+    } else if (action.type === "highlight_cells") {
+      if (action.business_id) set({ heatmapBusinessId: action.business_id });
+    } else if (action.type === "show_peers" && action.target && action.h3_cells) {
+      set({ peerFlash: { origin: action.target, cells: action.h3_cells } });
+    }
+  }
+
+  async function execute(request: AgentRunRequest): Promise<void> {
+    controller?.abort();
+    const local = new AbortController();
+    controller = local;
+    set({
+      runStatus: "running",
+      steps: [],
+      runError: null,
+      lastRequest: request,
+      result: null,
+      selected: null,
+      peerFlash: null,
+      notice: null,
+      compare: null,
+      pinMode: false,
+      openStepId: null,
+    });
+
+    try {
+      await api.streamAgentRun(
+        request,
+        (event) => {
+          if (local.signal.aborted) return;
+          if (event.type === "step") {
+            const step = event.data;
+            set((state) => {
+              const existing = state.steps.findIndex((s) => s.step_id === step.step_id);
+              const steps = [...state.steps];
+              if (existing === -1) steps.push(step);
+              else steps[existing] = step;
+              return { steps };
+            });
+            if (step.status === "done") {
+              playSfx("step");
+              applyMapAction(step.map_action);
+            }
+          } else if (event.type === "result") {
+            const result = event.data;
+            set({
+              result,
+              runStatus: "done",
+              peerFlash: null,
+              heatmapBusinessId: result.heatmap_business_id ?? get().heatmapBusinessId,
+            });
+            playSfx("ready");
+          } else {
+            set({ runStatus: "error", runError: event.data.message });
+          }
+        },
+        local.signal,
+      );
+      // A stream that ends without a result or an error is still a failure.
+      if (!local.signal.aborted && get().runStatus === "running") {
+        set({ runStatus: "error", runError: "The agent stopped before returning a result." });
+      }
+    } catch (error) {
+      if (local.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) return;
+      set({
+        runStatus: "error",
+        runError:
+          error instanceof ApiError
+            ? error.message
+            : "Something went wrong while running the analysis. Your map and inputs are untouched.",
+      });
+    }
+  }
+
+  return {
+    mode: "recommend",
+    view3d: false,
+    sfxEnabled: false,
+    showCompetitors: true,
+    showAnchors: true,
+    showPeers: false,
+
+    queryText: "",
+    budgetIdr: 50_000_000,
+    home: null,
+    homeLabel: null,
+    maxDistanceKm: 3,
+    pinMode: false,
+    profile: emptyProfile,
+    findBusinessId: null,
+
+    runStatus: "idle",
+    steps: [],
+    runError: null,
+    lastRequest: null,
+    result: null,
+    notice: null,
+    openStepId: null,
+
+    heatmapBusinessId: null,
+    selected: null,
+    selecting: false,
+    hoveredRecId: null,
+    peerFlash: null,
+    inspectPoint: null,
+    camera: null,
+    compare: null,
+
+    setMode: (mode) => {
+      if (mode === get().mode) return;
+      controller?.abort();
+      playSfx("tick");
+      set({
+        mode,
+        pinMode: false,
+        runStatus: "idle",
+        steps: [],
+        runError: null,
+        result: null,
+        selected: null,
+        peerFlash: null,
+        notice: null,
+        compare: null,
+        inspectPoint: null,
+        showPeers: false,
+      });
+    },
+    toggle3d: () => {
+      playSfx("tick");
+      set((state) => ({ view3d: !state.view3d }));
+    },
+    toggleSfx: () => {
+      const next = !get().sfxEnabled;
+      setSfxEnabled(next);
+      set({ sfxEnabled: next });
+      playSfx("tick");
+    },
+    setLayer: (layer, value) => set({ [layer]: value } as Pick<WorkspaceState, typeof layer>),
+
+    setQueryText: (queryText) => set({ queryText }),
+    setBudget: (budgetIdr) => set({ budgetIdr }),
+    setHome: (home, label = null) => set({ home, homeLabel: home ? label : null, pinMode: false }),
+    setMaxDistance: (maxDistanceKm) => set({ maxDistanceKm }),
+    setPinMode: (pinMode) => set({ pinMode }),
+    toggleSkill: (skill) =>
+      set((state) => {
+        const has = state.profile.skills.includes(skill);
+        return {
+          profile: {
+            ...state.profile,
+            skills: has ? state.profile.skills.filter((s) => s !== skill) : [...state.profile.skills, skill],
+          },
+        };
+      }),
+    setTime: (time) => set((state) => ({ profile: { ...state.profile, time } })),
+    setRisk: (risk) => set((state) => ({ profile: { ...state.profile, risk } })),
+    applyMrAPreset: () =>
+      set({
+        mode: "recommend",
+        queryText: MR_A_PRESET.queryText,
+        budgetIdr: MR_A_PRESET.budgetIdr,
+        home: null,
+        homeLabel: null,
+        profile: emptyProfile,
+      }),
+
+    run: async (overrides) => {
+      const state = get();
+      const request: AgentRunRequest = {
+        mode: state.mode,
+        city: CITY,
+        query_text: state.queryText.trim() || undefined,
+        budget_idr: state.budgetIdr,
+        home: state.mode === "recommend" && state.home ? state.home : undefined,
+        max_distance_km: state.mode === "recommend" && state.home ? state.maxDistanceKm : undefined,
+        business_id: state.mode === "find_location" ? (state.findBusinessId ?? undefined) : undefined,
+        point: state.mode === "inspect_point" ? (state.inspectPoint ?? undefined) : undefined,
+        profile: state.profile,
+        ...overrides,
+      };
+      await execute(request);
+    },
+    retry: async () => {
+      const last = get().lastRequest;
+      if (last) await execute(last);
+    },
+    cancelRun: () => {
+      controller?.abort();
+      if (get().runStatus === "running") set({ runStatus: "idle", steps: [] });
+    },
+    inspectAt: async (point) => {
+      playSfx("tick");
+      set({ inspectPoint: point });
+      await get().run({ mode: "inspect_point", point });
+    },
+    findLocationsFor: async (businessId) => {
+      playSfx("tick");
+      set({ findBusinessId: businessId, heatmapBusinessId: businessId });
+      await get().run({ mode: "find_location", business_id: businessId });
+    },
+
+    selectRecommendation: (item) => {
+      if (!item) {
+        set({ selected: null, showPeers: false });
+        return;
+      }
+      playSfx("tick");
+      set({ selected: item, heatmapBusinessId: item.business_id, showPeers: false, peerFlash: null });
+      get().flyTo(item.centroid, 14.4, 15);
+    },
+    selectCell: async (h3Index, businessOverride) => {
+      const state = get();
+      const businessId = businessOverride ?? state.heatmapBusinessId;
+      if (!businessId) return;
+      if (businessOverride) set({ heatmapBusinessId: businessOverride });
+      const ranked = state.result?.recommendations.find(
+        (r) => r.h3_index === h3Index && r.business_id === businessId,
+      );
+      if (ranked) {
+        state.selectRecommendation(ranked);
+        return;
+      }
+      set({ selecting: true });
+      try {
+        const item = await api.dossier({
+          h3_index: h3Index,
+          business_id: businessId,
+          budget_idr: state.budgetIdr,
+          profile: state.profile,
+        });
+        if (item) {
+          playSfx("tick");
+          set({ selected: item, showPeers: false, peerFlash: null });
+          // Jumping to a cell from a list (not from a map click) needs the camera to follow.
+          if (businessOverride) get().flyTo(item.centroid, 14.4, 15);
+        }
+      } catch {
+        set({ notice: "Could not load that hexagon. Try again." });
+      } finally {
+        set({ selecting: false });
+      }
+    },
+    setHoveredRec: (hoveredRecId) => set({ hoveredRecId }),
+    flyTo: (center, zoom, bearing) => set({ camera: { center, zoom, bearing, nonce: ++cameraNonce } }),
+    resetCamera: () => get().flyTo(CITY_CENTER, CITY_ZOOM),
+    openCompare: (a, b) => set({ compare: [a, b] }),
+    closeCompare: () => set({ compare: null }),
+    setNotice: (notice) => set({ notice }),
+    toggleStep: (stepId) => set((state) => ({ openStepId: state.openStepId === stepId ? null : stepId })),
+    focusStep: (stepId) => {
+      set({ openStepId: stepId });
+      if (typeof document !== "undefined") {
+        requestAnimationFrame(() =>
+          document.getElementById(`step-${stepId}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
+        );
+      }
+    },
+  };
+});
