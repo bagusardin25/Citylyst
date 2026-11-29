@@ -1,0 +1,174 @@
+"use client";
+
+import { useId, useMemo, useState } from "react";
+import { RotateCcw } from "lucide-react";
+import { SourceTag } from "@/components/blueprint/primitives";
+import { requiredCustomers, type BreakEvenInputs } from "@/lib/breakEven";
+import { formatDistance, formatIdr, formatInt, formatPct, formatUsdApprox } from "@/lib/format";
+
+type SliderKey = "monthly_rent_idr" | "avg_ticket_idr" | "gross_margin_pct" | "payback_months";
+
+const SLIDERS: {
+  key: SliderKey;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  format: (value: number) => string;
+  hint?: (value: number) => string;
+}[] = [
+  {
+    key: "monthly_rent_idr",
+    label: "Monthly rent",
+    min: 500_000,
+    max: 15_000_000,
+    step: 250_000,
+    format: (v) => formatIdr(v),
+    hint: (v) => formatUsdApprox(v),
+  },
+  {
+    key: "avg_ticket_idr",
+    label: "Avg. ticket size",
+    min: 5_000,
+    max: 150_000,
+    step: 1_000,
+    format: (v) => formatIdr(v, { compact: false }),
+    hint: (v) => formatUsdApprox(v),
+  },
+  { key: "gross_margin_pct", label: "Gross margin", min: 5, max: 80, step: 1, format: (v) => `${v}%` },
+  { key: "payback_months", label: "Payback target", min: 6, max: 48, step: 1, format: (v) => `${v} months` },
+];
+
+function AssumptionSlider({
+  config,
+  value,
+  source,
+  onChange,
+}: {
+  config: (typeof SLIDERS)[number];
+  value: number;
+  source: string;
+  onChange: (value: number) => void;
+}) {
+  const id = useId();
+  const clamped = Math.min(config.max, Math.max(config.min, value));
+  return (
+    <div>
+      <div className="flex items-center gap-2">
+        <label htmlFor={id} className="min-w-0 flex-1 truncate text-[12.5px] text-ink-2">
+          {config.label}
+        </label>
+        <SourceTag source={source} />
+        <output htmlFor={id} className="shrink-0 font-mono text-[12.5px] font-medium text-ink">
+          {config.format(value)}
+        </output>
+      </div>
+      <input
+        id={id}
+        type="range"
+        min={config.min}
+        max={config.max}
+        step={config.step}
+        value={clamped}
+        onChange={(event) => onChange(Number(event.target.value))}
+        aria-valuetext={config.format(value)}
+        className="bp-range"
+        style={{ ["--fill" as string]: `${((clamped - config.min) / (config.max - config.min)) * 100}%` }}
+      />
+      {config.hint && <p className="-mt-0.5 text-right font-mono text-[10px] text-ink-3">{config.hint(value)}</p>}
+    </div>
+  );
+}
+
+/**
+ * Reverse break-even: how many customers a day this business would *need*.
+ * Recomputed synchronously on every slider tick — pure arithmetic, no network.
+ */
+export function BreakEvenCalc({
+  defaults,
+  catchmentRadiusM,
+}: {
+  defaults: BreakEvenInputs;
+  catchmentRadiusM: number;
+}) {
+  const [inputs, setInputs] = useState<BreakEvenInputs>(defaults);
+  const result = useMemo(() => requiredCustomers(inputs), [inputs]);
+  const meta = defaults.assumptions_meta;
+  const changed = SLIDERS.some((slider) => inputs[slider.key] !== defaults[slider.key]);
+  const shareWidth = Math.min(100, result.sharePct * 20); // bar spans 0–5% of the catchment
+
+  return (
+    <div>
+      <div className="border border-strong bg-surface p-3">
+        <p className="flex items-baseline gap-2 font-mono leading-none" aria-live="polite">
+          <span className="text-[40px] font-semibold tracking-tight text-ink">{formatInt(Math.ceil(result.perDay))}</span>
+          <span className="text-[13px] text-ink-2">customers / day</span>
+        </p>
+        <p className="mt-2 text-[13px] leading-snug text-ink-2">
+          <span className="font-mono font-medium text-ink">{formatPct(result.sharePct, 2)}</span> of the{" "}
+          <span className="font-mono text-ink">{formatInt(inputs.catchment_population)}</span> residents within{" "}
+          {formatDistance(catchmentRadiusM)}, every open day, to pay back{" "}
+          <span className="font-mono text-ink">{formatIdr(inputs.initial_capital_idr)}</span> in{" "}
+          <span className="font-mono text-ink">{inputs.payback_months} months</span>.
+        </p>
+        <div className="mt-2.5" role="img" aria-label={`${formatPct(result.sharePct, 2)} of catchment residents`}>
+          <div className="relative h-1.5 bg-subtle">
+            <span className="absolute inset-y-0 left-0 bg-signal" style={{ width: `${shareWidth}%` }} />
+          </div>
+          <div className="mt-0.5 flex justify-between font-mono text-[10px] text-ink-3">
+            <span>0%</span>
+            <span>share of catchment residents</span>
+            <span>5%+</span>
+          </div>
+        </div>
+        <p className="mt-2 text-[11.5px] leading-snug text-ink-3">
+          This is what the business would need — not a forecast of who will come.
+        </p>
+      </div>
+
+      <div className="mt-3 space-y-2.5">
+        {SLIDERS.map((slider) => (
+          <AssumptionSlider
+            key={slider.key}
+            config={slider}
+            value={inputs[slider.key]}
+            source={meta[slider.key] ?? "assumption"}
+            onChange={(value) => setInputs((current) => ({ ...current, [slider.key]: value }))}
+          />
+        ))}
+      </div>
+
+      <dl className="mt-3 space-y-1 border-t border-hairline pt-2">
+        {[
+          { label: "Start-up capital", value: formatIdr(inputs.initial_capital_idr), source: meta.initial_capital_idr },
+          { label: "Other monthly costs", value: formatIdr(inputs.other_monthly_costs_idr), source: meta.other_monthly_costs_idr },
+          { label: "Open days / month", value: String(inputs.open_days_per_month), source: meta.open_days_per_month },
+          { label: "Catchment residents", value: formatInt(inputs.catchment_population), source: meta.catchment_population },
+        ].map((row) => (
+          <div key={row.label} className="flex items-center gap-2">
+            <dt className="min-w-0 flex-1 truncate text-[12px] text-ink-2">{row.label}</dt>
+            <dd className="shrink-0">
+              <SourceTag source={row.source ?? "assumption"} />
+            </dd>
+            <dd className="w-[76px] shrink-0 text-right font-mono text-[12px] text-ink">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="mt-2.5 flex items-start gap-2">
+        <p className="min-w-0 flex-1 font-mono text-[10.5px] leading-relaxed text-ink-3">
+          (capital ÷ payback + rent + other costs) ÷ (ticket × margin × open days)
+        </p>
+        <button
+          type="button"
+          disabled={!changed}
+          onClick={() => setInputs(defaults)}
+          className="flex h-7 shrink-0 items-center gap-1 rounded-bp border border-hairline px-2 text-[12px] text-ink-2 hover:border-strong hover:text-ink disabled:opacity-40"
+        >
+          <RotateCcw aria-hidden size={11} strokeWidth={1.5} />
+          Reset
+        </button>
+      </div>
+    </div>
+  );
+}
