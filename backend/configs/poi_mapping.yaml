@@ -1,0 +1,228 @@
+# How raw POIs from each source map to Citylyst business types (pipeline step `classify`).
+#
+# Resolution order for one POI:
+#   1. substitutes: brand/name matches a chain or substitute class (e.g. Indomaret → minimarket_chain).
+#      These are not counted in any business type; they feed the substitute features later.
+#   2. category rules (strong): Overture taxonomy, OSM tags, Foursquare labels.
+#   3. ambiguous groups: a category that covers two types (hairdresser → barbershop or salon) is
+#      resolved by name keywords; otherwise it stays `ambiguous:<group>` and is reported, not counted.
+#   4. name rules (medium): Indonesian keywords for POIs whose category is generic or missing.
+#   5. otherwise `other`.
+#
+# Name patterns are Python regular expressions matched against the lower-cased name.
+# Foursquare labels are matched against the last segment of fsq_category_labels (verify once HF_TOKEN works).
+
+substitutes:
+  minimarket_chain:
+    label: Minimarket and supermarket chains (substitute for grocery and water refill)
+    names: ['\b(indomaret|alfamart|alfamidi|alfa ?express|lawson|circle ?k|family ?mart|super ?indo|hypermart|giant|transmart|carrefour|lotte ?(mart|grosir)|foodmart|ranch market|grand lucky|papaya|sakinah|bonnet|indogrosir|hero supermarket)\b']
+    osm: [{ shop: supermarket }]
+    overture: [supermarket]
+  fastfood_chain:
+    label: Fast-food chains (substitute for warung makan)
+    names: ['\b(kfc|mcdonald|mc ?donald|burger king|a&w|pizza hut|hokben|hoka hoka bento|richeese|solaria|wendy|mie gacoan|gacoan|domino|marugame|yoshinoya|subway|texas chicken|carl.?s jr)\b']
+  building_supply_chain:
+    label: Home-improvement chains (substitute for building supply)
+    names: ['\b(mitra ?10|depo bangunan|ace hardware|kawan lama)\b']
+  arcade_chain:
+    label: Mall arcade chains (substitute for PS rental)
+    names: ['\b(timezone|fun ?world|amazone|game master|kidzoona)\b']
+  internet_cafe:
+    label: Internet cafés (substitute for PS rental)
+    name_priority: low   # generic words: only applied when no business-type rule matched
+    names: ['\bwarnet\b', 'internet cafe']
+    osm: [{ amenity: internet_cafe }]
+    overture: [internet_cafe]
+  hotel:
+    label: Hotels (substitute for homestay, demand anchor)
+    name_priority: low
+    names: ['\b(hotel|resort)\b']
+    osm: [{ tourism: hotel }]
+    overture: [hotel]
+  fuel_station:
+    label: Fuel stations / SPBU (substitute for pertashop and fuel retail)
+    names: ['\bspbu\b', '\b(pertamina|shell|bp akr|vivo energy|vivo)\b.*\b(spbu|station|fuel)\b']
+    osm: [{ amenity: fuel }]
+    overture: [gas_station]
+  drugstore:
+    label: Drugstores / toko obat (substitute for pharmacy)
+    names: ['\btoko obat\b', 'rumah herbal']
+    osm: [{ shop: chemist }]
+
+# Brands counted inside their business type but flagged `is_chain`, so the audit can report the chain share.
+chain_flags: '\b(starbucks|kopi kenangan|janji jiwa|fore coffee|tomoro|point coffee|kopi soe|excelso|j\.?co|maxx coffee|kopi nako|mixue|chatime|kimia farma|k-?24|apotek century|guardian|watsons|viva generik|holland bakery|breadtalk|roti ?o\b|dunkin|rotiboy|tous les jours|ahass|jne|j&t|sicepat|anteraja|tiki|lion parcel|pos indonesia|reddoorz|oyo|airy ?rooms|erafone)\b'
+
+ambiguous_groups:
+  hair:
+    overture: [hair_salon]
+    osm: [{ shop: hairdresser }]
+    fsq: [Salon / Barbershop]
+    resolve:
+      barbershop: ['barber', 'pangkas', '\bcukur', 'potong rambut', 'gentlem']
+      beauty_salon: ['\bsalon\b', 'beauty', 'kecantikan', 'muslimah', 'wanita', 'ladies', '\bspa\b']
+  vehicle_repair:
+    overture: [automotive_repair, automotive_service, tire_dealer_and_repair, tire_shop]
+    osm: [{ shop: car_repair }, { shop: tyres }]
+    fsq: [Automotive Repair Shop, Tire Repair Shop]
+    resolve:
+      moto_repair: ['\bmotor\b', 'sepeda motor', '\bahass\b', 'tambal ban', '\bmotorcycle']
+      # Brand names alone mostly mean dealers, so they are not used; sales wording is excluded.
+      car_workshop: ['^(?!.*\b(jual|dealer|showroom)\b).*(\bmobil\b|\bcar\b|auto ?care|body repair|spooring|\bac mobil|otomotif)']
+  lodging:
+    overture: [lodging]
+    resolve:
+      kos: ['\bkost?\b', 'kos-kosan', '\bindekos\b', 'boarding house']
+      homestay: ['homestay', 'home stay', 'guest ?house', 'penginapan', 'losmen', '\bvilla\b']
+
+business_types:
+  laundry:
+    overture: [laundromat, dry_cleaning, laundry_service]
+    osm: [{ shop: laundry }, { shop: dry_cleaning }]
+    fsq: [Laundry Service, Laundromat, Dry Cleaner]
+    names: ['laundr', 'londri', '\bbinatu\b', 'cuci kiloan']
+  pharmacy:
+    exclude_names: ['pharmaceutical', '\bindustri\b', 'pedagang besar farmasi', '\bpbf\b']
+    overture: [pharmacy]
+    osm: [{ amenity: pharmacy }, { healthcare: pharmacy }]
+    fsq: [Pharmacy]
+    names: ['\bapotek\b', '\bapotik\b', '\bpharmacy\b']
+  coffee_shop:
+    overture: [coffee_shop, cafe, tea_room, bubble_tea_shop, hong_kong_style_cafe]
+    osm: [{ amenity: cafe }, { cuisine: coffee_shop }]
+    fsq: [Coffee Shop, Café, Cafe, Tea Room, Bubble Tea Shop]
+    names: ['\bkopi\b', 'coffee', '\bcafe\b', '\bkafe\b', '\bwarkop\b', 'warung kopi', '\bngopi\b']
+  eatery:
+    overture: [food_truck_stand, food_court, cafeteria, fast_food_restaurant]
+    overture_hierarchy: [restaurant]
+    osm: [{ amenity: restaurant }, { amenity: fast_food }, { amenity: food_court }]
+    fsq: [Restaurant, Indonesian Restaurant, Fast Food Restaurant, Food Truck, Food Court, Noodle Restaurant]
+    names: ['\bwarung\b', '\bwarteg\b', '^rm\.? ', 'rumah makan', '^depot\b(?! (air|isi))', 'lalapan', 'penyetan', '\bsoto\b', '\bbakso\b', 'mie ayam', '\bpecel\b', '\brawon\b', '\bsate\b', '^nasi ', 'ayam goreng', 'ayam geprek', '\bbebek\b', 'seafood', 'resto']
+  bakery:
+    overture: [bakery, cupcake_shop, patisserie_cake_shop]
+    osm: [{ shop: bakery }, { shop: pastry }, { craft: bakery }]
+    fsq: [Bakery, Cupcake Shop, Patisserie]
+    names: ['bakery', 'bakeri', '\broti\b(?! bakar)', 'toko kue', '\bcake\b', 'pastry', 'patisserie']
+  grocery:
+    overture: [grocery_store, convenience_store]
+    osm: [{ shop: convenience }, { shop: general }, { shop: kiosk }, { shop: variety_store }]
+    fsq: [Convenience Store, Grocery Store]
+    names: ['kelontong', '\bsembako\b', 'pracangan', 'peracangan', 'toko kebutuhan']
+  barbershop:
+    overture: [barber]
+    osm: [{ shop: hairdresser, hairdresser: barber }, { shop: barber }]
+    fsq: [Barbershop]
+    names: ['barber', 'pangkas rambut', 'potong rambut', 'tukang cukur']
+  print_copy:
+    overture: [printing_service]
+    osm: [{ shop: copyshop }]
+    fsq: [Print Shop, Copy Shop]
+    names: ['foto ?copy', 'fotokopi', 'photo ?copy', 'digital printing', 'print ?shop']
+  moto_repair:
+    overture: [motorcycle_repair]
+    osm: [{ shop: motorcycle_repair }]
+    fsq: [Motorcycle Repair Shop]
+    names: ['bengkel motor', '\bahass\b', 'tambal ban', 'servis motor', 'service motor']
+
+  rental_ps:
+    require_name: true   # Overture `arcade` is noisy (military units and food stalls were filed there)
+    overture: [arcade, video_game_store]
+    osm: [{ shop: video_games }, { leisure: amusement_arcade }]
+    fsq: [Arcade, Video Game Store]
+    names: ['rental ps', '\bps ?[2-5]\b', 'playstation', 'game ?cent(er|re)', '\bgaming\b']
+  refill_water:
+    overture: []
+    osm: [{ shop: water }]
+    names: ['depot? air', 'air minum isi ulang', 'air isi ulang', 'isi ulang air', 'depot? isi ulang', '\bdamiu\b', 'air galon']
+  phone_counter:
+    exclude_names: ['solar']   # "solar cell" panels
+    overture: [mobile_phone_store]
+    osm: [{ shop: mobile_phone }, { shop: telecommunication }]
+    fsq: [Mobile Phone Store]
+    names: ['\bcell\b', 'cellular', 'ponsel', 'konter', '\bpulsa\b', 'service hp', 'servis hp']
+  beauty_salon:
+    overture: [beauty_salon, nail_salon]
+    osm: [{ shop: beauty }]
+    fsq: [Beauty Salon, Nail Salon]
+    names: ['\bsalon\b', 'kecantikan', 'salon muslimah']
+  tailor:
+    overture: [sewing_and_alterations, tailor]
+    osm: [{ craft: tailor }, { shop: tailor }]
+    fsq: [Tailor Shop]
+    names: ['penjahit', '\bjahit', 'vermak', 'permak', '\btailor', '\btaylor\b']
+  vehicle_wash:
+    overture: [car_wash, auto_detailing]
+    osm: [{ amenity: car_wash }]
+    fsq: [Car Wash]
+    names: ['cuci motor', 'cuci mobil', 'car ?wash', 'doorsmeer', 'steam motor']
+  tutoring:
+    overture: [tutoring_service, language_school]
+    osm: [{ amenity: prep_school }, { amenity: language_school }]
+    fsq: [Tutoring Service, Language School]
+    names: ['bimbel', 'bimbingan belajar', 'les privat', 'tempat les', 'primagama', 'ganesha operation', '\bkumon\b', 'english course']
+  daycare:
+    require_name: true   # `day_care_preschool` is mostly kindergartens (TK); TPA usually means a Quran school
+    overture: [day_care_preschool]
+    osm: [{ amenity: childcare }]
+    fsq: [Daycare]
+    names: ['day ?care', 'penitipan anak', 'taman penitipan']
+  parcel_agent:
+    require_name: true   # `shipping_center` also holds B2B freight companies, which are not drop-off agents
+    overture: [shipping_center, post_office]
+    osm: [{ amenity: post_office }, { office: courier }, { shop: courier }]
+    fsq: [Shipping Store, Post Office]
+    names: ['\bjne\b', 'j&t', '\bjnt\b', 'sicepat', 'anteraja', 'ninja ?xpress', '\btiki\b', 'lion parcel', 'id express', '\bspx\b', 'ekspedisi', 'pos indonesia', 'kantor pos']
+  pet_shop:
+    overture: [pet_store, pet_groomer, aquatic_pet_store]
+    osm: [{ shop: pet }, { shop: pet_grooming }]
+    fsq: [Pet Store, Pet Grooming Service]
+    names: ['pet ?shop', 'pet ?care', 'grooming']
+  gym:
+    exclude_names: ['futsal', '\bdojo\b', 'karate', 'climbing', '\balat\b', '\btoko\b', '\bstore\b', '\bgor\b', 'sport ?cent(er|re)', 'swimming']
+    overture: [gym]
+    osm: [{ leisure: fitness_centre }]
+    fsq: [Gym, Gym / Fitness Center]
+    names: ['\bgym\b', 'fitness', 'fitnes']
+  building_supply:
+    overture: [building_supply_store, hardware_store, hardware_home_and_garden_store]
+    osm: [{ shop: hardware }, { shop: doityourself }, { shop: trade }]
+    fsq: [Hardware Store, Construction Supplies Store]
+    names: ['toko bangunan', 'bahan bangunan', '^tb\.? ', 'toko besi', 'material bangunan']
+  car_workshop:
+    exclude_names: ['\b(jual|dealer|showroom)\b']
+    overture: [auto_body_shop]
+    osm: [{ craft: car_repair }]
+    fsq: [Auto Body Shop]
+    names: ['bengkel mobil', 'body repair', 'spooring', 'ac mobil']
+  agri_supply:
+    overture: []
+    osm: [{ shop: agrarian }]
+    fsq: [Farm Supply Store]
+    names: ['toko tani', 'kios tani', 'toko pertanian', '\bpupuk\b', 'saprotan', 'obat pertanian', 'bibit tanaman']
+  kos:
+    overture: []
+    osm: []
+    fsq: [Boarding House]
+    names: ['\bkost?\b(?!.*(dijual|jual))', 'kos-kosan', 'kost-kostan', '\bindekos\b', 'boarding house']
+  car_rental:
+    overture: [car_rental_service]
+    osm: [{ amenity: car_rental }]
+    fsq: [Rental Car Location]
+    names: ['rental mobil', 'sewa mobil', 'rent ?car', 'car rental']
+  motorbike_rental:
+    overture: [motorcycle_rental_service]
+    osm: [{ amenity: motorcycle_rental }]
+    fsq: [Motorcycle Rental]
+    names: ['rental motor', 'sewa motor']
+  homestay:
+    exclude_names: ['asrama', '\bmes\b', 'school', '\bsekolah\b']   # dormitories and institutional housing
+    overture: [hostel, inn, holiday_rental_home]
+    osm: [{ tourism: guest_house }, { tourism: hostel }]
+    fsq: [Bed & Breakfast, Hostel, Guest House]
+    names: ['homestay', 'home stay', 'guest ?house', 'penginapan', 'losmen']
+  souvenir:
+    require_name: true   # `souvenir_store` is mostly wedding favours and hajj gifts, not travellers' oleh-oleh
+    overture: [souvenir_store]
+    osm: [{ shop: gift }, { shop: souvenir }]
+    fsq: [Souvenir Store]
+    exclude_names: ['\bhaji\b', 'umro?h', 'umrah']   # hajj and umrah gift shops are a different market
+    names: ['oleh.?oleh', 'pusat oleh', 'cinderamata']

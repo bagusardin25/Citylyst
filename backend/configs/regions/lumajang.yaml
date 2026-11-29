@@ -1,0 +1,20 @@
+# Small-city case: the whole regency, agriculture and tourism (Semeru, B29).
+# Most of the area is farmland and forest, so the built-up mask matters most here.
+id: lumajang
+name: Kabupaten Lumajang
+province: Jawa Timur
+bps_code: "3508"
+core:
+  - { bps_code: "3508", boundary_name: "Lumajang" }
+buffer_km: 2
+buffer_neighbours: []
+h3_resolution: 9
+built_up_mask:
+  min_buildings: 3
+  min_population: 20
+map:
+  center: [113.2244, -8.1335]
+  zoom: 10.5
+labor:
+  umk_idr: null
+  source: SK Gubernur Jawa Timur tentang UMK (tahun berjalan)
