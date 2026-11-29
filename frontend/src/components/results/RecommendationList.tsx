@@ -1,0 +1,183 @@
+"use client";
+
+import { motion } from "motion/react";
+import { Ban, SearchX } from "lucide-react";
+import { BadgeConfidence, BadgeFit, MonoLabel, cx } from "@/components/blueprint/primitives";
+import { gapCss } from "@/components/map/layers";
+import { formatDecimal, formatSigned } from "@/lib/format";
+import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
+import type { RecommendationItem, SaturatedItem } from "@/types/citylyst";
+
+const EASE = [0.22, 1, 0.36, 1] as const;
+
+function RecommendationCard({ item, index, pointMode }: { item: RecommendationItem; index: number; pointMode: boolean }) {
+  const selected = useWorkspaceStore((s) => s.selected?.id === item.id);
+  const selectRecommendation = useWorkspaceStore((s) => s.selectRecommendation);
+  const setHoveredRec = useWorkspaceStore((s) => s.setHoveredRec);
+  const lead = item.rank === 1;
+
+  return (
+    <motion.li
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.26, ease: EASE, delay: index * 0.05 }}
+    >
+      <button
+        type="button"
+        onClick={() => selectRecommendation(item)}
+        onMouseEnter={() => setHoveredRec(item.id)}
+        onMouseLeave={() => setHoveredRec(null)}
+        onFocus={() => setHoveredRec(item.id)}
+        onBlur={() => setHoveredRec(null)}
+        aria-pressed={selected}
+        className={cx(
+          "group relative block w-full border px-2.5 py-2 text-left transition-colors duration-200 ease-bp",
+          selected ? "border-strong" : "border-hairline hover:border-strong",
+          lead ? "bg-signal-soft" : "bg-surface",
+        )}
+      >
+        <span className="flex items-start gap-2.5">
+          <span
+            className={cx(
+              "mt-0.5 flex size-5 shrink-0 items-center justify-center border border-strong font-mono text-[11px] font-semibold",
+              selected ? "bg-signal text-ink" : "bg-surface text-ink",
+            )}
+          >
+            {item.rank}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[14px] font-semibold leading-tight text-ink">
+              {item.business_name}
+            </span>
+            <span className="block truncate text-[12.5px] text-ink-2">
+              {pointMode ? `${item.competition_pattern} competition` : item.area_name}
+            </span>
+          </span>
+          <span className="shrink-0 text-right">
+            <span className="flex items-center justify-end gap-1.5 font-mono text-[17px] font-semibold leading-none text-ink">
+              <span aria-hidden className="size-2.5 border border-strong/25" style={{ background: gapCss(item.scores.gap) }} />
+              {formatSigned(item.scores.gap)}
+            </span>
+            <span className="mono-label mt-1 block text-ink-3">gap</span>
+          </span>
+        </span>
+        <span className="mt-2 flex flex-wrap items-center gap-1.5 pl-[30px]">
+          <span className="font-mono text-[11px] text-ink-2">
+            FEAS {item.scores.feasibility} · {formatDecimal(item.scores.expected_count)} exp / {item.scores.existing_count} here
+          </span>
+        </span>
+        <span className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-[30px]">
+          <BadgeFit level={item.user_fit.level} compact />
+          <BadgeConfidence level={item.confidence.level} compact />
+        </span>
+      </button>
+    </motion.li>
+  );
+}
+
+function AvoidRow({ item }: { item: SaturatedItem }) {
+  const selectCell = useWorkspaceStore((s) => s.selectCell);
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => void selectCell(item.h3_index, item.business_id)}
+        className="block w-full border-l-2 border-avoid bg-surface py-1.5 pl-2.5 pr-1 text-left hover:bg-subtle"
+      >
+        <span className="flex items-baseline gap-2">
+          <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
+            {item.business_name} <span className="font-normal text-ink-2">· {item.area_name}</span>
+          </span>
+          <span className="shrink-0 font-mono text-[13px] font-semibold text-ink">{formatSigned(item.gap)}</span>
+        </span>
+        <span className="block text-[12px] leading-snug text-ink-2">{item.note}</span>
+      </button>
+    </li>
+  );
+}
+
+function Skeleton() {
+  return (
+    <ul aria-hidden className="space-y-1.5">
+      {[0, 1, 2].map((i) => (
+        <li key={i} className="bp-pulse h-[86px] border border-hairline bg-subtle" style={{ animationDelay: `${i * 140}ms` }} />
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Top 5 business × area combinations, plus the separate "avoid" list.
+ * Hovering a card lights its hexagon; clicking opens the dossier.
+ */
+export function RecommendationList() {
+  const result = useWorkspaceStore((s) => s.result);
+  const runStatus = useWorkspaceStore((s) => s.runStatus);
+  const mode = useWorkspaceStore((s) => s.mode);
+
+  // Nothing to show before the first run, or when a run failed before producing a result.
+  if (!result && runStatus !== "running") return null;
+
+  const pointMode = mode === "inspect_point";
+  const heading =
+    mode === "recommend"
+      ? "Top opportunities"
+      : pointMode
+        ? `Best fits at ${result?.inspected_point?.area_name ?? "this point"}`
+        : "Best spots for this business";
+
+  return (
+    <section aria-label="Results" className="px-3.5 py-3">
+      <div className="mb-2 flex items-center gap-2">
+        <h2 className="mono-label text-ink">{heading}</h2>
+        <span aria-hidden className="h-px flex-1 bg-hairline" />
+        {result && result.recommendations.length > 0 && (
+          <MonoLabel>ranked by gap</MonoLabel>
+        )}
+      </div>
+
+      {runStatus === "running" && !result && <Skeleton />}
+
+      {result?.empty && (
+        <div className="border border-hairline bg-canvas p-3">
+          <p className="flex items-start gap-1.5 text-[13.5px] font-medium text-ink">
+            <SearchX aria-hidden size={16} strokeWidth={1.5} className="mt-px shrink-0 text-ink-3" />
+            Nothing to recommend with these filters
+          </p>
+          <p className="mt-1 text-[13px] leading-snug text-ink-2">{result.empty.reason}</p>
+          <ul className="mt-2 space-y-1">
+            {result.empty.suggestions.map((suggestion) => (
+              <li key={suggestion} className="flex gap-1.5 text-[12.5px] leading-snug text-ink-2">
+                <span aria-hidden className="mt-[7px] size-1 shrink-0 bg-signal" />
+                {suggestion}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {result && result.recommendations.length > 0 && (
+        <ol className="space-y-1.5">
+          {result.recommendations.map((item, index) => (
+            <RecommendationCard key={item.id} item={item} index={index} pointMode={pointMode} />
+          ))}
+        </ol>
+      )}
+
+      {result && result.avoid.length > 0 && (
+        <div className="mt-4">
+          <div className="mb-1.5 flex items-center gap-2">
+            <Ban aria-hidden size={13} strokeWidth={1.5} className="text-avoid" />
+            <h2 className="mono-label text-ink">Avoid · oversaturated</h2>
+            <span aria-hidden className="h-px flex-1 bg-hairline" />
+          </div>
+          <ul className="space-y-1">
+            {result.avoid.map((item) => (
+              <AvoidRow key={item.id} item={item} />
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}

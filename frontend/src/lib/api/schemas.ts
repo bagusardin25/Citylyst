@@ -1,0 +1,308 @@
+import { z } from "zod";
+import type {
+  AgentRunResult,
+  AgentStepEvent,
+  AgentStreamEvent,
+  AnchorPoint,
+  BusinessType,
+  CellLayerResponse,
+  CityProfile,
+  MethodologyReport,
+  PoiPoint,
+  RecommendationItem,
+  SaturatedItem,
+} from "@/types/citylyst";
+
+/**
+ * Zod mirrors of `src/types/citylyst.ts`. Every payload that crosses the
+ * network boundary is parsed here before the UI is allowed to render it —
+ * numbers on screen come from validated JSON, never from model prose.
+ */
+
+const lngLat = z.tuple([z.number(), z.number()]);
+
+export const sourceCitationSchema = z.object({
+  source: z.string(),
+  license: z.string(),
+  as_of: z.string(),
+  url: z.string().optional(),
+});
+
+export const agentToolSchema = z.enum([
+  "get_city_profile",
+  "get_demand",
+  "get_competitors",
+  "get_anchors",
+  "score_locations",
+  "get_similar_areas",
+  "get_saturated",
+  "check_permit",
+  "required_customers",
+  "compare",
+]);
+
+export const mapActionSchema = z.object({
+  type: z.enum(["fly_to", "highlight_cells", "show_peers"]),
+  target: lngLat.optional(),
+  zoom: z.number().optional(),
+  h3_cells: z.array(z.string()).optional(),
+  business_id: z.string().optional(),
+});
+
+export const agentStepEventSchema = z.object({
+  step_id: z.string(),
+  index: z.number().int(),
+  tool: agentToolSchema,
+  status: z.enum(["running", "done", "error"]),
+  label: z.string(),
+  summary: z.string().optional(),
+  duration_ms: z.number().optional(),
+  map_action: mapActionSchema.optional(),
+  raw_output: z.record(z.string(), z.unknown()).optional(),
+}) satisfies z.ZodType<AgentStepEvent>;
+
+const confidenceLevel = z.enum(["high", "medium", "low"]);
+
+export const recommendationItemSchema = z.object({
+  id: z.string(),
+  rank: z.number().int(),
+  business_id: z.string(),
+  business_name: z.string(),
+  area_name: z.string(),
+  h3_index: z.string(),
+  centroid: lngLat,
+  catchment_radius_m: z.number(),
+  competition_pattern: z.enum(["dispersed", "clustered"]),
+  scores: z.object({
+    feasibility: z.number().min(0).max(100),
+    feasibility_percentile: z.number().min(0).max(100),
+    expected_count: z.number(),
+    existing_count: z.number(),
+    gap: z.number(),
+  }),
+  confidence: z.object({
+    level: confidenceLevel,
+    reason: z.string(),
+  }),
+  user_fit: z.object({
+    level: z.enum(["good_fit", "conditional_fit", "low_fit"]),
+    reasons: z.array(z.string()),
+  }),
+  comparable_areas: z.object({
+    peer_count: z.number().int(),
+    peer_avg_existing: z.number(),
+    peer_cells: z.array(
+      z.object({
+        h3_index: z.string(),
+        area_name: z.string(),
+        existing: z.number(),
+        centroid: lngLat,
+      }),
+    ),
+    top_factors: z.array(
+      z.object({
+        factor: z.string(),
+        weight_pct: z.number(),
+        value_label: z.string(),
+      }),
+    ),
+  }),
+  risks: z.array(z.string()),
+  permit: z.object({
+    kbli_code: z.string(),
+    kbli_title: z.string(),
+    risk_level: z.enum(["low", "medium_low", "medium_high", "high"]),
+    license_summary: z.string(),
+    special_requirements: z.array(
+      z.object({ text: z.string(), source_url: z.string().optional() }),
+    ),
+    zoning_status: z.enum(["allowed", "restricted", "not_available"]),
+    gistaru_url: z.string(),
+  }),
+  break_even_defaults: z.object({
+    catchment_population: z.number(),
+    initial_capital_idr: z.number(),
+    monthly_rent_idr: z.number(),
+    other_monthly_costs_idr: z.number(),
+    avg_ticket_idr: z.number(),
+    gross_margin_pct: z.number(),
+    payback_months: z.number(),
+    open_days_per_month: z.number(),
+    assumptions_meta: z.record(z.string(), z.string()),
+  }),
+  citations: z.array(sourceCitationSchema),
+}) satisfies z.ZodType<RecommendationItem>;
+
+export const saturatedItemSchema = z.object({
+  id: z.string(),
+  business_id: z.string(),
+  business_name: z.string(),
+  area_name: z.string(),
+  h3_index: z.string(),
+  centroid: lngLat,
+  expected_count: z.number(),
+  existing_count: z.number(),
+  gap: z.number(),
+  note: z.string(),
+}) satisfies z.ZodType<SaturatedItem>;
+
+const userProfileSchema = z.object({
+  skills: z.array(z.string()),
+  time: z.enum(["full_time", "part_time", "passive"]).nullable(),
+  risk: z.enum(["low", "medium", "high"]).nullable(),
+});
+
+const appModeSchema = z.enum(["recommend", "inspect_point", "find_location"]);
+
+export const agentRunRequestSchema = z.object({
+  mode: appModeSchema,
+  city: z.string(),
+  query_text: z.string().optional(),
+  budget_idr: z.number(),
+  home: lngLat.optional(),
+  max_distance_km: z.number().optional(),
+  business_id: z.string().optional(),
+  point: lngLat.optional(),
+  profile: userProfileSchema,
+});
+
+export const agentRunResultSchema = z.object({
+  run_id: z.string(),
+  mode: appModeSchema,
+  city: z.string(),
+  request: agentRunRequestSchema,
+  heatmap_business_id: z.string().nullable(),
+  recommendations: z.array(recommendationItemSchema),
+  avoid: z.array(saturatedItemSchema),
+  synthesis: z
+    .object({
+      text: z.string(),
+      citations: z.array(z.object({ step_id: z.string(), label: z.string() })),
+      flagged_numbers: z.array(z.string()),
+      origin: z.enum(["template", "llm"]),
+    })
+    .nullable(),
+  inspected_point: z
+    .object({
+      h3_index: z.string(),
+      centroid: lngLat,
+      area_name: z.string(),
+      in_coverage: z.boolean(),
+    })
+    .optional(),
+  empty: z
+    .object({
+      reason: z.string(),
+      suggestions: z.array(z.string()),
+    })
+    .optional(),
+}) satisfies z.ZodType<AgentRunResult>;
+
+export const agentStreamEventSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("step"), data: agentStepEventSchema }),
+  z.object({ type: z.literal("result"), data: agentRunResultSchema }),
+  z.object({ type: z.literal("error"), data: z.object({ message: z.string() }) }),
+]) satisfies z.ZodType<AgentStreamEvent>;
+
+export const cellLayerResponseSchema = z.object({
+  city: z.string(),
+  business_id: z.string(),
+  feasibility_threshold_pct: z.number(),
+  cells: z.array(
+    z.object({
+      h3_index: z.string(),
+      area_name: z.string(),
+      feasibility: z.number(),
+      expected_count: z.number(),
+      existing_count: z.number(),
+      gap: z.number(),
+      eligible: z.boolean(),
+      confidence: confidenceLevel,
+    }),
+  ),
+}) satisfies z.ZodType<CellLayerResponse>;
+
+export const businessTypeSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  short_name: z.string(),
+  kbli_code: z.string(),
+  competition_pattern: z.enum(["dispersed", "clustered"]),
+  catchment_radius_m: z.number(),
+  capital_min_idr: z.number(),
+  capital_max_idr: z.number(),
+  segment_label: z.string(),
+}) satisfies z.ZodType<BusinessType>;
+
+export const anchorPointSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  type: z.enum(["campus", "station", "hospital", "market", "mall", "office"]),
+  position: lngLat,
+}) satisfies z.ZodType<AnchorPoint>;
+
+export const poiPointSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  position: lngLat,
+  h3_index: z.string(),
+}) satisfies z.ZodType<PoiPoint>;
+
+export const cityProfileSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  center: lngLat,
+  zoom: z.number(),
+  cell_count: z.number(),
+  population: z.number(),
+  h3_resolution: z.number(),
+  data_layers: z.array(z.string()),
+  area_names: z.array(z.object({ name: z.string(), position: lngLat })),
+}) satisfies z.ZodType<CityProfile>;
+
+const reportStatus = z.enum(["fixture", "measured"]);
+
+export const methodologyReportSchema = z.object({
+  holdout: z.object({
+    status: reportStatus,
+    business_scope: z.string(),
+    holdout_share_pct: z.number(),
+    k_values: z.array(z.number()),
+    series: z.array(
+      z.object({
+        key: z.enum(["model", "population", "random"]),
+        label: z.string(),
+        recall_pct: z.array(z.number()),
+      }),
+    ),
+    headline: z.object({
+      k: z.number(),
+      model_recall_pct: z.number(),
+      population_recall_pct: z.number(),
+      random_recall_pct: z.number(),
+      lift_vs_population: z.number(),
+    }),
+    note: z.string(),
+  }),
+  coverage: z.object({
+    status: reportStatus,
+    rows: z.array(
+      z.object({
+        category: z.string(),
+        overture: z.number(),
+        foursquare: z.number(),
+        osm: z.number(),
+        merged: z.number(),
+      }),
+    ),
+  }),
+  sources: z.array(
+    z.object({
+      name: z.string(),
+      provides: z.string(),
+      license: z.string(),
+      as_of: z.string(),
+      url: z.string(),
+    }),
+  ),
+}) satisfies z.ZodType<MethodologyReport>;

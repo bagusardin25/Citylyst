@@ -1,0 +1,320 @@
+import type { ComponentPropsWithoutRef, ElementType, ReactNode } from "react";
+import { formatIdr, formatUsdApprox } from "@/lib/format";
+import type { ConfidenceLevel, UserFitLevel } from "@/types/citylyst";
+
+export function cx(...parts: (string | false | null | undefined)[]): string {
+  return parts.filter(Boolean).join(" ");
+}
+
+/* --------------------------------------------------------- BlueprintFrame */
+
+function RegistrationMark({ className }: { className: string }) {
+  return (
+    <svg
+      aria-hidden
+      width="9"
+      height="9"
+      viewBox="0 0 9 9"
+      className={cx("pointer-events-none absolute text-ink", className)}
+    >
+      <path d="M4.5 0v9M0 4.5h9" stroke="currentColor" strokeWidth="1" />
+    </svg>
+  );
+}
+
+type FrameProps<T extends ElementType> = {
+  as?: T;
+  /** Corner `+` registration marks. Reserve for hero cards and key panels. */
+  marks?: boolean;
+  tone?: "surface" | "canvas" | "soft" | "none";
+  strong?: boolean;
+  children: ReactNode;
+  className?: string;
+} & Omit<ComponentPropsWithoutRef<T>, "as" | "children" | "className">;
+
+export function BlueprintFrame<T extends ElementType = "div">({
+  as,
+  marks = false,
+  tone = "surface",
+  strong = false,
+  className,
+  children,
+  ...rest
+}: FrameProps<T>) {
+  const Tag: ElementType = as ?? "div";
+  return (
+    <Tag
+      className={cx(
+        "relative border",
+        strong ? "border-strong" : "border-hairline",
+        tone === "surface" && "bg-surface",
+        tone === "canvas" && "bg-canvas",
+        tone === "soft" && "bg-signal-soft",
+        className,
+      )}
+      {...rest}
+    >
+      {marks && (
+        <>
+          <RegistrationMark className="-left-[5px] -top-[5px]" />
+          <RegistrationMark className="-right-[5px] -top-[5px]" />
+          <RegistrationMark className="-bottom-[5px] -left-[5px]" />
+          <RegistrationMark className="-bottom-[5px] -right-[5px]" />
+        </>
+      )}
+      {children}
+    </Tag>
+  );
+}
+
+/* -------------------------------------------------------------- MonoLabel */
+
+export function MonoLabel({
+  children,
+  tone = "muted",
+  className,
+  as: Tag = "span",
+}: {
+  children: ReactNode;
+  tone?: "muted" | "ink" | "signal" | "blue";
+  className?: string;
+  as?: ElementType;
+}) {
+  return (
+    <Tag
+      className={cx(
+        "mono-label",
+        tone === "muted" && "text-ink-3",
+        tone === "ink" && "text-ink",
+        tone === "signal" && "text-signal-text",
+        tone === "blue" && "text-blueprint",
+        className,
+      )}
+    >
+      {children}
+    </Tag>
+  );
+}
+
+/* ----------------------------------------------------------------- Badges */
+
+const FIT_META: Record<UserFitLevel, { label: string; className: string; dot: string }> = {
+  good_fit: { label: "Good fit", className: "border-fit/40 text-fit", dot: "bg-fit" },
+  conditional_fit: {
+    label: "Fit with conditions",
+    className: "border-warn/50 text-warn-text",
+    dot: "bg-warn",
+  },
+  low_fit: { label: "Low fit", className: "border-avoid/40 text-avoid", dot: "bg-avoid" },
+};
+
+export function BadgeFit({ level, compact = false }: { level: UserFitLevel; compact?: boolean }) {
+  const meta = FIT_META[level];
+  return (
+    <span
+      className={cx(
+        "mono-label inline-flex items-center gap-1.5 rounded-bp border bg-surface whitespace-nowrap",
+        compact ? "px-1.5 py-0.5" : "px-2 py-1",
+        meta.className,
+      )}
+    >
+      <span aria-hidden className={cx("size-1.5 rounded-full", meta.dot)} />
+      {compact && level === "conditional_fit" ? "Conditional" : meta.label}
+    </span>
+  );
+}
+
+const CONFIDENCE_META: Record<ConfidenceLevel, { label: string; className: string; bars: number }> = {
+  high: { label: "High confidence", className: "border-fit/40 text-fit", bars: 3 },
+  medium: { label: "Medium confidence", className: "border-warn/50 text-warn-text", bars: 2 },
+  low: { label: "Low confidence", className: "border-avoid/40 text-avoid", bars: 1 },
+};
+
+export function BadgeConfidence({ level, compact = false }: { level: ConfidenceLevel; compact?: boolean }) {
+  const meta = CONFIDENCE_META[level];
+  return (
+    <span
+      className={cx(
+        "mono-label inline-flex items-center gap-1.5 rounded-bp border bg-surface whitespace-nowrap",
+        compact ? "px-1.5 py-0.5" : "px-2 py-1",
+        meta.className,
+      )}
+    >
+      <span aria-hidden className="flex items-end gap-px">
+        {[0, 1, 2].map((i) => (
+          <span
+            key={i}
+            className={cx("w-[3px] bg-current", i >= meta.bars && "opacity-25")}
+            style={{ height: 4 + i * 2.5 }}
+          />
+        ))}
+      </span>
+      {compact ? `${level} conf.` : meta.label}
+    </span>
+  );
+}
+
+/* -------------------------------------------------------------- SourceTag */
+
+/**
+ * Provenance marker for a number. `assumption` renders dashed so an editable
+ * guess can never be mistaken for a sourced fact.
+ */
+export function SourceTag({ source, asOf }: { source: "assumption" | string; asOf?: string }) {
+  const isAssumption = source === "assumption";
+  return (
+    <span
+      className={cx(
+        "mono-label inline-flex items-center rounded-bp border px-1.5 py-0.5 whitespace-nowrap",
+        isAssumption
+          ? "border-dashed border-warn/70 text-warn-text"
+          : "border-hairline bg-subtle text-ink-3",
+      )}
+      title={isAssumption ? "Editable assumption, not sourced data" : `Source: ${source}`}
+    >
+      {isAssumption ? "Assumption" : `Src: ${source}${asOf ? ` · ${asOf}` : ""}`}
+    </span>
+  );
+}
+
+/* --------------------------------------------------------- HumanUnderline */
+
+/** A slightly imperfect pen stroke under a phrase — the one hand-made accent. */
+export function HumanUnderline({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <span className={cx("relative inline-block whitespace-nowrap", className)}>
+      {children}
+      <svg
+        aria-hidden
+        viewBox="0 0 200 12"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute -bottom-[0.18em] left-0 h-[0.42em] w-full text-signal"
+      >
+        <path
+          d="M2 7.5c18-3.6 37-4.8 58-3.4 22 1.5 41 4.1 66 2.6 25-1.5 49-4.6 72-2.2"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          className="bp-draw"
+          style={{ ["--dash" as string]: 220 }}
+        />
+      </svg>
+    </span>
+  );
+}
+
+/* -------------------------------------------------------- CurrencyDisplay */
+
+export function CurrencyDisplay({
+  idr,
+  className,
+  compact = true,
+}: {
+  idr: number;
+  className?: string;
+  compact?: boolean;
+}) {
+  return (
+    <span className={cx("font-mono tnum whitespace-nowrap", className)}>
+      {formatIdr(idr, { compact })}
+      <span className="text-ink-3"> · {formatUsdApprox(idr)}</span>
+    </span>
+  );
+}
+
+/* ----------------------------------------------------------------- Button */
+
+type ButtonProps = ComponentPropsWithoutRef<"button"> & {
+  variant?: "primary" | "secondary" | "ghost";
+  size?: "sm" | "md" | "lg";
+};
+
+export const buttonClass = (variant: ButtonProps["variant"] = "secondary", size: ButtonProps["size"] = "md") =>
+  cx(
+    "inline-flex items-center justify-center gap-2 rounded-bp border font-medium whitespace-nowrap",
+    "transition-[background-color,border-color,color,transform] duration-200 ease-bp",
+    "active:translate-y-px disabled:opacity-45 disabled:active:translate-y-0",
+    size === "sm" && "h-8 px-2.5 text-[12.5px]",
+    size === "md" && "h-10 px-3.5 text-[13.5px]",
+    size === "lg" && "h-12 px-5 text-[15px]",
+    // Ink on orange: 5.2:1. White on this orange would fail AA.
+    variant === "primary" && "border-strong bg-signal text-ink hover:bg-signal-dark hover:text-surface",
+    variant === "secondary" && "border-hairline bg-surface text-ink hover:border-strong",
+    variant === "ghost" && "border-transparent text-ink-2 hover:bg-subtle hover:text-ink",
+  );
+
+export function Button({ variant, size, className, type = "button", ...rest }: ButtonProps) {
+  return <button type={type} className={cx(buttonClass(variant, size), className)} {...rest} />;
+}
+
+/* ------------------------------------------------------------------- Chip */
+
+export function Chip({
+  pressed,
+  className,
+  children,
+  ...rest
+}: ComponentPropsWithoutRef<"button"> & { pressed: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      className={cx(
+        "inline-flex h-8 items-center rounded-bp border px-2.5 text-[12.5px] whitespace-nowrap",
+        "transition-colors duration-200 ease-bp",
+        pressed
+          ? "border-strong bg-ink text-surface"
+          : "border-hairline bg-surface text-ink-2 hover:border-strong hover:text-ink",
+        className,
+      )}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}
+
+/* ------------------------------------------------------------ FixtureBadge */
+
+/**
+ * Shown wherever fixture data is on screen, so a recording or a judge can
+ * never mistake synthetic numbers for measured ones.
+ */
+export function FixtureBadge({ className, label = "Dev fixture" }: { className?: string; label?: string }) {
+  return (
+    <span
+      className={cx(
+        "mono-label inline-flex items-center gap-1.5 rounded-bp border border-dashed border-strong bg-surface px-1.5 py-0.5 text-ink",
+        className,
+      )}
+      title="Synthetic numbers on a real H3 grid. Replaced by the live pipeline."
+    >
+      <span aria-hidden className="size-1.5 bg-signal" />
+      {label}
+    </span>
+  );
+}
+
+/* ---------------------------------------------------------- SectionHeading */
+
+export function SectionHeading({
+  index,
+  title,
+  aside,
+  className,
+}: {
+  index?: string;
+  title: string;
+  aside?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cx("flex items-center gap-2", className)}>
+      {index && <span className="mono-label text-signal-text">[{index}]</span>}
+      <h3 className="mono-label text-ink">{title}</h3>
+      <span aria-hidden className="h-px flex-1 bg-hairline" />
+      {aside}
+    </div>
+  );
+}
