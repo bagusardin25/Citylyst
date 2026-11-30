@@ -162,6 +162,9 @@ export function BadgeConfidence({ level, compact = false }: { level: ConfidenceL
  */
 export function SourceTag({ source, asOf }: { source: "assumption" | string; asOf?: string }) {
   const isAssumption = source === "assumption";
+  // Values the person gave in their profile ("your budget", "your target", "your own premises").
+  const isYours = source.startsWith("your ");
+  const isUnset = source === "not set";
   return (
     <span
       className={cx(
@@ -170,9 +173,17 @@ export function SourceTag({ source, asOf }: { source: "assumption" | string; asO
           ? "border-dashed border-warn/70 text-warn-text"
           : "border-hairline bg-subtle text-ink-3",
       )}
-      title={isAssumption ? "Editable assumption, not sourced data" : `Source: ${source}`}
+      title={
+        isAssumption
+          ? "Editable assumption, not sourced data"
+          : isYours
+            ? `From your profile: ${source.slice(5)}`
+            : isUnset
+              ? "Not set in your profile"
+              : `Source: ${source}`
+      }
     >
-      {isAssumption ? "Assumption" : `Src: ${source}${asOf ? ` · ${asOf}` : ""}`}
+      {isAssumption ? "Assumption" : isYours ? "You" : isUnset ? "Not set" : `Src: ${source}${asOf ? ` · ${asOf}` : ""}`}
     </span>
   );
 }

@@ -14,8 +14,10 @@ import {
 } from "@/components/blueprint/primitives";
 import { DualScoreMeters } from "@/components/charts/DualScoreMeters";
 import { PeerComparisonChart } from "@/components/charts/PeerComparisonChart";
+import { cityMeta } from "@/lib/city";
 import { IS_FIXTURE } from "@/lib/api/client";
 import { formatDecimal, formatDistance, formatSigned } from "@/lib/format";
+import { GAP_LABEL, effectiveBasis, rankedGap } from "@/lib/ranking";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { RecommendationItem } from "@/types/citylyst";
 import { BreakEvenCalc } from "./BreakEvenCalc";
@@ -49,6 +51,9 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
   const flyTo = useWorkspaceStore((s) => s.flyTo);
   const openCompare = useWorkspaceStore((s) => s.openCompare);
   const recommendations = useWorkspaceStore((s) => s.result?.recommendations);
+  const runBasis = useWorkspaceStore((s) => s.result?.ranking?.basis);
+  const spread = item.scores.peer_spread;
+  const rankBasis = effectiveBasis(item, runBasis);
   const compareId = useId();
   const articleRef = useRef<HTMLElement>(null);
 
@@ -97,7 +102,7 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
           )}
           <div className="min-w-0">
             <h2 className="text-[20px] font-semibold leading-tight tracking-tight text-ink">{item.business_name}</h2>
-            <p className="text-[14px] text-ink-2">{item.area_name}, Surabaya</p>
+            <p className="text-[14px] text-ink-2">{item.area_name}, {cityMeta().label}</p>
           </div>
         </div>
         <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-2.5 gap-y-0.5 font-mono text-[11px]">
@@ -142,18 +147,38 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
             <span className="font-mono font-medium">{item.comparable_areas.peer_count}</span> others that average{" "}
             <span className="font-mono font-medium">{formatDecimal(item.comparable_areas.peer_avg_existing)}</span>{" "}
             {noun} businesses. {hereSentence(item.scores.existing_count, item.scores.gap)}
+            {spread && (
+              <>
+                {" "}
+                <span className="font-mono font-medium">{spread.peers_with_more}</span> of the{" "}
+                {item.comparable_areas.peer_count} have more than here; the middle half have{" "}
+                <span className="font-mono font-medium">
+                  {formatDecimal(spread.q25)}–{formatDecimal(spread.q75)}
+                </span>
+                .
+              </>
+            )}
           </p>
           <div className="mt-2 border border-hairline bg-surface px-2 pb-1.5 pt-2">
             <PeerComparisonChart
               comparable={item.comparable_areas}
               existing={item.scores.existing_count}
               businessLabel={noun}
+              spread={spread}
             />
           </div>
           <p className="mt-1.5 font-mono text-[11px] text-ink-2">
             Expected {formatDecimal(item.scores.expected_count)} − Existing {item.scores.existing_count} ={" "}
             {formatSigned(item.scores.gap)}
           </p>
+          {spread && rankBasis !== "mean" && (
+            <p className="mt-0.5 font-mono text-[11px] text-ink-2">
+              {rankBasis === "conservative" ? "Lower quartile" : "Median"}{" "}
+              {formatDecimal(rankBasis === "conservative" ? spread.q25 : spread.median)} − Existing{" "}
+              {item.scores.existing_count} = {formatSigned(rankedGap(item, rankBasis))}
+              <span className="text-ink-3"> · {GAP_LABEL[rankBasis]}, used for your risk tolerance</span>
+            </p>
+          )}
 
           <p className="mono-label mt-3 text-ink-3">What makes them similar · learned weights</p>
           <ul className="mt-1.5 space-y-1.5">

@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { ArrowUpRight, Box, Square, Volume2, VolumeX } from "lucide-react";
 import { buttonClass, cx } from "@/components/blueprint/primitives";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
+import { CitySwitcher } from "./CitySwitcher";
 import type { AppMode } from "@/types/citylyst";
 
 export function BrandMark({ size = 22 }: { size?: number }) {
@@ -160,11 +161,9 @@ export function TopNav({ variant = "site", active }: { variant?: "site" | "works
         <Link href="/" className="flex items-center gap-2" aria-label="Citylyst home">
           <BrandMark />
           <span className="text-[15px] font-bold tracking-[0.04em]">CITYLYST</span>
-          <span className="mono-label hidden text-ink-3 sm:inline">v0.2</span>
+          <span className="mono-label hidden text-ink-3 sm:inline">v0.3</span>
         </Link>
-        <span className="mono-label hidden border-l border-hairline pl-3 text-ink-3 md:inline">
-          Surabaya (pilot)
-        </span>
+        <CitySwitcher className="hidden border-l border-hairline pl-3 md:flex" />
         {isWorkspace && <ModeSwitcher className="ml-2 hidden lg:flex" />}
         <div className="ml-auto flex items-center gap-1.5">{right}</div>
       </div>

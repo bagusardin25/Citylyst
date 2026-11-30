@@ -12,6 +12,7 @@ import { TopNav } from "@/components/layout/TopNav";
 import { CompareModal } from "@/components/results/CompareModal";
 import { InspectorDrawer } from "@/components/results/InspectorDrawer";
 import { RecommendationList } from "@/components/results/RecommendationList";
+import { cityMeta } from "@/lib/city";
 import { api } from "@/lib/api/client";
 import { useIsDesktop, useMounted, usePrefersReducedMotion } from "@/lib/hooks";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
@@ -204,6 +205,12 @@ export function Workspace() {
       {bootError && (
         <p role="alert" className="border-b border-avoid/40 bg-surface px-4 py-1.5 text-[12.5px] text-avoid">
           Could not load the city profile. Reload the page to try again.
+        </p>
+      )}
+      {city?.readiness?.status === "limited_data" && (
+        <p role="status" className="border-b border-warn/50 bg-surface px-4 py-1.5 text-[12.5px] leading-snug text-ink-2">
+          <span className="font-medium text-ink">Limited data for {cityMeta().label}.</span> Read results as leads to
+          check on the ground, not recommendations. {city.readiness.reasons.join(" ")}
         </p>
       )}
 

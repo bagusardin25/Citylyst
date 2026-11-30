@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { formatDecimal } from "@/lib/format";
-import type { RecommendationItem } from "@/types/citylyst";
+import type { PeerSpread, RecommendationItem } from "@/types/citylyst";
 
 const W = 340;
 const H = 104;
@@ -15,15 +15,19 @@ const DOT_R = 4.5;
  * Dot plot: how many of this business each of the similar areas has, where
  * their average sits, and where this area sits. One shared axis, direct labels,
  * and a per-dot hover so the peers are inspectable rather than decorative.
+ * When the spread is known, a band marks the middle half of the peers (their
+ * interquartile range), so the uncertainty behind the average is visible.
  */
 export function PeerComparisonChart({
   comparable,
   existing,
   businessLabel,
+  spread,
 }: {
   comparable: RecommendationItem["comparable_areas"];
   existing: number;
   businessLabel: string;
+  spread?: PeerSpread;
 }) {
   const [active, setActive] = useState<number | null>(null);
   const peers = comparable.peer_cells;
@@ -76,6 +80,18 @@ export function PeerComparisonChart({
         <text x={W - PAD_R} y={H - 2} textAnchor="end" fontSize="9" fontFamily="var(--font-mono)" fill="var(--ink-muted)">
           existing {businessLabel} in catchment →
         </text>
+
+        {/* middle half of the peers (interquartile range) */}
+        {spread && (
+          <rect
+            x={x(spread.q25)}
+            y={14}
+            width={Math.max(x(spread.q75) - x(spread.q25), 2)}
+            height={AXIS_Y - 14}
+            fill="var(--blueprint-blue)"
+            fillOpacity={0.08}
+          />
+        )}
 
         {/* peer average */}
         <line x1={avgX} x2={avgX} y1={14} y2={AXIS_Y} stroke="var(--blueprint-blue)" strokeWidth="1.5" strokeDasharray="3 3" />
@@ -154,6 +170,12 @@ export function PeerComparisonChart({
               <span aria-hidden className="h-0 w-3 border-t-[1.5px] border-dashed border-blueprint" />
               their average
             </span>
+            {spread && (
+              <span className="flex items-center gap-1">
+                <span aria-hidden className="h-2 w-3 bg-blueprint/10" />
+                middle half
+              </span>
+            )}
             <span className="flex items-center gap-1">
               <span aria-hidden className="size-2 rotate-45 border border-strong bg-signal" />
               this area

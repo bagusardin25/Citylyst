@@ -7,6 +7,7 @@ import { cellToLatLng, latLngToCell } from "h3-js";
 import { Crosshair, Home } from "lucide-react";
 import { cx } from "@/components/blueprint/primitives";
 import { api } from "@/lib/api/client";
+import { cityMeta } from "@/lib/city";
 import { formatCoord, formatDecimal, formatSigned } from "@/lib/format";
 import { usePrefersReducedMotion } from "@/lib/hooks";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
@@ -26,8 +27,8 @@ import {
   ringLayer,
 } from "./layers";
 
-const CITY_CENTER: LngLat = [112.722, -7.274];
-const CITY_ZOOM = 11.15;
+// Column heights were tuned at Surabaya's city view; every city scales from the same reference.
+const REFERENCE_ZOOM = 11.15;
 const FLY_MS = 1500;
 const PITCH_3D = 50;
 const BEARING_3D = -14;
@@ -47,7 +48,7 @@ interface HoverState {
 function elevationScaleFor(zoom: number): number {
   // Columns must stay readable at city scale without burying the street view.
   // Feasibility 100 ≈ 2.8 km tall at city zoom, shrinking to a few hundred metres at street zoom.
-  return Math.min(34, Math.max(2.5, 28 * Math.pow(2, -(zoom - CITY_ZOOM) * 0.9)));
+  return Math.min(34, Math.max(2.5, 28 * Math.pow(2, -(zoom - REFERENCE_ZOOM) * 0.9)));
 }
 
 export default function CityMapCanvas({
@@ -91,7 +92,7 @@ export default function CityMapCanvas({
   );
   const [layerError, setLayerError] = useState(false);
   const [anchors, setAnchors] = useState<AnchorPoint[]>([]);
-  const [zoom, setZoom] = useState(CITY_ZOOM);
+  const [zoom, setZoom] = useState(() => cityMeta().zoom);
   const [hover, setHover] = useState<HoverState | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [extruded, setExtruded] = useState(false);
@@ -381,7 +382,7 @@ export default function CityMapCanvas({
         ref={mapRef}
         layers={layers}
         onOverlay={handleOverlay}
-        initialViewState={{ longitude: CITY_CENTER[0], latitude: CITY_CENTER[1], zoom: CITY_ZOOM }}
+        initialViewState={{ longitude: cityMeta().center[0], latitude: cityMeta().center[1], zoom: cityMeta().zoom }}
         showNavigation={!compact}
         cursor={cursor}
         onLoad={() => setMapReady(true)}
