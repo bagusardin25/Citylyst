@@ -42,8 +42,27 @@ for (const t of types) {
   const d = await post("/cities/surabaya/dossier", { h3_index: sampleCell, business_id: t.id, budget_idr: 50e6, profile: { skills: ["cooking"], time: "part_time", risk: "low" } });
   check(`POST dossier ${t.id}`, S.recommendationItemSchema.nullable(), d);
 }
+{
+  const ownProfile = { skills: [], time: null, risk: null, assets: ["owns_space"], payback_months: 12, income_target_idr: 5e6 };
+  const plain = await post("/cities/surabaya/dossier", { h3_index: sampleCell, business_id: "laundry", budget_idr: 50e6, profile: ownProfile });
+  const own = await post("/cities/surabaya/dossier", { h3_index: sampleCell, business_id: "laundry", budget_idr: 50e6, home: plain.centroid, profile: ownProfile });
+  check("POST dossier own premises at home pin", S.recommendationItemSchema, own);
+  const d = own.break_even_defaults;
+  if (d.monthly_rent_idr !== 0 || d.payback_months !== 12 || d.owner_income_idr !== 5e6 || plain.break_even_defaults.monthly_rent_idr === 0) {
+    failures++;
+    console.log("FAIL  own premises / payback / income not applied", JSON.stringify(d));
+  } else console.log("ok    own premises → rent 0, payback 12, income 5M");
+}
 check("POST dossier unknown cell → null", S.recommendationItemSchema.nullable(), await post("/cities/surabaya/dossier", { h3_index: "89283082803ffff", business_id: "laundry", budget_idr: 1, profile: { skills: [], time: null, risk: null } }));
 check("GET methodology", S.methodologyReportSchema, await get("/cities/surabaya/methodology"));
+const cityList = await get("/cities");
+check("GET /cities", S.citySummarySchema.array(), cityList);
+const otherCities = cityList.map((c) => c.id).filter((id) => id !== "surabaya");
+for (const c of otherCities) {
+  check(`GET /cities/${c}`, S.cityProfileSchema, await get(`/cities/${c}`));
+  check(`GET methodology ${c}`, S.methodologyReportSchema, await get(`/cities/${c}/methodology`));
+  check(`GET /cities/${c}/anchors`, S.anchorPointSchema.array(), await get(`/cities/${c}/anchors`));
+}
 
 const profile = { skills: [], time: "full_time", risk: "medium" };
 const runs = {
@@ -51,21 +70,32 @@ const runs = {
   "M1 tiny budget (empty)": { mode: "recommend", city: "surabaya", budget_idr: 1e6, profile },
   "M1 home 2 km": { mode: "recommend", city: "surabaya", budget_idr: 30e6, home: [112.73, -7.32], max_distance_km: 2, profile },
   "M2 find laundry": { mode: "find_location", city: "surabaya", budget_idr: 50e6, business_id: "laundry", profile },
+  "M1 low risk (conservative ranking)": { mode: "recommend", city: "surabaya", budget_idr: 50e6, profile: { ...profile, risk: "low" } },
+  "M2 no risk stated (mean ranking)": { mode: "find_location", city: "surabaya", budget_idr: 50e6, business_id: "pharmacy", profile: { ...profile, risk: null } },
+  "M1 own premises + payback + income": {
+    mode: "recommend", city: "surabaya", budget_idr: 50e6, home: [112.7521, -7.2575], max_distance_km: 3,
+    profile: { ...profile, assets: ["owns_space"], payback_months: 24, income_target_idr: 5e6 },
+  },
+  "M3 at home with own premises": {
+    mode: "inspect_point", city: "surabaya", budget_idr: 50e6, point: [112.7521, -7.2575], home: [112.7521, -7.2575],
+    profile: { ...profile, assets: ["owns_space"], income_target_idr: 3e6 },
+  },
   "M3 inspect Keputih": { mode: "inspect_point", city: "surabaya", budget_idr: 50e6, point: [112.7965, -7.29], profile },
   "M3 outside (sea)": { mode: "inspect_point", city: "surabaya", budget_idr: 50e6, point: [112.86, -7.19], profile },
 };
+for (const c of otherCities) runs[`M1 recommend ${c}`] = { mode: "recommend", city: c, budget_idr: 50e6, profile };
 for (const [name, body] of Object.entries(runs)) {
   const res = await fetch(API + "/agent/run", { method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" }, body: JSON.stringify(body) });
   const text = await res.text();
-  let n = 0, bad = 0, sawResult = false;
+  let n = 0, bad = 0, sawResult = false, origin = "none";
   for (const block of text.split("\n\n").filter(Boolean)) {
     const ev = block.match(/^event: (.*)$/m)?.[1];
     const data = JSON.parse(block.match(/^data: (.*)$/m)[1]);
     const r = S.agentStreamEventSchema.safeParse({ type: ev, data });
-    n++; if (ev === "result") sawResult = true;
+    n++; if (ev === "result") { sawResult = true; origin = data.synthesis?.origin ?? "no synthesis"; }
     if (!r.success) { bad++; failures++; console.log(`FAIL  ${name} event ${ev}\n${JSON.stringify(r.error.issues.slice(0, 4), null, 1)}`); }
   }
-  if (!bad) console.log(`ok    agent ${name}: ${n} events${sawResult ? ", result" : ", NO RESULT"}`);
+  if (!bad) console.log(`ok    agent ${name}: ${n} events${sawResult ? `, result (synthesis: ${origin})` : ", NO RESULT"}`);
   if (!sawResult) failures++;
 }
 console.log(failures ? `\n${failures} contract failure(s)` : "\nall responses match the frontend contract");

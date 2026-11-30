@@ -130,6 +130,47 @@ def test_every_listed_peer_is_scored_and_the_average_matches(region_id):
 
 
 @pytest.mark.parametrize("region_id", _region_ids())
+def test_peer_spread_matches_the_listed_peers(region_id):
+    """Quartiles and "N of 12 have more" come from the same 12 counts the peer chart plots."""
+    import numpy as np
+
+    from app.schemas import UserProfile
+
+    region = get_regions()[region_id]
+    for bid, frame in list(region.scores.items())[:4]:
+        for cell in frame.index[:: max(len(frame) // 25, 1)]:
+            item = engine.build_item(region, bid, cell, 50_000_000, UserProfile())
+            spread = item["scores"]["peer_spread"]
+            counts = np.array([p["existing"] for p in item["comparable_areas"]["peer_cells"]])
+            expected = tuple(np.quantile(counts, [0.25, 0.5, 0.75]))
+            assert (spread["q25"], spread["median"], spread["q75"]) == pytest.approx(expected, abs=0.01)
+            assert spread["peers_with_more"] == int((counts > item["scores"]["existing_count"]).sum())
+            assert spread["gap_q25"] <= spread["gap_median"]
+
+
+@pytest.mark.parametrize(
+    "risk, basis", [("low", "conservative"), ("medium", "median"), ("high", "mean"), (None, "mean")]
+)
+@pytest.mark.parametrize("mode", ["find_location", "recommend"])
+def test_risk_tolerance_picks_the_ranking_basis(client, mode, risk, basis):
+    """Low risk ranks on the lower quartile of similar areas and drops low-confidence cells; no stated
+    tolerance keeps the standard mean gap."""
+    body = {"mode": mode, "city": "surabaya", "budget_idr": 50_000_000, "profile": {**PROFILE, "risk": risk}}
+    if mode == "find_location":
+        body["business_id"] = "laundry"
+    result = _stream(client, body)[-1][1]
+    assert result["ranking"]["basis"] == basis
+    recs = result["recommendations"]
+    assert recs, result.get("empty")
+    assert all(engine.ranked_gap(r, basis) > engine.MIN_GAP for r in recs)
+    if mode == "find_location":
+        gaps = [engine.ranked_gap(r, basis) for r in recs]
+        assert gaps == sorted(gaps, reverse=True)
+    if basis == "conservative":
+        assert all(r["confidence"]["level"] != "low" for r in recs)
+
+
+@pytest.mark.parametrize("region_id", _region_ids())
 def test_anchor_counts_match_between_factors_and_tools(region_id):
     """`top_factors` ("14 offices") and get_anchors count the same anchors in the same ring."""
     import re
