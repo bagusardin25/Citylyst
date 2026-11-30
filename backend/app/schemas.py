@@ -1,0 +1,266 @@
+"""Pydantic mirror of frontend/src/types/citylyst.ts (keep the three files in lockstep)."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+LngLat = tuple[float, float]
+AppMode = Literal["recommend", "inspect_point", "find_location"]
+CompetitionPattern = Literal["dispersed", "clustered"]
+UserFitLevel = Literal["good_fit", "conditional_fit", "low_fit"]
+ConfidenceLevel = Literal["high", "medium", "low"]
+PermitRiskLevel = Literal["low", "medium_low", "medium_high", "high"]
+ZoningStatus = Literal["allowed", "restricted", "not_available"]
+AnchorType = Literal["campus", "station", "hospital", "market", "mall", "office"]
+AgentToolName = Literal[
+    "get_city_profile",
+    "get_demand",
+    "get_competitors",
+    "get_anchors",
+    "score_locations",
+    "get_similar_areas",
+    "get_saturated",
+    "check_permit",
+    "required_customers",
+    "compare",
+]
+
+
+class SourceCitation(BaseModel):
+    source: str
+    license: str
+    as_of: str
+    url: str | None = None
+
+
+class MapAction(BaseModel):
+    type: Literal["fly_to", "highlight_cells", "show_peers"]
+    target: LngLat | None = None
+    zoom: float | None = None
+    h3_cells: list[str] | None = None
+    business_id: str | None = None
+
+
+class AgentStepEvent(BaseModel):
+    step_id: str
+    index: int
+    tool: AgentToolName
+    status: Literal["running", "done", "error"]
+    label: str
+    summary: str | None = None
+    duration_ms: int | None = None
+    map_action: MapAction | None = None
+    raw_output: dict | None = None
+
+
+class Scores(BaseModel):
+    feasibility: float = Field(ge=0, le=100)
+    feasibility_percentile: float = Field(ge=0, le=100)
+    expected_count: float
+    existing_count: float
+    gap: float
+
+
+class Confidence(BaseModel):
+    level: ConfidenceLevel
+    reason: str
+
+
+class UserFit(BaseModel):
+    level: UserFitLevel
+    reasons: list[str]
+
+
+class PeerCell(BaseModel):
+    h3_index: str
+    area_name: str
+    existing: float
+    centroid: LngLat
+
+
+class TopFactor(BaseModel):
+    factor: str
+    weight_pct: float
+    value_label: str
+
+
+class ComparableAreas(BaseModel):
+    peer_count: int
+    peer_avg_existing: float
+    peer_cells: list[PeerCell]
+    top_factors: list[TopFactor]
+
+
+class SpecialRequirement(BaseModel):
+    text: str
+    source_url: str | None = None
+
+
+class Permit(BaseModel):
+    kbli_code: str
+    kbli_title: str
+    risk_level: PermitRiskLevel
+    license_summary: str
+    special_requirements: list[SpecialRequirement]
+    zoning_status: ZoningStatus
+    gistaru_url: str
+
+
+class BreakEvenDefaults(BaseModel):
+    catchment_population: float
+    initial_capital_idr: float
+    monthly_rent_idr: float
+    other_monthly_costs_idr: float
+    avg_ticket_idr: float
+    gross_margin_pct: float
+    payback_months: float
+    open_days_per_month: float
+    assumptions_meta: dict[str, str]
+
+
+class RecommendationItem(BaseModel):
+    id: str
+    rank: int
+    business_id: str
+    business_name: str
+    area_name: str
+    h3_index: str
+    centroid: LngLat
+    catchment_radius_m: float
+    competition_pattern: CompetitionPattern
+    scores: Scores
+    confidence: Confidence
+    user_fit: UserFit
+    comparable_areas: ComparableAreas
+    risks: list[str]
+    permit: Permit
+    break_even_defaults: BreakEvenDefaults
+    citations: list[SourceCitation]
+
+
+class SaturatedItem(BaseModel):
+    id: str
+    business_id: str
+    business_name: str
+    area_name: str
+    h3_index: str
+    centroid: LngLat
+    expected_count: float
+    existing_count: float
+    gap: float
+    note: str
+
+
+class UserProfile(BaseModel):
+    skills: list[str] = []
+    time: Literal["full_time", "part_time", "passive"] | None = None
+    risk: Literal["low", "medium", "high"] | None = None
+
+
+class AgentRunRequest(BaseModel):
+    mode: AppMode
+    city: str
+    query_text: str | None = None
+    budget_idr: float
+    home: LngLat | None = None
+    max_distance_km: float | None = None
+    business_id: str | None = None
+    point: LngLat | None = None
+    profile: UserProfile = UserProfile()
+
+
+class DossierRequest(BaseModel):
+    h3_index: str
+    business_id: str
+    budget_idr: float
+    profile: UserProfile = UserProfile()
+
+
+class CompareRequest(BaseModel):
+    """Backend-only: one business type at two cells, for the `compare` agent tool."""
+
+    business_id: str
+    h3_a: str
+    h3_b: str
+    budget_idr: float = 0
+    profile: UserProfile = UserProfile()
+
+
+class HexCell(BaseModel):
+    h3_index: str
+    area_name: str
+    feasibility: float
+    expected_count: float
+    existing_count: float
+    gap: float
+    eligible: bool
+    confidence: ConfidenceLevel
+
+
+class CellLayerResponse(BaseModel):
+    city: str
+    business_id: str
+    feasibility_threshold_pct: float
+    cells: list[HexCell]
+
+
+class BusinessType(BaseModel):
+    id: str
+    name: str
+    short_name: str
+    kbli_code: str
+    competition_pattern: CompetitionPattern
+    catchment_radius_m: float
+    capital_min_idr: float
+    capital_max_idr: float
+    segment_label: str
+
+
+class AnchorPoint(BaseModel):
+    id: str
+    name: str
+    type: AnchorType
+    position: LngLat
+
+
+class PoiPoint(BaseModel):
+    id: str
+    label: str
+    position: LngLat
+    h3_index: str
+
+
+class AreaName(BaseModel):
+    name: str
+    position: LngLat
+
+
+class Readiness(BaseModel):
+    """Backend-only (not in the frontend contract yet): whether the region's data supports recommendations."""
+
+    status: Literal["ready", "limited_data"]
+    reasons: list[str]
+    metrics: dict[str, float]
+    rules: dict[str, float]
+
+
+class DataLimitation(BaseModel):
+    id: str
+    text: str
+
+
+class CityProfile(BaseModel):
+    id: str
+    name: str
+    center: LngLat
+    zoom: float
+    cell_count: int
+    population: int
+    h3_resolution: int
+    data_layers: list[str]
+    area_names: list[AreaName]
+    # Extra fields; the frontend schema ignores keys it does not know.
+    readiness: Readiness | None = None
+    data_limitations: list[DataLimitation] = []

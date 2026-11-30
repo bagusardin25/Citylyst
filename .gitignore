@@ -1,0 +1,23 @@
+# Repo-wide rules. backend/ and frontend/ keep their own .gitignore for stack-specific files.
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Claude Code local settings (personal, may hold permissions or paths)
+.claude/settings.local.json
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors
+.vscode/
+.idea/
+*.swp

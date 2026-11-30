@@ -1,0 +1,21 @@
+# Student city. Buffer reaches into Kabupaten Malang and Kota Batu (tourism).
+id: malang
+name: Kota Malang
+province: Jawa Timur
+bps_code: "3573"
+core:
+  - { bps_code: "3573", boundary_name: "Kota Malang" }
+buffer_km: 2
+buffer_neighbours:
+  - { bps_code: "3507", boundary_name: "Malang" }
+  - { bps_code: "3579", boundary_name: "Kota Batu" }
+h3_resolution: 9
+built_up_mask:
+  min_buildings: 3
+  min_population: 20
+map:
+  center: [112.6304, -7.9666]
+  zoom: 12
+labor:
+  umk_idr: null
+  source: SK Gubernur Jawa Timur tentang UMK (tahun berjalan)

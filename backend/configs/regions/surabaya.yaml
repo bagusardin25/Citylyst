@@ -1,0 +1,24 @@
+# Surabaya pilot. Cells inside the buffer feed Existing counts and features but are never ranked,
+# so businesses just across the Sidoarjo / Gresik border are not missed (edge effect).
+id: surabaya
+name: Kota Surabaya
+province: Jawa Timur
+bps_code: "3578"
+core:
+  - { bps_code: "3578", boundary_name: "Kota Surabaya" }
+buffer_km: 2
+buffer_neighbours:
+  - { bps_code: "3515", boundary_name: "Sidoarjo" }
+  - { bps_code: "3525", boundary_name: "Gresik" }
+h3_resolution: 9
+built_up_mask:
+  min_buildings: 3
+  min_population: 20
+map:
+  center: [112.7521, -7.2575]
+  zoom: 11.5
+# Minimum wage (UMK) for staff costs in the break-even and, from Phase 3, as a city-level covariate.
+# Fill from the Governor of East Java's UMK decree for the current year; null = not used yet.
+labor:
+  umk_idr: null
+  source: SK Gubernur Jawa Timur tentang UMK (tahun berjalan)
