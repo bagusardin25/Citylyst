@@ -273,9 +273,9 @@ def run(region: Region) -> None:
         "note": (
             f"Measured on {region.name}: {int(HOLDOUT_SHARE * 100)}% of each business type's mapped POIs hidden, "
             f"models refit, recall averaged over {len(SEEDS)} seeds and then across types. The better of two models "
-            "is picked per type on this same holdout, so the curve is slightly optimistic; spatial block "
-            "cross-validation with a separate selection split follows in Phase 2. Feasibility only; the Gap is "
-            "not validated."
+            "is picked per type on this same holdout, so the curve is slightly optimistic; the spatial block "
+            "cross-validation below hides whole areas and picks the model on separate folds. Feasibility only; "
+            "the Gap is not validated."
         ),
     }
     (out / "holdout.json").write_text(json.dumps(holdout, indent=2), encoding="utf-8")

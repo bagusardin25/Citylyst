@@ -18,6 +18,7 @@ STEPS: dict[str, str] = {
     "poi_osm": "pipeline.steps.poi_osm",
     "poi_fsq": "pipeline.steps.poi_fsq",
     "classify": "pipeline.steps.classify",
+    "classify_llm": "pipeline.steps.classify_llm",
     "audit": "pipeline.steps.audit",
     "buildings": "pipeline.steps.buildings",
     "population": "pipeline.steps.population",
@@ -27,6 +28,7 @@ STEPS: dict[str, str] = {
     "context_layers": "pipeline.steps.context_layers",
     "features": "pipeline.steps.features",
     "model": "pipeline.steps.model",
+    "spatial_cv": "pipeline.steps.spatial_cv",
     "export": "pipeline.steps.export",
 }
 

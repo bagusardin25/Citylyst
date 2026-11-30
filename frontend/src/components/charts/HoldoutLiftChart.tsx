@@ -46,7 +46,12 @@ function ChartTooltip({ active, payload, label }: ChartTooltipProps) {
   );
 }
 
-export function HoldoutLiftChart({ report }: { report: HoldoutReport }) {
+/** Any recall@top-k% report: the random holdout or the spatial block cross-validation. */
+export function HoldoutLiftChart({
+  report,
+}: {
+  report: Pick<HoldoutReport, "k_values" | "series" | "headline"> & { holdout_share_pct?: number };
+}) {
   const [asTable, setAsTable] = useState(false);
   const rows = report.k_values.map((k, i) => {
     const row: Record<string, number> = { k };
@@ -179,8 +184,9 @@ export function HoldoutLiftChart({ report }: { report: HoldoutReport }) {
         </div>
       )}
       <p className="mt-1 text-[12px] text-ink-3">
-        Y axis: share of the hidden {report.holdout_share_pct}% of businesses that fall inside the top-K% areas
-        (Recall@K). Higher is better.
+        {report.holdout_share_pct !== undefined
+          ? `Y axis: share of the hidden ${report.holdout_share_pct}% of businesses that fall inside the top-K% areas (Recall@K). Higher is better.`
+          : "Y axis: share of the businesses in held-out blocks that fall inside the top-K% of those blocks' areas (Recall@K). Higher is better."}
       </p>
     </div>
   );

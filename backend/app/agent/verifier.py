@@ -1,0 +1,144 @@
+"""Number checker for LLM narratives (backend-plan §11.2, step 6).
+
+Every number in the narrative must match a number in the run's tool outputs, allowing for the
+rounding a writer does ("61.14" → "61.1" or "61", "2,912" → "2,900") but not for new arithmetic.
+Both Indonesian and English formats are read: "1.234" and "1,234" can each mean 1234 or 1.234, so
+an ambiguous number passes if any reading matches. Scale words (ribu/rb/k, juta/jt/M/million,
+miliar/B/billion) and units (%, km, m) are normalised before matching.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Iterable
+
+SCALE = {
+    "ribu": 1e3,
+    "rb": 1e3,
+    "k": 1e3,
+    "thousand": 1e3,
+    "juta": 1e6,
+    "jt": 1e6,
+    "m": 1e6,  # "Rp50M" / "50M"; a lower-case "m" without a currency marker is metres (see extract)
+    "million": 1e6,
+    "mio": 1e6,
+    "miliar": 1e9,
+    "milyar": 1e9,
+    "b": 1e9,
+    "bn": 1e9,
+    "billion": 1e9,
+}
+PERCENT = {"%", "persen", "percent", "pct"}
+
+NUMBER = re.compile(
+    r"""
+    (?<![\w.,])                                     # not inside a word, id or another number
+    (?P<cur>(?:rp|idr)\.?\s?)?
+    (?P<num>\d{1,3}(?:[.,]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)
+    (?:\s?(?P<unit>%|(?:persen|percent|pct|ribu|rb|thousand|juta|jt|million|mio|miliar|milyar|billion|bn|km|k|m|b)\b))?
+    (?![\w]|[.,]\d)
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+CITATION = re.compile(r"\[\s*S\d+(?:\s*[,;/]\s*S?\d+)*\s*\]", re.IGNORECASE)
+
+# Scale constants a writer may use without a tool output: "0 businesses", "87/100".
+ALWAYS_ALLOWED = (0.0, 100.0)
+
+
+def _readings(raw: str) -> list[tuple[float, float]]:
+    """(value, precision) for every plausible reading of a digit string. Precision is the half-width of
+    the rounding interval the writer implied, e.g. "61.1" → 0.05, "2,900" → 50 (trailing zeros)."""
+    out: list[tuple[float, float]] = []
+    seps = re.findall(r"[.,]", raw)
+    digits = re.sub(r"[.,]", "", raw)
+
+    def integer(text: str) -> tuple[float, float]:
+        value = float(text)
+        trailing = len(text) - len(text.rstrip("0")) if value >= 1000 else 0
+        return value, max(0.5, min(10**trailing / 2, 0.05 * value))
+
+    if not seps:
+        out.append(integer(raw))
+        return out
+    parts = re.split(r"[.,]", raw)
+    # Thousands grouping: all middle groups have 3 digits, one kind of separator (optional decimal at end).
+    if len(set(seps)) == 1 and all(len(p) == 3 for p in parts[1:]):
+        out.append(integer(digits))
+        if len(parts) == 2:  # "1.234" / "2,500" may also be a decimal
+            out.append((float(f"{parts[0]}.{parts[1]}"), 0.5 * 10 ** -len(parts[1])))
+        return out
+    if len(set(seps)) == 2 and all(len(p) == 3 for p in parts[1:-1]):
+        whole, frac = "".join(parts[:-1]), parts[-1]
+        out.append((float(f"{whole}.{frac}"), 0.5 * 10 ** -len(frac)))
+        return out
+    if len(seps) == 1:  # "61.1" / "61,1"
+        whole, frac = parts
+        out.append((float(f"{whole}.{frac}"), 0.5 * 10 ** -len(frac)))
+    return out
+
+
+def extract(text: str) -> list[dict]:
+    """Numbers in a narrative as {raw, candidates: [(value, tolerance)], percent: bool}."""
+    found = []
+    for m in NUMBER.finditer(text):
+        written = m.group("unit") or ""
+        unit = written.lower()
+        currency = bool(m.group("cur"))
+        if unit == "m" and not currency and written == "m":
+            scales = [1.0]  # lower-case "m" without a currency marker is metres; "50M" is million
+        elif unit == "km":
+            scales = [1.0, 1000.0]  # compare with *_km fields and with metre fields
+        elif unit in SCALE:
+            scales = [SCALE[unit]]
+        else:
+            scales = [1.0]
+        candidates = [(v * s, tol * s) for v, tol in _readings(m.group("num")) for s in scales]
+        found.append({"raw": m.group(0).strip(), "candidates": candidates, "percent": unit in PERCENT})
+    return found
+
+
+def _walk(value, out: list[float]) -> None:
+    if isinstance(value, bool) or value is None:
+        return
+    if isinstance(value, int | float):
+        if math.isfinite(float(value)):
+            out.append(abs(float(value)))
+    elif isinstance(value, str):
+        for item in extract(value):
+            out.extend(v for v, _ in item["candidates"])
+    elif isinstance(value, dict):
+        for v in value.values():
+            _walk(v, out)
+    elif isinstance(value, list | tuple):
+        for v in value:
+            _walk(v, out)
+
+
+def allowed_values(sources: Iterable) -> list[float]:
+    """Every number in the given tool outputs, summaries, labels and request fields."""
+    out: list[float] = list(ALWAYS_ALLOWED)
+    for source in sources:
+        _walk(source, out)
+    return sorted(set(out))
+
+
+def _matches(item: dict, allowed: list[float]) -> bool:
+    for value, tol in item["candidates"]:
+        targets = [value]
+        if item["percent"]:
+            # "12%" may come from 12, from a 0.12 share, or from a 1.12 (or 0.88) growth ratio.
+            targets += [value / 100, 1 + value / 100, 1 - value / 100]
+        for target in targets:
+            scale = 100 if item["percent"] and target != value else 1
+            t = tol / scale
+            if any(abs(a - abs(target)) <= t + 1e-9 for a in allowed):
+                return True
+    return False
+
+
+def check(text: str, allowed: list[float]) -> list[str]:
+    """Numbers written in `text` (citation markers removed) that match no allowed value."""
+    clean = CITATION.sub(" ", text)
+    return [item["raw"] for item in extract(clean) if not _matches(item, allowed)]

@@ -12,6 +12,7 @@ import { MapboxOverlay } from "@deck.gl/mapbox";
 import type { LayersList } from "@deck.gl/core";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { cityMeta } from "@/lib/city";
 
 /**
  * Keyless, open basemap (OpenFreeMap "positron", OpenMapTiles schema, OSM data).
@@ -100,7 +101,7 @@ export const BlueprintMap = forwardRef<MapRef, BlueprintMapProps>(function Bluep
       maxPitch={62}
       minZoom={9.5}
       maxZoom={17}
-      maxBounds={[112.3, -7.55, 113.1, -6.98]}
+      maxBounds={cityMeta().bounds}
       {...mapProps}
       onLoad={(event) => {
         tintBasemap(event.target);

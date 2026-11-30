@@ -6,7 +6,7 @@ import { SourceTag } from "@/components/blueprint/primitives";
 import { requiredCustomers, type BreakEvenInputs } from "@/lib/breakEven";
 import { formatDistance, formatIdr, formatInt, formatPct, formatUsdApprox } from "@/lib/format";
 
-type SliderKey = "monthly_rent_idr" | "avg_ticket_idr" | "gross_margin_pct" | "payback_months";
+type SliderKey = "monthly_rent_idr" | "avg_ticket_idr" | "gross_margin_pct" | "payback_months" | "owner_income_idr";
 
 const SLIDERS: {
   key: SliderKey;
@@ -20,7 +20,7 @@ const SLIDERS: {
   {
     key: "monthly_rent_idr",
     label: "Monthly rent",
-    min: 500_000,
+    min: 0,
     max: 15_000_000,
     step: 250_000,
     format: (v) => formatIdr(v),
@@ -37,6 +37,15 @@ const SLIDERS: {
   },
   { key: "gross_margin_pct", label: "Gross margin", min: 5, max: 80, step: 1, format: (v) => `${v}%` },
   { key: "payback_months", label: "Payback target", min: 6, max: 48, step: 1, format: (v) => `${v} months` },
+  {
+    key: "owner_income_idr",
+    label: "Your monthly income",
+    min: 0,
+    max: 20_000_000,
+    step: 250_000,
+    format: (v) => (v > 0 ? formatIdr(v) : "none"),
+    hint: (v) => (v > 0 ? formatUsdApprox(v) : "break-even only"),
+  },
 ];
 
 function AssumptionSlider({
@@ -94,7 +103,9 @@ export function BreakEvenCalc({
   const [inputs, setInputs] = useState<BreakEvenInputs>(defaults);
   const result = useMemo(() => requiredCustomers(inputs), [inputs]);
   const meta = defaults.assumptions_meta;
-  const changed = SLIDERS.some((slider) => inputs[slider.key] !== defaults[slider.key]);
+  const value = (source: BreakEvenInputs, key: SliderKey): number => source[key] ?? 0;
+  const changed = SLIDERS.some((slider) => value(inputs, slider.key) !== value(defaults, slider.key));
+  const income = inputs.owner_income_idr ?? 0;
   const shareWidth = Math.min(100, result.sharePct * 20); // bar spans 0–5% of the catchment
 
   return (
@@ -109,7 +120,14 @@ export function BreakEvenCalc({
           <span className="font-mono text-ink">{formatInt(inputs.catchment_population)}</span> residents within{" "}
           {formatDistance(catchmentRadiusM)}, every open day, to pay back{" "}
           <span className="font-mono text-ink">{formatIdr(inputs.initial_capital_idr)}</span> in{" "}
-          <span className="font-mono text-ink">{inputs.payback_months} months</span>.
+          <span className="font-mono text-ink">{inputs.payback_months} months</span>
+          {income > 0 && (
+            <>
+              {" "}
+              and pay you <span className="font-mono text-ink">{formatIdr(income)}</span> a month
+            </>
+          )}
+          .
         </p>
         <div className="mt-2.5" role="img" aria-label={`${formatPct(result.sharePct, 2)} of catchment residents`}>
           <div className="relative h-1.5 bg-subtle">
@@ -131,7 +149,7 @@ export function BreakEvenCalc({
           <AssumptionSlider
             key={slider.key}
             config={slider}
-            value={inputs[slider.key]}
+            value={value(inputs, slider.key)}
             source={meta[slider.key] ?? "assumption"}
             onChange={(value) => setInputs((current) => ({ ...current, [slider.key]: value }))}
           />

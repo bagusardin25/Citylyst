@@ -5,16 +5,30 @@ import { Ban, SearchX } from "lucide-react";
 import { BadgeConfidence, BadgeFit, MonoLabel, cx } from "@/components/blueprint/primitives";
 import { gapCss } from "@/components/map/layers";
 import { formatDecimal, formatSigned } from "@/lib/format";
+import { GAP_LABEL, effectiveBasis, rankedGap } from "@/lib/ranking";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
-import type { RecommendationItem, SaturatedItem } from "@/types/citylyst";
+import type { RankingBasis, RecommendationItem, SaturatedItem } from "@/types/citylyst";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
-function RecommendationCard({ item, index, pointMode }: { item: RecommendationItem; index: number; pointMode: boolean }) {
+function RecommendationCard({
+  item,
+  index,
+  pointMode,
+  basis,
+}: {
+  item: RecommendationItem;
+  index: number;
+  pointMode: boolean;
+  basis: RankingBasis | undefined;
+}) {
   const selected = useWorkspaceStore((s) => s.selected?.id === item.id);
   const selectRecommendation = useWorkspaceStore((s) => s.selectRecommendation);
   const setHoveredRec = useWorkspaceStore((s) => s.setHoveredRec);
   const lead = item.rank === 1;
+  const shownBasis = effectiveBasis(item, basis);
+  const gap = rankedGap(item, shownBasis);
+  const spread = item.scores.peer_spread;
 
   return (
     <motion.li
@@ -55,15 +69,21 @@ function RecommendationCard({ item, index, pointMode }: { item: RecommendationIt
           </span>
           <span className="shrink-0 text-right">
             <span className="flex items-center justify-end gap-1.5 font-mono text-[17px] font-semibold leading-none text-ink">
-              <span aria-hidden className="size-2.5 border border-strong/25" style={{ background: gapCss(item.scores.gap) }} />
-              {formatSigned(item.scores.gap)}
+              <span aria-hidden className="size-2.5 border border-strong/25" style={{ background: gapCss(gap) }} />
+              {formatSigned(gap)}
             </span>
-            <span className="mono-label mt-1 block text-ink-3">gap</span>
+            <span className="mono-label mt-1 block text-ink-3">{GAP_LABEL[shownBasis]}</span>
           </span>
         </span>
         <span className="mt-2 flex flex-wrap items-center gap-1.5 pl-[30px]">
           <span className="font-mono text-[11px] text-ink-2">
             FEAS {item.scores.feasibility} · {formatDecimal(item.scores.expected_count)} exp / {item.scores.existing_count} here
+            {spread && (
+              <>
+                {" "}
+                · {spread.peers_with_more}/{item.comparable_areas.peer_count} peers more
+              </>
+            )}
           </span>
         </span>
         <span className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-[30px]">
@@ -119,6 +139,7 @@ export function RecommendationList() {
   if (!result && runStatus !== "running") return null;
 
   const pointMode = mode === "inspect_point";
+  const basis = result?.ranking?.basis;
   const heading =
     mode === "recommend"
       ? "Top opportunities"
@@ -131,10 +152,15 @@ export function RecommendationList() {
       <div className="mb-2 flex items-center gap-2">
         <h2 className="mono-label text-ink">{heading}</h2>
         <span aria-hidden className="h-px flex-1 bg-hairline" />
-        {result && result.recommendations.length > 0 && (
-          <MonoLabel>ranked by gap</MonoLabel>
-        )}
       </div>
+      {result && result.recommendations.length > 0 && (
+        <div className="-mt-1 mb-2">
+          <MonoLabel as="p">{result.ranking?.label ?? "ranked by gap"}</MonoLabel>
+          {basis && basis !== "mean" && (
+            <p className="mt-0.5 text-[11.5px] leading-snug text-ink-3">{result.ranking?.note}</p>
+          )}
+        </div>
+      )}
 
       {runStatus === "running" && !result && <Skeleton />}
 
@@ -159,7 +185,7 @@ export function RecommendationList() {
       {result && result.recommendations.length > 0 && (
         <ol className="space-y-1.5">
           {result.recommendations.map((item, index) => (
-            <RecommendationCard key={item.id} item={item} index={index} pointMode={pointMode} />
+            <RecommendationCard key={item.id} item={item} index={index} pointMode={pointMode} basis={basis} />
           ))}
         </ol>
       )}

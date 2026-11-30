@@ -7,10 +7,12 @@ import type {
   BusinessType,
   CellLayerResponse,
   CityProfile,
+  CitySummary,
   MethodologyReport,
   PoiPoint,
   RecommendationItem,
   SaturatedItem,
+  SpatialCvReport,
 } from "@/types/citylyst";
 
 /**
@@ -79,6 +81,16 @@ export const recommendationItemSchema = z.object({
     expected_count: z.number(),
     existing_count: z.number(),
     gap: z.number(),
+    peer_spread: z
+      .object({
+        q25: z.number(),
+        median: z.number(),
+        q75: z.number(),
+        gap_q25: z.number(),
+        gap_median: z.number(),
+        peers_with_more: z.number().int().min(0),
+      })
+      .optional(),
   }),
   confidence: z.object({
     level: confidenceLevel,
@@ -128,6 +140,7 @@ export const recommendationItemSchema = z.object({
     gross_margin_pct: z.number(),
     payback_months: z.number(),
     open_days_per_month: z.number(),
+    owner_income_idr: z.number().min(0).optional(),
     assumptions_meta: z.record(z.string(), z.string()),
   }),
   citations: z.array(sourceCitationSchema),
@@ -150,6 +163,9 @@ const userProfileSchema = z.object({
   skills: z.array(z.string()),
   time: z.enum(["full_time", "part_time", "passive"]).nullable(),
   risk: z.enum(["low", "medium", "high"]).nullable(),
+  assets: z.array(z.enum(["owns_space", "owns_motorbike", "owns_car"])).optional(),
+  payback_months: z.number().int().min(6).max(48).nullable().optional(),
+  income_target_idr: z.number().min(0).nullable().optional(),
 });
 
 const appModeSchema = z.enum(["recommend", "inspect_point", "find_location"]);
@@ -174,6 +190,13 @@ export const agentRunResultSchema = z.object({
   heatmap_business_id: z.string().nullable(),
   recommendations: z.array(recommendationItemSchema),
   avoid: z.array(saturatedItemSchema),
+  ranking: z
+    .object({
+      basis: z.enum(["mean", "median", "conservative"]),
+      label: z.string(),
+      note: z.string(),
+    })
+    .optional(),
   synthesis: z
     .object({
       text: z.string(),
@@ -258,9 +281,65 @@ export const cityProfileSchema = z.object({
   h3_resolution: z.number(),
   data_layers: z.array(z.string()),
   area_names: z.array(z.object({ name: z.string(), position: lngLat })),
+  readiness: z
+    .object({ status: z.enum(["ready", "limited_data"]), reasons: z.array(z.string()) })
+    .optional(),
 }) satisfies z.ZodType<CityProfile>;
 
+export const citySummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  readiness: z.enum(["ready", "limited_data"]),
+}) satisfies z.ZodType<CitySummary>;
+
 const reportStatus = z.enum(["fixture", "measured"]);
+
+const recallSeries = z.array(
+  z.object({
+    key: z.enum(["model", "population", "random"]),
+    label: z.string(),
+    recall_pct: z.array(z.number()),
+  }),
+);
+
+const recallHeadline = z.object({
+  k: z.number(),
+  model_recall_pct: z.number(),
+  population_recall_pct: z.number(),
+  random_recall_pct: z.number(),
+  lift_vs_population: z.number(),
+});
+
+const moran = z.number().nullable();
+
+export const spatialCvReportSchema = z.object({
+  status: reportStatus,
+  method: z.string(),
+  folds: z.number(),
+  block_resolution: z.number(),
+  blocks: z.number(),
+  k_values: z.array(z.number()),
+  series: recallSeries,
+  headline: recallHeadline,
+  by_business: z.array(
+    z.object({
+      business_id: z.string(),
+      name: z.string(),
+      pois: z.number(),
+      ring: z.number(),
+      model_recall_at_25: z.number(),
+      glm_recall_at_25: z.number(),
+      knn_recall_at_25: z.number(),
+      population_recall_at_25: z.number(),
+      chosen_per_fold: z.array(z.enum(["glm", "knn"])),
+      count_morans_i: moran,
+      count_morans_p: moran,
+      residual_morans_i: moran,
+      residual_morans_p: moran,
+    }),
+  ),
+  note: z.string(),
+}) satisfies z.ZodType<SpatialCvReport>;
 
 export const methodologyReportSchema = z.object({
   holdout: z.object({
@@ -284,6 +363,7 @@ export const methodologyReportSchema = z.object({
     }),
     note: z.string(),
   }),
+  spatial_cv: spatialCvReportSchema.optional(),
   coverage: z.object({
     status: reportStatus,
     rows: z.array(

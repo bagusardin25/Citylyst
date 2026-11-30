@@ -150,7 +150,7 @@ export function MapLegend({ visible }: { visible: boolean }) {
           </>
         )}
         <p className={cx("font-mono text-[10px] leading-snug text-ink-3", visible && "mt-1.5 border-t border-hairline pt-1.5")}>
-          Data: Overture · Foursquare OS · OSM · WorldPop
+          Data: {IS_FIXTURE ? "Overture · Foursquare OS · OSM · WorldPop" : "Overture · OSM · Meta HRSL · BPS"}
         </p>
       </div>
     </div>

@@ -1,11 +1,13 @@
 import { create } from "zustand";
 import { ApiError, api } from "@/lib/api/client";
+import { cityMeta, currentCity } from "@/lib/city";
 import { playSfx, setSfxEnabled } from "@/lib/sound/sfx";
 import type {
   AgentRunRequest,
   AgentRunResult,
   AgentStepEvent,
   AppMode,
+  Asset,
   LngLat,
   MapAction,
   RecommendationItem,
@@ -30,9 +32,10 @@ export const MR_A_PRESET = {
   budgetIdr: 50_000_000,
 } as const;
 
-const CITY = "surabaya";
-const CITY_CENTER: LngLat = [112.722, -7.274];
-const CITY_ZOOM = 11.15;
+/** The demo scenario's question, phrased for the city being viewed. */
+export function mrAQueryText(): string {
+  return MR_A_PRESET.queryText.replace("Surabaya", cityMeta().label);
+}
 
 interface WorkspaceState {
   mode: AppMode;
@@ -85,6 +88,9 @@ interface WorkspaceState {
   toggleSkill: (skill: string) => void;
   setTime: (time: TimeAvailability | null) => void;
   setRisk: (risk: RiskTolerance | null) => void;
+  toggleAsset: (asset: Asset) => void;
+  setPaybackMonths: (months: number | null) => void;
+  setIncomeTarget: (idr: number | null) => void;
   applyMrAPreset: () => void;
 
   run: (overrides?: Partial<AgentRunRequest>) => Promise<void>;
@@ -109,13 +115,20 @@ interface WorkspaceState {
 let controller: AbortController | null = null;
 let cameraNonce = 0;
 
-const emptyProfile: UserProfile = { skills: [], time: null, risk: null };
+const emptyProfile: UserProfile = {
+  skills: [],
+  time: null,
+  risk: null,
+  assets: [],
+  payback_months: null,
+  income_target_idr: null,
+};
 
 export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
   function applyMapAction(action: MapAction | undefined): void {
     if (!action) return;
     if (action.type === "fly_to" && action.target) {
-      get().flyTo(action.target, action.zoom ?? CITY_ZOOM);
+      get().flyTo(action.target, action.zoom ?? cityMeta().zoom);
     } else if (action.type === "highlight_cells") {
       if (action.business_id) set({ heatmapBusinessId: action.business_id });
     } else if (action.type === "show_peers" && action.target && action.h3_cells) {
@@ -272,10 +285,22 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       }),
     setTime: (time) => set((state) => ({ profile: { ...state.profile, time } })),
     setRisk: (risk) => set((state) => ({ profile: { ...state.profile, risk } })),
+    toggleAsset: (asset) =>
+      set((state) => {
+        const assets = state.profile.assets ?? [];
+        return {
+          profile: {
+            ...state.profile,
+            assets: assets.includes(asset) ? assets.filter((a) => a !== asset) : [...assets, asset],
+          },
+        };
+      }),
+    setPaybackMonths: (payback_months) => set((state) => ({ profile: { ...state.profile, payback_months } })),
+    setIncomeTarget: (income_target_idr) => set((state) => ({ profile: { ...state.profile, income_target_idr } })),
     applyMrAPreset: () =>
       set({
         mode: "recommend",
-        queryText: MR_A_PRESET.queryText,
+        queryText: mrAQueryText(),
         budgetIdr: MR_A_PRESET.budgetIdr,
         home: null,
         homeLabel: null,
@@ -286,10 +311,11 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       const state = get();
       const request: AgentRunRequest = {
         mode: state.mode,
-        city: CITY,
+        city: currentCity(),
         query_text: state.queryText.trim() || undefined,
         budget_idr: state.budgetIdr,
-        home: state.mode === "recommend" && state.home ? state.home : undefined,
+        // Inspect mode carries the pin too: with own premises, the home cell assumes no rent.
+        home: state.mode !== "find_location" && state.home ? state.home : undefined,
         max_distance_km: state.mode === "recommend" && state.home ? state.maxDistanceKm : undefined,
         business_id: state.mode === "find_location" ? (state.findBusinessId ?? undefined) : undefined,
         point: state.mode === "inspect_point" ? (state.inspectPoint ?? undefined) : undefined,
@@ -345,6 +371,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
           business_id: businessId,
           budget_idr: state.budgetIdr,
           profile: state.profile,
+          home: state.home ?? undefined,
         });
         if (item) {
           playSfx("tick");
@@ -360,7 +387,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     },
     setHoveredRec: (hoveredRecId) => set({ hoveredRecId }),
     flyTo: (center, zoom, bearing) => set({ camera: { center, zoom, bearing, nonce: ++cameraNonce } }),
-    resetCamera: () => get().flyTo(CITY_CENTER, CITY_ZOOM),
+    resetCamera: () => get().flyTo(cityMeta().center, cityMeta().zoom),
     openCompare: (a, b) => set({ compare: [a, b] }),
     closeCompare: () => set({ compare: null }),
     setNotice: (notice) => set({ notice }),

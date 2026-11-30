@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { MapRef } from "react-map-gl/maplibre";
 import { FixtureBadge } from "@/components/blueprint/primitives";
 import { BlueprintMap } from "@/components/map/BlueprintMap";
+import { cityMeta, useCurrentCity } from "@/lib/city";
 import { HexCallout } from "@/components/map/HexCallout";
 import { gapHexLayer } from "@/components/map/layers";
 import { IS_FIXTURE, api } from "@/lib/api/client";
@@ -19,6 +20,7 @@ const PREVIEW_BUSINESS = "laundry";
  */
 export default function HeroPreviewMap() {
   const mapRef = useRef<MapRef>(null);
+  const cityId = useCurrentCity();
   const containerRef = useRef<HTMLDivElement>(null);
   const reducedMotion = usePrefersReducedMotion();
   const [cells, setCells] = useState<HexCell[] | null>(null);
@@ -110,7 +112,11 @@ export default function HeroPreviewMap() {
         ref={mapRef}
         layers={layers}
         interactive={false}
-        initialViewState={{ longitude: 112.742, latitude: -7.277, zoom: 11.05, pitch: 54, bearing: -18 }}
+        initialViewState={
+          cityMeta().id === "surabaya"
+            ? { longitude: 112.742, latitude: -7.277, zoom: 11.05, pitch: 54, bearing: -18 }
+            : { longitude: cityMeta().center[0], latitude: cityMeta().center[1], zoom: cityMeta().zoom - 0.1, pitch: 54, bearing: -18 }
+        }
         onLoad={() => setReady(true)}
       >
         {lead && (
@@ -127,7 +133,7 @@ export default function HeroPreviewMap() {
       </BlueprintMap>
 
       <div className="pointer-events-none absolute left-3 top-3 border border-hairline bg-surface/95 px-2 py-1.5">
-        <p className="mono-label text-ink-3">Fig. 1 · H3 res-9 · Surabaya</p>
+        <p className="mono-label text-ink-3">Fig. 1 · H3 res-9 · {cityMeta(cityId).label}</p>
         <p className="font-mono text-[11.5px] text-ink">Opportunity gap · Laundry</p>
         <p className="font-mono text-[10.5px] text-ink-3">height = feasibility · colour = gap</p>
       </div>

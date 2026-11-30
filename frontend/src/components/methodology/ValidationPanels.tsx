@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { BlueprintFrame, FixtureBadge, MonoLabel } from "@/components/blueprint/primitives";
 import { HoldoutLiftChart } from "@/components/charts/HoldoutLiftChart";
 import { api } from "@/lib/api/client";
+import { cityMeta } from "@/lib/city";
 import { formatInt } from "@/lib/format";
 import type { MethodologyReport } from "@/types/citylyst";
 
@@ -47,7 +48,9 @@ export function HoldoutPanel() {
   return (
     <BlueprintFrame marks className="p-4 lg:p-6">
       <div className="flex flex-wrap items-center gap-2">
-        <MonoLabel tone="ink">Recall@top-K% · {holdout.business_scope}</MonoLabel>
+        <MonoLabel tone="ink">
+          Recall@top-K% · {holdout.business_scope} · {cityMeta().label}
+        </MonoLabel>
         {isFixture && <FixtureBadge label="Placeholder curve · not yet measured" />}
       </div>
 
@@ -78,6 +81,111 @@ export function HoldoutPanel() {
   );
 }
 
+function signed(value: number): string {
+  const rounded = Math.round(value * 10) / 10;
+  return `${rounded > 0 ? "+" : rounded < 0 ? "−" : ""}${Math.abs(rounded).toFixed(1)}`;
+}
+
+/** Strict test: whole H3 blocks hidden at once, model picked inside each fold, Moran's I on residuals. */
+export function SpatialCvPanel() {
+  const { report, failed } = useReport();
+  if (!report) return <LoadState failed={failed} label="the spatial cross-validation" />;
+  const cv = report.spatial_cv;
+  if (!cv) return null;
+  const headline = [
+    { label: "Citylyst, model picked per fold", value: cv.headline.model_recall_pct, lead: true },
+    { label: "Population density only", value: cv.headline.population_recall_pct },
+    { label: "Random", value: cv.headline.random_recall_pct },
+  ];
+  const columns = ["Business type", "Businesses", "Citylyst", "Population", "Difference", "Model per fold", "Moran's I, residuals"];
+
+  return (
+    <BlueprintFrame marks className="p-4 lg:p-6">
+      <div className="flex flex-wrap items-center gap-2">
+        <MonoLabel tone="ink">
+          Spatial block CV · {cv.folds} folds · {cv.blocks} H3 res-{cv.block_resolution} blocks · {cityMeta().label}
+        </MonoLabel>
+        {cv.status === "fixture" && <FixtureBadge label="Placeholder · not yet measured" />}
+      </div>
+
+      <dl className="mt-4 grid gap-px border border-hairline bg-hairline sm:grid-cols-4">
+        {headline.map((item) => (
+          <div key={item.label} className={item.lead ? "bg-signal-soft p-3" : "bg-surface p-3"}>
+            <dt className="mono-label text-ink-3">{item.label}</dt>
+            <dd className="mt-1.5 font-mono text-[28px] font-semibold leading-none text-ink">
+              {item.value}
+              <span className="text-[14px] font-normal text-ink-3">%</span>
+            </dd>
+          </div>
+        ))}
+        <div className="bg-surface p-3">
+          <dt className="mono-label text-ink-3">Lift vs population</dt>
+          <dd className="mt-1.5 font-mono text-[28px] font-semibold leading-none text-ink">
+            ×{cv.headline.lift_vs_population.toFixed(2)}
+          </dd>
+        </div>
+      </dl>
+      <p className="mt-2 text-[12px] text-ink-2">
+        Share of businesses in the held-out blocks found in the top {cv.headline.k}% of those blocks&apos; areas.
+      </p>
+
+      <div className="mt-5">
+        <HoldoutLiftChart report={cv} />
+      </div>
+
+      <div className="mt-6 overflow-x-auto border border-hairline bg-surface">
+        <table className="w-full min-w-[680px] border-collapse text-left">
+          <caption className="sr-only">Recall at the top 25% of areas per business type, and Moran&apos;s I</caption>
+          <thead>
+            <tr className="border-b border-strong bg-subtle">
+              {columns.map((head, i) => (
+                <th key={head} scope="col" className={`mono-label px-3 py-2 text-ink-3 ${i === 0 ? "text-left" : "text-right"}`}>
+                  {head}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {cv.by_business.map((row) => {
+              const diff = row.model_recall_at_25 - row.population_recall_at_25;
+              const clustered =
+                row.residual_morans_p !== null && row.residual_morans_p < 0.05 && (row.residual_morans_i ?? 0) > 0;
+              return (
+                <tr key={row.business_id} className="border-b border-hairline last:border-b-0">
+                  <th scope="row" className="px-3 py-2 text-[13.5px] font-medium text-ink">
+                    {row.name}
+                  </th>
+                  <td className="px-3 py-2 text-right font-mono text-[13px] text-ink-2">{formatInt(row.pois)}</td>
+                  <td className="px-3 py-2 text-right font-mono text-[13px] font-medium text-ink">
+                    {row.model_recall_at_25}%
+                  </td>
+                  <td className="px-3 py-2 text-right font-mono text-[13px] text-ink-2">{row.population_recall_at_25}%</td>
+                  <td className={`px-3 py-2 text-right font-mono text-[13px] ${diff < 0 ? "text-avoid" : "text-ink"}`}>
+                    {signed(diff)}
+                  </td>
+                  <td className="px-3 py-2 text-right font-mono text-[12px] tracking-wide text-ink-2">
+                    {row.chosen_per_fold.map((m) => (m === "glm" ? "G" : "K")).join(" ")}
+                  </td>
+                  <td className="px-3 py-2 text-right font-mono text-[13px] text-ink-2">
+                    {row.residual_morans_i ?? "—"}
+                    <span className={`ml-1.5 text-[11px] ${clustered ? "text-warn" : "text-ink-3"}`}>
+                      {row.residual_morans_p !== null ? `p ${row.residual_morans_p}` : ""}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-2 max-w-[86ch] text-[12.5px] leading-relaxed text-ink-3">
+        G = Poisson GLM, K = average of the 12 most similar areas, each picked on the other folds. {cv.method}{" "}
+        {cv.note}
+      </p>
+    </BlueprintFrame>
+  );
+}
+
 export function CoverageTable() {
   const { report, failed } = useReport();
   if (!report) return <LoadState failed={failed} label="the data coverage table" />;
@@ -87,7 +195,7 @@ export function CoverageTable() {
   return (
     <div>
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <MonoLabel tone="ink">Businesses found per category · Surabaya</MonoLabel>
+        <MonoLabel tone="ink">Businesses found per category · {cityMeta().label}</MonoLabel>
         {coverage.status === "fixture" && <FixtureBadge label="Fixture counts" />}
       </div>
       <div className="overflow-x-auto border border-hairline bg-surface">

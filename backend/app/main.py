@@ -5,11 +5,12 @@ from collections.abc import AsyncIterator
 from typing import get_args
 
 import numpy as np
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
 from app import agent, engine
+from app.agent.llm import get_llm
 from app.config import get_settings
 from app.schemas import (
     AgentRunRequest,
@@ -30,9 +31,10 @@ settings = get_settings()
 
 app = FastAPI(
     title="Citylyst API",
-    version="0.2.0",
+    version="0.3.0",
     description="Spatial scoring engine and agent for Citylyst. Numbers come from the offline pipeline; "
-    "the agent narrates them (template text in Phase 1, LLM from Phase 2).",
+    "the agent narrates them with an LLM (OpenAI, OpenRouter fallback) whose numbers are checked against the "
+    "tool outputs, or with template text when no LLM is available.",
 )
 app.add_middleware(
     CORSMiddleware,
@@ -69,9 +71,11 @@ def _jsonable(value):
 @app.get("/health")
 def health() -> dict:
     regions = get_regions()
+    llm = get_llm()
     return {
         "status": "ok",
         "regions": {rid: r.manifest["artifact_version"] for rid, r in regions.items()},
+        "agent": {"narration": "llm" if llm else "template", "providers": llm.label if llm else None},
     }
 
 
@@ -175,7 +179,7 @@ def competitors(city_id: str, business: str = Query(...)) -> list[dict]:
 def dossier(city_id: str, body: DossierRequest) -> dict | None:
     region = _region(city_id)
     _business(region, body.business_id)
-    return engine.build_item(region, body.business_id, body.h3_index, body.budget_idr, body.profile)
+    return engine.build_item(region, body.business_id, body.h3_index, body.budget_idr, body.profile, home=body.home)
 
 
 @app.post("/cities/{city_id}/compare")
@@ -193,13 +197,22 @@ def methodology(city_id: str) -> dict:
     return _region(city_id).methodology
 
 
+def _client_key(request: Request) -> str | None:
+    """Client IP for the per-client LLM limit; behind a proxy (Railway, Vercel) the first forwarded hop."""
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else None
+
+
 @app.post("/agent/run")
-async def agent_run(body: AgentRunRequest) -> StreamingResponse:
+async def agent_run(body: AgentRunRequest, request: Request) -> StreamingResponse:
     region = _region(body.city)
+    client_key = _client_key(request)
 
     async def events() -> AsyncIterator[str]:
         try:
-            async for event in agent.stream(region, body):
+            async for event in agent.stream(region, body, client_key):
                 yield f"event: {event['type']}\ndata: {json.dumps(_jsonable(event['data']), ensure_ascii=False)}\n\n"
         except Exception as exc:  # surface failures to the timeline instead of a broken stream
             message = {"message": f"The agent hit an internal error: {type(exc).__name__}."}

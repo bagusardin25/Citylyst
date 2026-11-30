@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { ChevronDown, MapPin, Pencil, Play, Square, X } from "lucide-react";
 import { Button, Chip, MonoLabel, cx } from "@/components/blueprint/primitives";
+import { cityMeta, useCurrentCity } from "@/lib/city";
 import { formatCoord, formatIdr, formatUsdApprox } from "@/lib/format";
 import { parseArea, parseBudgetIdr, parseDistanceKm } from "@/lib/query";
 import { MR_A_PRESET, useWorkspaceStore } from "@/stores/useWorkspaceStore";
@@ -142,7 +143,7 @@ function ProfileDisclosure() {
         className="flex min-h-8 w-full items-center gap-2 text-left"
       >
         <span className="mono-label text-ink">Quick profile</span>
-        <span className="min-w-0 flex-1 truncate text-[12px] text-ink-3">{summary || "optional · 3 taps"}</span>
+        <span className="min-w-0 flex-1 truncate text-[12px] text-ink-3">{summary || "optional"}</span>
         <ChevronDown
           aria-hidden
           size={14}
@@ -182,6 +183,7 @@ function RunButton({ label, disabled }: { label: string; disabled?: boolean }) {
 /* ---------------------------------------------------------------- M1 form */
 
 function RecommendForm({ city }: { city: CityProfile | null }) {
+  const cityId = useCurrentCity();
   const queryText = useWorkspaceStore((s) => s.queryText);
   const budgetIdr = useWorkspaceStore((s) => s.budgetIdr);
   const setQueryText = useWorkspaceStore((s) => s.setQueryText);
@@ -228,7 +230,7 @@ function RecommendForm({ city }: { city: CityProfile | null }) {
           onKeyDown={(event) => {
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void run();
           }}
-          placeholder="e.g. Rp50M in Surabaya, near Gubeng, max 3 km"
+          placeholder={`e.g. Rp50M in ${cityMeta(cityId).label}, max 3 km`}
           className="mt-1 block w-full resize-none rounded-bp border border-hairline bg-surface px-2.5 py-2 text-[13.5px] leading-snug text-ink placeholder:text-ink-3 focus:border-strong"
         />
         {understood.length > 0 && (
@@ -245,7 +247,10 @@ function RecommendForm({ city }: { city: CityProfile | null }) {
 
       <div className="flex items-center justify-between gap-2 rounded-bp border border-hairline bg-subtle px-2.5 py-1.5">
         <span className="mono-label text-ink-3">City</span>
-        <span className="font-mono text-[12px] text-ink">Surabaya · pilot city</span>
+        <span className="font-mono text-[12px] text-ink">
+          {cityMeta(cityId).label}
+          {cityId === "surabaya" ? " · pilot city" : ""}
+        </span>
       </div>
 
       <BudgetField />
@@ -393,7 +398,8 @@ export function QueryComposer({
             <MonoLabel as="p">Query</MonoLabel>
             <p className="mt-0.5 font-mono text-[12.5px] leading-snug text-ink">
               {formatIdr(lastRequest.budget_idr)}{" "}
-              <span className="text-ink-3">({formatUsdApprox(lastRequest.budget_idr)})</span> · Surabaya
+              <span className="text-ink-3">({formatUsdApprox(lastRequest.budget_idr)})</span> ·{" "}
+              {cityMeta(lastRequest.city).label}
               {lastRequest.home
                 ? ` · ${homeLabel ?? "home pin"}, ≤ ${lastRequest.max_distance_km} km`
                 : ""}
