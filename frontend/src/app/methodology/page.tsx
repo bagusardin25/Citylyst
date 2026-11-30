@@ -5,7 +5,7 @@ import { BlueprintFrame, MonoLabel, buttonClass } from "@/components/blueprint/p
 import { AttributionBar } from "@/components/layout/AttributionBar";
 import { TopNav } from "@/components/layout/TopNav";
 import { ExplodedDiagram } from "@/components/methodology/ExplodedDiagram";
-import { CoverageTable, HoldoutPanel, SourcesTable } from "@/components/methodology/ValidationPanels";
+import { CoverageTable, HoldoutPanel, SourcesTable, SpatialCvPanel } from "@/components/methodology/ValidationPanels";
 
 export const metadata: Metadata = {
   title: "Methodology, validation & responsible AI",
@@ -50,7 +50,7 @@ const COMMITMENTS: { title: string; body: string }[] = [
   },
   {
     title: "Claims stop where proof stops",
-    body: "Only Feasibility is validated by holdout. Gap is shown as open arithmetic — expected minus existing — with no claim that it has been proven.",
+    body: "Only Feasibility is validated, by a random holdout and by spatial block cross-validation. Gap is shown as open arithmetic — expected minus existing — with no claim that it has been proven.",
   },
   {
     title: "Aggregate and open data only",
@@ -225,6 +225,19 @@ Gap(h, b)         = Expected(h, b) − Existing(h, b)`}
 
             <div className="mt-6">
               <HoldoutPanel />
+            </div>
+
+            <div className="mt-10 max-w-[78ch]">
+              <h3 className="text-[17px] font-semibold tracking-tight">A stricter test: hide whole neighbourhoods</h3>
+              <p className="mt-1.5 text-[14px] leading-relaxed text-ink-2">
+                A hidden business usually has visible neighbours, which flatters the test above. Here whole blocks of
+                the city (H3 resolution 6, about 36 km²) are hidden at once, nothing within a catchment of them is used
+                for training, and the model is chosen on other blocks before it sees the test block. Moran&apos;s I on
+                the residuals then asks whether any spatial pattern is left unexplained.
+              </p>
+            </div>
+            <div className="mt-4">
+              <SpatialCvPanel />
             </div>
 
             <div className="mt-6 max-w-[78ch] border-l-2 border-signal pl-4">
