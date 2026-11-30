@@ -55,12 +55,35 @@ class AgentStepEvent(BaseModel):
     raw_output: dict | None = None
 
 
+class PeerSpread(BaseModel):
+    """Quartiles of the 12 similar areas behind `expected_count` (their mean)."""
+
+    q25: float
+    median: float
+    q75: float
+    gap_q25: float
+    gap_median: float
+    peers_with_more: int = Field(ge=0)
+
+
 class Scores(BaseModel):
     feasibility: float = Field(ge=0, le=100)
     feasibility_percentile: float = Field(ge=0, le=100)
     expected_count: float
     existing_count: float
     gap: float
+    peer_spread: PeerSpread | None = None
+
+
+RankingBasis = Literal["mean", "median", "conservative"]
+
+
+class RankingInfo(BaseModel):
+    """Which gap orders an agent run's lists, set by the profile's risk tolerance."""
+
+    basis: RankingBasis
+    label: str
+    note: str
 
 
 class Confidence(BaseModel):
@@ -117,6 +140,8 @@ class BreakEvenDefaults(BaseModel):
     gross_margin_pct: float
     payback_months: float
     open_days_per_month: float
+    # Monthly income the owner needs from the business, on top of costs (0 = break-even only).
+    owner_income_idr: float | None = None
     assumptions_meta: dict[str, str]
 
 
@@ -153,10 +178,18 @@ class SaturatedItem(BaseModel):
     note: str
 
 
+Asset = Literal["owns_space", "owns_motorbike", "owns_car"]
+
+
 class UserProfile(BaseModel):
     skills: list[str] = []
     time: Literal["full_time", "part_time", "passive"] | None = None
     risk: Literal["low", "medium", "high"] | None = None
+    # What the person already has. `owns_space` means premises at their home pin: rent is 0 there.
+    assets: list[Asset] = []
+    # Months to win the start-up capital back (default 18) and the monthly income they need from it.
+    payback_months: int | None = Field(default=None, ge=6, le=48)
+    income_target_idr: float | None = Field(default=None, ge=0)
 
 
 class AgentRunRequest(BaseModel):
@@ -176,6 +209,8 @@ class DossierRequest(BaseModel):
     business_id: str
     budget_idr: float
     profile: UserProfile = UserProfile()
+    # Home pin: with `owns_space`, the dossier for the home cell assumes no rent.
+    home: LngLat | None = None
 
 
 class CompareRequest(BaseModel):

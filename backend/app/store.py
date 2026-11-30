@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from app.artifacts import ensure_artifacts
 from app.config import get_settings
 from pipeline.config import BACKEND_DIR, load_business_types
 
@@ -83,7 +84,9 @@ def _load_region(api_dir: Path) -> RegionData:
 def get_regions() -> dict[str, RegionData]:
     """Every built region. Regions whose readiness is `limited_data` are still served (with warnings from
     the engine and agent) unless CITYLYST_HIDE_LIMITED_REGIONS is set, e.g. for a public demo."""
-    hide_limited = get_settings().citylyst_hide_limited_regions
+    settings = get_settings()
+    hide_limited = settings.citylyst_hide_limited_regions
+    ensure_artifacts(_data_dir(), settings.citylyst_artifacts_url, settings.citylyst_artifacts_sha256)
     regions = {}
     for api_dir in sorted(_data_dir().glob("*/api")):
         if (api_dir / "manifest.json").exists():

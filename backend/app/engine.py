@@ -8,8 +8,9 @@ import math
 from collections.abc import Callable
 
 import h3
+import pandas as pd
 
-from app.schemas import UserProfile
+from app.schemas import LngLat, UserProfile
 from app.store import RegionData
 from pipeline.spatial import ring_for_radius
 from pipeline.steps.features import ANCHOR_RING
@@ -21,6 +22,19 @@ PAYBACK_MONTHS = 18
 OPEN_DAYS = 30
 MIN_GAP = 0.25
 FIT_ORDER = {"good_fit": 0, "conditional_fit": 0, "low_fit": 1}
+# Risk tolerance decides how much of the comparable areas' spread a lead has to clear. Expected is the mean
+# of 12 similar areas; a cautious owner should only see a gap that holds against the lower quartile of them.
+# No stated tolerance keeps the PRD definition (mean). Never blended into one score: the basis only picks
+# which of the published numbers orders the list.
+RISK_BASIS = {"low": "conservative", "medium": "median", "high": "mean"}
+BASIS_GAP_LABEL = {"mean": "gap", "median": "median gap", "conservative": "low-end gap"}
+BASIS_NOTE = {
+    "mean": "Compared with the average of 12 similar areas (the standard Expected).",
+    "median": "Medium risk tolerance: compared with the median of 12 similar areas, so one busy look-alike "
+    "cannot inflate the gap.",
+    "conservative": "Low risk tolerance: compared with the lower quartile of 12 similar areas, so a lead only "
+    "counts when most look-alikes support more; low-confidence cells are left out.",
+}
 LICENSE_SUMMARY = {
     "low": "Low risk — a Business ID (NIB) from OSS is enough to operate.",
     "medium_low": "Medium-low risk — NIB plus a self-declared Standard Certificate.",
@@ -37,6 +51,7 @@ SUBSTITUTE_LABELS = {
     "drugstore": ("drugstore", "drugstores (toko obat)", "sell over-the-counter medicine more cheaply"),
 }
 STUDENT_DRIVEN = {"laundry", "coffee_shop", "print_copy", "barbershop", "eatery"}
+ASSET_LABELS = {"owns_space": "premises", "owns_motorbike": "a motorbike", "owns_car": "a car"}
 # Same anchor types and ring as the features, so tool counts match the "within 1 km" numbers in `top_factors`.
 ANCHOR_TYPES = (
     "campus",
@@ -74,9 +89,64 @@ def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     return 12742 * math.asin(math.sqrt(a))
 
 
+def ranking_basis(profile: UserProfile) -> str:
+    return RISK_BASIS.get(profile.risk or "", "mean")
+
+
+def ranking_info(basis: str, mode: str) -> dict:
+    """What orders the result list, for the list header and the narrator."""
+    what = "gap" if mode == "find_location" else "share of expected supply missing"
+    qualifier = {"mean": "", "median": " · median of similar areas", "conservative": " · low end of similar areas"}
+    return {"basis": basis, "label": f"ranked by {what}{qualifier[basis]}", "note": BASIS_NOTE[basis]}
+
+
+def peer_spread(row: pd.Series, existing: float) -> dict | None:
+    """Quartiles of the 12 similar areas behind Expected and how many of them have more than this cell."""
+    if "peer_existing_median" not in row.index or pd.isna(row["peer_existing_median"]):
+        return None  # artefacts built before the spread existed, or a cell without peers
+    q25, median, q75 = (float(row[c]) for c in ("peer_existing_q25", "peer_existing_median", "peer_existing_q75"))
+    return {
+        "q25": round(q25, 2),
+        "median": round(median, 2),
+        "q75": round(q75, 2),
+        "gap_q25": round(q25 - existing, 2),
+        "gap_median": round(median - existing, 2),
+        "peers_with_more": int(row["peers_with_more_supply"]),
+    }
+
+
+def ranked_gap(item: dict, basis: str) -> float:
+    s = item["scores"]
+    spread = s.get("peer_spread")
+    if basis == "mean" or not spread:
+        return s["gap"]
+    return spread["gap_q25"] if basis == "conservative" else spread["gap_median"]
+
+
+def ranked_expected(item: dict, basis: str) -> float:
+    s = item["scores"]
+    spread = s.get("peer_spread")
+    if basis == "mean" or not spread:
+        return s["expected_count"]
+    return spread["q25"] if basis == "conservative" else spread["median"]
+
+
+def frame_gap(frame: pd.DataFrame, basis: str) -> pd.Series:
+    """`ranked_gap` for every cell of one business type (NaN where a cell has no peers)."""
+    if basis == "mean" or "peer_existing_median" not in frame:
+        return frame["gap"]
+    column = "peer_existing_q25" if basis == "conservative" else "peer_existing_median"
+    return frame[column] - frame["existing_count"]
+
+
 def required_customers_per_day(d: dict) -> float:
+    """Reverse break-even. The owner's income target (if any) is a monthly cost like rent: a business that only
+    pays back its capital but pays its owner nothing is not a livelihood."""
     monthly_target = (
-        d["initial_capital_idr"] / d["payback_months"] + d["monthly_rent_idr"] + d["other_monthly_costs_idr"]
+        d["initial_capital_idr"] / d["payback_months"]
+        + d["monthly_rent_idr"]
+        + d["other_monthly_costs_idr"]
+        + (d.get("owner_income_idr") or 0)
     )
     profit_per_customer = d["avg_ticket_idr"] * (d["gross_margin_pct"] / 100)
     return monthly_target / (profit_per_customer * d["open_days_per_month"])
@@ -138,6 +208,14 @@ def user_fit(bt: dict, profile: UserProfile, budget_idr: float) -> dict:
             reasons.append("Runs full-time — workable part-time only with staff.")
         else:
             reasons.append(f"Works with a {profile.time.replace('_', '-')} schedule.")
+
+    for asset in bt.get("assets_required") or []:
+        label = ASSET_LABELS.get(asset, asset)
+        if asset in profile.assets:
+            reasons.append(f"Uses the {label} you already have.")
+        else:
+            tier = max(tier, 1)
+            reasons.append(f"Usually needs {label} of your own — budget for buying or renting one.")
 
     order = {"low": 0, "medium": 1, "high": 2}
     if profile.risk and bt.get("risk_class"):
@@ -260,11 +338,17 @@ def nearest_competitors(region: RegionData, business_id: str, cell: str, radius_
 
 
 def compare(
-    region: RegionData, business_id: str, cell_a: str, cell_b: str, budget_idr: float, profile: UserProfile
+    region: RegionData,
+    business_id: str,
+    cell_a: str,
+    cell_b: str,
+    budget_idr: float,
+    profile: UserProfile,
+    home: LngLat | None = None,
 ) -> dict | None:
     """Side-by-side numbers for one business type at two cells (the `compare` agent tool)."""
-    a = build_item(region, business_id, cell_a, budget_idr, profile)
-    b = build_item(region, business_id, cell_b, budget_idr, profile)
+    a = build_item(region, business_id, cell_a, budget_idr, profile, home=home)
+    b = build_item(region, business_id, cell_b, budget_idr, profile, home=home)
     if a is None or b is None:
         return None
 
@@ -289,14 +373,26 @@ def compare(
     }
 
 
+def home_cell(region: RegionData, home: LngLat | None) -> str | None:
+    return h3.latlng_to_cell(home[1], home[0], region.city["h3_resolution"]) if home else None
+
+
 def build_item(
-    region: RegionData, business_id: str, cell: str, budget_idr: float, profile: UserProfile, rank: int = 0
+    region: RegionData,
+    business_id: str,
+    cell: str,
+    budget_idr: float,
+    profile: UserProfile,
+    rank: int = 0,
+    home: LngLat | None = None,
 ) -> dict | None:
     bt = region.business_types.get(business_id)
     frame = region.scores.get(business_id)
     if bt is None or frame is None or cell not in frame.index:
         return None
     row = frame.loc[cell]
+    # Own premises are at the home pin: only there does the break-even drop the rent.
+    rent_free = "owns_space" in profile.assets and cell == home_cell(region, home)
     radius = bt["catchment_m"]["initial"]
     k = ring_for_radius(radius)
     short = bt["short_name"].lower()
@@ -337,7 +433,7 @@ def build_item(
         youth = cell_ctx["youth_15_24_500m"] / max(cell_ctx["residents_500m"], 1)
         if youth > 0.2:
             risks.append("Demand follows the academic calendar — expect quieter weeks during semester breaks.")
-    if near["mall"] or near["office"]:
+    if (near["mall"] or near["office"]) and not rent_free:
         place = (near["mall"] or near["office"])[0]
         risks.append(f"Rent near {place} often runs above the default assumption — adjust the rent slider.")
     if row["confidence_level"] == "low":
@@ -363,6 +459,48 @@ def build_item(
     cap_min, cap_max = bt["capital_idr"]["min"], bt["capital_idr"]["max"]
     capital = min(max(budget_idr, cap_min), cap_max) if budget_idr > 0 else cap_min
     money = bt["money"]
+    scores = {
+        "feasibility": round(float(row["feasibility"])),
+        "feasibility_percentile": round(float(row["feasibility_percentile"])),
+        "expected_count": round(float(row["expected_count"]), 2),
+        "existing_count": existing,
+        "gap": round(float(row["gap"]), 2),
+    }
+    spread = peer_spread(row, float(row["existing_count"]))
+    if spread:  # optional in the contract: omitted, never null
+        scores["peer_spread"] = spread
+
+    break_even = {
+        "catchment_population": residents,
+        "initial_capital_idr": capital,
+        "monthly_rent_idr": 0 if rent_free else money["monthly_rent_idr"],
+        "other_monthly_costs_idr": money["other_monthly_costs_idr"],
+        "avg_ticket_idr": money["avg_ticket_idr"],
+        "gross_margin_pct": money["gross_margin_pct"],
+        "payback_months": profile.payback_months or PAYBACK_MONTHS,
+        "open_days_per_month": OPEN_DAYS,
+        "owner_income_idr": profile.income_target_idr or 0,
+        "assumptions_meta": {
+            "catchment_population": "Meta HRSL 2020, BPS-calibrated",
+            "initial_capital_idr": "your budget" if budget_idr > 0 else "assumption",
+            "monthly_rent_idr": "your own premises" if rent_free else "assumption",
+            "other_monthly_costs_idr": "assumption",
+            "avg_ticket_idr": "assumption",
+            "gross_margin_pct": "assumption",
+            "payback_months": "your target" if profile.payback_months else "assumption",
+            "open_days_per_month": "assumption",
+            "owner_income_idr": "your target" if profile.income_target_idr else "not set",
+        },
+    }
+    fit = user_fit(bt, profile, budget_idr)
+    if rent_free:
+        fit["reasons"].append("Opens in your own premises at your home pin, so the break-even assumes no rent.")
+    if profile.income_target_idr:
+        per_day = math.ceil(required_customers_per_day(break_even))
+        fit["reasons"].append(
+            f"Paying you {fmt_idr(profile.income_target_idr)} a month on top of costs needs about {per_day} "
+            "customers a day under the default assumptions."
+        )
     return {
         "id": f"{business_id}:{cell}",
         "rank": rank,
@@ -373,15 +511,9 @@ def build_item(
         "centroid": (round(row["lon"], 6), round(row["lat"], 6)),
         "catchment_radius_m": radius,
         "competition_pattern": pattern,
-        "scores": {
-            "feasibility": round(float(row["feasibility"])),
-            "feasibility_percentile": round(float(row["feasibility_percentile"])),
-            "expected_count": round(float(row["expected_count"]), 2),
-            "existing_count": existing,
-            "gap": round(float(row["gap"]), 2),
-        },
+        "scores": scores,
         "confidence": {"level": row["confidence_level"], "reason": row["confidence_reason"]},
-        "user_fit": user_fit(bt, profile, budget_idr),
+        "user_fit": fit,
         "comparable_areas": {
             "peer_count": len(peer_cells),
             # Averaged over the peers actually listed, so the narrative and the chart always agree.
@@ -403,28 +535,22 @@ def build_item(
             "zoning_status": "not_available",
             "gistaru_url": GISTARU_URL,
         },
-        "break_even_defaults": {
-            "catchment_population": residents,
-            "initial_capital_idr": capital,
-            "monthly_rent_idr": money["monthly_rent_idr"],
-            "other_monthly_costs_idr": money["other_monthly_costs_idr"],
-            "avg_ticket_idr": money["avg_ticket_idr"],
-            "gross_margin_pct": money["gross_margin_pct"],
-            "payback_months": PAYBACK_MONTHS,
-            "open_days_per_month": OPEN_DAYS,
-            "assumptions_meta": {
-                "catchment_population": "Meta HRSL 2020, BPS-calibrated",
-                "initial_capital_idr": "your budget" if budget_idr > 0 else "assumption",
-                "monthly_rent_idr": "assumption",
-                "other_monthly_costs_idr": "assumption",
-                "avg_ticket_idr": "assumption",
-                "gross_margin_pct": "assumption",
-                "payback_months": "assumption",
-                "open_days_per_month": "assumption",
-            },
-        },
+        "break_even_defaults": break_even,
         "citations": region.citations,
     }
+
+
+def candidates(region: RegionData, business_id: str, basis: str = "mean") -> pd.DataFrame:
+    """Cells that may be recommended for one business type: top-quartile feasibility, an open gap on the
+    run's basis, an existing scene for clustered types, and (low risk) no low-confidence cells."""
+    bt = region.business_types[business_id]
+    frame = region.scores[business_id].assign(_rank_gap=lambda f: frame_gap(f, basis))
+    cand = frame[frame["eligible"] & (frame["_rank_gap"] > MIN_GAP)]
+    if basis == "conservative":
+        cand = cand[cand["confidence_level"] != "low"]
+    if bt["pattern"]["initial"] == "clustered":
+        cand = cand[cand["existing_count"] >= 1]
+    return cand
 
 
 def top_cells(
@@ -433,16 +559,13 @@ def top_cells(
     limit: int,
     min_sep_km: float,
     within: Callable[[float, float], bool] | None = None,
+    basis: str = "mean",
 ) -> list[str]:
-    bt = region.business_types[business_id]
-    frame = region.scores[business_id]
-    cand = frame[frame["eligible"] & (frame["gap"] > MIN_GAP)]
-    if bt["pattern"]["initial"] == "clustered":
-        cand = cand[cand["existing_count"] >= 1]
+    cand = candidates(region, business_id, basis)
     if within:
         cand = cand[[within(lat, lng) for lat, lng in zip(cand["lat"], cand["lon"], strict=True)]]
     picked: list[tuple[str, float, float]] = []
-    for cell, r in cand.sort_values("gap", ascending=False).iterrows():
+    for cell, r in cand.sort_values("_rank_gap", ascending=False).iterrows():
         if len(picked) >= limit:
             break
         if any(haversine_km(r["lat"], r["lon"], la, ln) < min_sep_km for _, la, ln in picked):
@@ -451,10 +574,10 @@ def top_cells(
     return [c for c, _, _ in picked]
 
 
-def relative_gap(item: dict) -> float:
-    """Share of the expected supply that is missing, so business types with very different counts compare."""
-    s = item["scores"]
-    return s["gap"] / max(s["expected_count"], 1.0)
+def relative_gap(item: dict, basis: str = "mean") -> float:
+    """Share of the expected supply that is missing, so business types with very different counts compare.
+    Under a median or conservative basis both the gap and the expected supply come from that peer quantile."""
+    return ranked_gap(item, basis) / max(ranked_expected(item, basis), 1.0)
 
 
 def saturated(region: RegionData, within: Callable[[float, float], bool] | None = None) -> list[dict]:
