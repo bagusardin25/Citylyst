@@ -153,6 +153,17 @@ def _check_poi_mapping(vocab: dict, report: Report) -> None:
     for key in vocab["substitute_classes"]:
         if key not in mapping.get("substitutes", {}):
             report.warn("poi_mapping.substitutes", f"substitute class {key!r} has no POI rules yet")
+    for group, spec in (mapping.get("llm_verify") or {}).items():
+        where = f"poi_mapping.llm_verify.{group}"
+        labels = spec.get("labels") or {}
+        if "other" not in labels:
+            report.error(where, "the label set must include 'other'")
+        for label in labels:
+            if label != "other" and label not in ids and label not in vocab["substitute_classes"]:
+                report.error(where, f"label {label!r} is neither a business type nor a substitute class")
+        for column in spec.get("select") or {}:
+            if column not in {"business_id", "substitute", "ambiguous", "basis"}:
+                report.error(where, f"select column {column!r} is not a classifier output")
 
 
 def _check_regions(report: Report) -> set[str]:

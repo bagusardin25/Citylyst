@@ -74,6 +74,46 @@ ambiguous_groups:
       kos: ['\bkost?\b', 'kos-kosan', '\bindekos\b', 'boarding house']
       homestay: ['homestay', 'home stay', 'guest ?house', 'penginapan', 'losmen', '\bvilla\b']
 
+# LLM verification (S07b, pipeline/steps/classify_llm.py). The rules above stay first; POIs whose rule result
+# is known to be weak are sent to an LLM with a fixed label set per group. Every label is a business type id,
+# a substitute class, or `other`. A `low`-confidence answer never changes the rule result.
+# `select` picks the candidates from the rule output (null = the column is empty).
+llm_verify:
+  grocery:
+    select: { business_id: grocery }
+    labels:
+      grocery: Independent neighbourhood shop selling daily staples (sembako), snacks, drinks and toiletries — toko kelontong, toko klontong, warung sembako, toko + an owner's name.
+      minimarket: Independent self-service minimarket or small swalayan that is not a national chain.
+      supermarket_wholesale: Supermarket, wholesale grocery or distributor (grosir sembako, toko grosir, agen).
+      minimarket_chain: An outlet of a national minimarket or supermarket chain (Indomaret, Alfamart, Alfamidi, Lawson, Circle K, Super Indo, …), including misspellings such as "Indomart".
+      fresh_produce: Fruit and vegetable stall, or a single stall selling fresh produce.
+      frozen_food: Frozen food shop or reseller (nugget, sosis, dimsum beku, frozen food).
+      eatery: A place that mainly sells prepared food or drinks (warung makan, depot, catering, martabak, steak).
+      other: Anything else — another kind of shop, a whole market (pasar), an office, a person's or place name with no hint of a shop, or not a business.
+  print_copy:
+    select: { business_id: print_copy }
+    labels:
+      print_copy: Walk-in photocopy and document printing — fotokopi, print dokumen, jilid, laminating, often with ATK — the shop students and residents use.
+      digital_printing: Printing production business — percetakan offset, digital printing of banners and stickers, sablon, packaging, merchandise, advertising, B2B printing companies.
+      photo_studio: Photo studio or photography service.
+      other: Anything else, or not a business.
+  vehicle_repair:
+    select: { ambiguous: vehicle_repair, business_id: null }
+    labels:
+      moto_repair: Motorcycle workshop or service (bengkel motor, servis motor, AHASS, tambal ban motor, vespa or scooter workshop).
+      car_workshop: Car workshop (bengkel mobil), general car repair, service or AC.
+      tire_auto_center: Tyre and wheel shop, alignment and spooring, car accessories.
+      auto_body_paint: Car body repair and painting (body repair, ketok magic).
+      auto_parts_store: Spare-parts and oil shop (toko sparepart, onderdil, oli).
+      vehicle_showroom: Car or motorbike dealer, showroom or sales office.
+      other: Anything else, or not a business.
+  hair:
+    select: { ambiguous: hair, business_id: null }
+    labels:
+      barbershop: Barbershop or men's haircut (barber, pangkas rambut, cukur rambut).
+      beauty_salon: Beauty or hair salon mainly for women, or a general unisex salon.
+      other: Anything else.
+
 business_types:
   laundry:
     overture: [laundromat, dry_cleaning, laundry_service]
