@@ -61,6 +61,10 @@ SCORE_COLUMNS = {
     "confidence_reason": "confidence_reason",
     "peers": "peer_cells",
     "peer_avg_existing": "peer_avg_existing",
+    "peer_q25": "peer_existing_q25",
+    "peer_median": "peer_existing_median",
+    "peer_q75": "peer_existing_q75",
+    "peers_with_more": "peers_with_more_supply",
     "catchment_population": "catchment_residents",
     "mapping_density": "mapped_businesses_per_1k_residents",
     "top_factors": "top_factors",
@@ -133,6 +137,38 @@ DENSITY_LOW = 1.2
 DENSITY_HIGH = 4.3
 
 
+def peer_spread(s: pd.DataFrame) -> pd.DataFrame:
+    """Spread of the comparable areas behind Expected, for one business type.
+
+    Expected is the mean of the 12 peers' existing counts; these are the quartiles of the same 12 numbers and
+    how many peers have more of the business than the cell itself. They give the Gap an empirical, model-free
+    uncertainty (no distributional assumption) that the API turns into risk-aware ranking. Peers are scored
+    core cells of the same type, so every peer's count is in `s`. Rows without peers get NaN.
+    """
+    lookup = s.set_index("h3_index")["existing"].to_dict()
+    peers = list(s["peers"])
+    width = max((len(p) for p in peers), default=0)
+    values = np.full((len(s), max(width, 1)), np.nan)
+    for r, cells in enumerate(peers):
+        values[r, : len(cells)] = [lookup.get(c, np.nan) for c in cells]
+    has_peers = ~np.isnan(values).all(axis=1)
+    quartiles = np.full((len(s), 3), np.nan)
+    if has_peers.any():
+        quartiles[has_peers] = np.nanquantile(values[has_peers], [0.25, 0.5, 0.75], axis=1).T
+    here = s["existing"].to_numpy(dtype=float)[:, None]
+    with np.errstate(invalid="ignore"):
+        more = np.where(has_peers, (values > here).sum(axis=1), np.nan)
+    return pd.DataFrame(
+        {
+            "peer_q25": quartiles[:, 0],
+            "peer_median": quartiles[:, 1],
+            "peer_q75": quartiles[:, 2],
+            "peers_with_more": more,
+        },
+        index=s.index,
+    )
+
+
 def _confidence(row: pd.Series, pattern: str, short_name: str) -> tuple[str, str]:
     if pattern == "clustered" and row["existing"] < 1:
         return "low", f"No {short_name.lower()} nearby yet — clustered businesses usually need a proven scene."
@@ -177,11 +213,15 @@ def _context_columns(out, f: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def _readiness(region: Region, holdout: dict, coverage: list[dict], scores: pd.DataFrame) -> dict:
+def _readiness(
+    region: Region, holdout: dict, coverage: list[dict], scores: pd.DataFrame, spatial_cv: dict | None = None
+) -> dict:
     scoped = [r for r in coverage if r["in_hackathon_scope"]]
     ready_types = [r["business_id"] for r in scoped if r["status"] == "ready"]
     metrics = {
         "lift_vs_population": holdout["headline"]["lift_vs_population"],
+        # Reported, not yet a rule: the stricter spatial block CV lift (see methodology.spatial_cv).
+        "spatial_cv_lift_vs_population": spatial_cv["headline"]["lift_vs_population"] if spatial_cv else None,
         "ready_type_share": round(len(ready_types) / max(len(scoped), 1), 2),
         "low_confidence_share": round(float((scores["confidence_level"] == "low").mean()), 2),
     }
@@ -245,7 +285,8 @@ def _data_limitations(f: pd.DataFrame, universe, poi_sources: pd.Series) -> list
     items.append(
         {
             "id": "gap_not_validated",
-            "text": "Feasibility is validated by a holdout test; the Gap (expected minus existing) is not.",
+            "text": "Feasibility is validated by a random holdout and a spatial block cross-validation; the Gap "
+            "(expected minus existing) is not.",
         }
     )
     items.append(
@@ -264,6 +305,8 @@ def run(region: Region) -> None:
     scores = pd.read_parquet(out / "scores.parquet")
     meta = json.loads((out / "model_meta.json").read_text(encoding="utf-8"))["by_business"]
     universe = f.index[f["in_core"] & f["built_up"]]
+    cv_path = out / "spatial_cv.json"
+    spatial_cv = json.loads(cv_path.read_text(encoding="utf-8")) if cv_path.exists() else None
 
     # Mapping density: mapped businesses per 1,000 residents within ~800 m (absolute, see DENSITY_*).
     density = f.loc[universe, "all_business_poi__k2"] / (f.loc[universe, "pop_total__k2"].clip(lower=50) / 1000)
@@ -276,6 +319,7 @@ def run(region: Region) -> None:
         k = ring_for_radius(bt["catchment_m"].get("initial"))
         radius = bt["catchment_m"]["initial"]
         s = scores[scores["business_id"] == bid].copy()
+        s = s.join(peer_spread(s))
         s["mapping_density"] = s["h3_index"].map(density)
         conf = s.apply(lambda r, b=bt: _confidence(r, b["pattern"]["initial"], b["short_name"]), axis=1)
         s["confidence"] = [c[0] for c in conf]
@@ -433,6 +477,7 @@ def run(region: Region) -> None:
             json.loads((out / "holdout.json").read_text(encoding="utf-8")),
             json.loads((processed_dir(region.id, "audit") / "coverage.json").read_text(encoding="utf-8")),
             out_scores,
+            spatial_cv,
         ),
         "data_limitations": _data_limitations(f, universe, poi["sources"]),
     }
@@ -442,6 +487,7 @@ def run(region: Region) -> None:
     sources = load_sources()
     methodology = {
         "holdout": json.loads((out / "holdout.json").read_text(encoding="utf-8")),
+        **({"spatial_cv": spatial_cv} if spatial_cv else {}),
         "coverage": {
             "status": "measured",
             "rows": [
