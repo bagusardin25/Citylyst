@@ -503,7 +503,8 @@ function factorValueLabel(
 }
 
 function requiredCustomersPerDay(d: RecommendationItem["break_even_defaults"]): number {
-  const monthlyTarget = d.initial_capital_idr / d.payback_months + d.monthly_rent_idr + d.other_monthly_costs_idr;
+  const monthlyTarget =
+    d.initial_capital_idr / d.payback_months + d.monthly_rent_idr + d.other_monthly_costs_idr + (d.owner_income_idr ?? 0);
   const profitPerCustomer = d.avg_ticket_idr * (d.gross_margin_pct / 100);
   return monthlyTarget / (profitPerCustomer * d.open_days_per_month);
 }

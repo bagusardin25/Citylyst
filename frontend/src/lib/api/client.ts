@@ -6,7 +6,9 @@ import type {
   BusinessType,
   CellLayerResponse,
   CityProfile,
+  CitySummary,
   DataMode,
+  LngLat,
   MethodologyReport,
   PoiPoint,
   RecommendationItem,
@@ -18,10 +20,12 @@ import {
   businessTypeSchema,
   cellLayerResponseSchema,
   cityProfileSchema,
+  citySummarySchema,
   methodologyReportSchema,
   poiPointSchema,
   recommendationItemSchema,
 } from "./schemas";
+import { currentCity, DEFAULT_CITY } from "@/lib/city";
 
 /**
  * Single data boundary for the app.
@@ -37,7 +41,6 @@ export const DATA_MODE: DataMode = process.env.NEXT_PUBLIC_DATA_MODE === "live" 
 export const IS_FIXTURE = DATA_MODE === "mock";
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(/\/$/, "");
-const CITY = "surabaya";
 
 export class ApiError extends Error {
   constructor(
@@ -95,12 +98,20 @@ export interface DossierParams {
   business_id: string;
   budget_idr: number;
   profile: UserProfile;
+  /** Home pin: with `owns_space`, the home cell's break-even assumes no rent. */
+  home?: LngLat;
 }
 
 export const api = {
+  /** Cities the backend has built. Fixture mode only has Surabaya. */
+  async cities(): Promise<CitySummary[]> {
+    if (IS_FIXTURE) return [{ id: DEFAULT_CITY, name: "Kota Surabaya", readiness: "ready" }];
+    return request(`/cities`, citySummarySchema.array());
+  },
+
   async cityProfile(): Promise<CityProfile> {
     if (IS_FIXTURE) return (await engine()).mockCityProfile();
-    return request(`/cities/${CITY}`, cityProfileSchema);
+    return request(`/cities/${currentCity()}`, cityProfileSchema);
   },
 
   async businessTypes(): Promise<BusinessType[]> {
@@ -110,21 +121,21 @@ export const api = {
 
   async anchors(): Promise<AnchorPoint[]> {
     if (IS_FIXTURE) return (await engine()).mockAnchors();
-    return request(`/cities/${CITY}/anchors`, anchorPointSchema.array());
+    return request(`/cities/${currentCity()}/anchors`, anchorPointSchema.array());
   },
 
   cellLayer(businessId: string): Promise<CellLayerResponse> {
-    return cached(cellLayerCache, businessId, async () => {
+    return cached(cellLayerCache, `${currentCity()}:${businessId}`, async () => {
       if (IS_FIXTURE) return (await engine()).mockCellLayer(businessId);
-      return request(`/cities/${CITY}/cells?business=${encodeURIComponent(businessId)}`, cellLayerResponseSchema);
+      return request(`/cities/${currentCity()}/cells?business=${encodeURIComponent(businessId)}`, cellLayerResponseSchema);
     });
   },
 
   competitors(businessId: string): Promise<PoiPoint[]> {
-    return cached(competitorCache, businessId, async () => {
+    return cached(competitorCache, `${currentCity()}:${businessId}`, async () => {
       if (IS_FIXTURE) return (await engine()).mockCompetitors(businessId);
       return request(
-        `/cities/${CITY}/competitors?business=${encodeURIComponent(businessId)}`,
+        `/cities/${currentCity()}/competitors?business=${encodeURIComponent(businessId)}`,
         poiPointSchema.array(),
       );
     });
@@ -133,7 +144,7 @@ export const api = {
   /** Full dossier for any hexagon × business — used when a cell is clicked on the map. */
   async dossier(params: DossierParams, signal?: AbortSignal): Promise<RecommendationItem | null> {
     if (IS_FIXTURE) return (await engine()).mockDossier(params);
-    return request(`/cities/${CITY}/dossier`, recommendationItemSchema.nullable(), {
+    return request(`/cities/${currentCity()}/dossier`, recommendationItemSchema.nullable(), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(params),
@@ -143,7 +154,7 @@ export const api = {
 
   async methodology(): Promise<MethodologyReport> {
     if (IS_FIXTURE) return (await engine()).mockMethodology();
-    return request(`/cities/${CITY}/methodology`, methodologyReportSchema);
+    return request(`/cities/${currentCity()}/methodology`, methodologyReportSchema);
   },
 
   /**

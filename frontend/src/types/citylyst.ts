@@ -62,6 +62,34 @@ export interface AgentStepEvent {
   raw_output?: Record<string, unknown>;
 }
 
+/** Quartiles of the similar areas' existing counts, and the gap against each. */
+export interface PeerSpread {
+  q25: number;
+  median: number;
+  q75: number;
+  /** q25 − existing: the gap a cautious owner should trust. */
+  gap_q25: number;
+  /** median − existing */
+  gap_median: number;
+  /** Similar areas that have more of this business than this area (0–12). */
+  peers_with_more: number;
+}
+
+/**
+ * Which gap orders a run's lists. Set by the profile's risk tolerance:
+ * low → conservative (lower quartile of similar areas, low-confidence cells
+ * dropped), medium → median, high or unset → mean (the standard Expected).
+ */
+export type RankingBasis = "mean" | "median" | "conservative";
+
+export interface RankingInfo {
+  basis: RankingBasis;
+  /** List header, e.g. "ranked by share of expected supply missing · median of similar areas". */
+  label: string;
+  /** One-sentence explanation for a tooltip. */
+  note: string;
+}
+
 export interface RecommendationItem {
   id: string;
   rank: number;
@@ -82,6 +110,11 @@ export interface RecommendationItem {
     existing_count: number;
     /** Wajar − Ada */
     gap: number;
+    /**
+     * Spread of the 12 similar areas whose mean is `expected_count`. Live mode
+     * only; absent in fixture mode and in artefacts built before it existed.
+     */
+    peer_spread?: PeerSpread;
   };
   confidence: {
     level: ConfidenceLevel;
@@ -116,6 +149,8 @@ export interface RecommendationItem {
     gross_margin_pct: number;
     payback_months: number;
     open_days_per_month: number;
+    /** Owner's monthly income target, counted as a cost like rent. Absent or 0 = break-even only. */
+    owner_income_idr?: number;
     /** Per-field provenance: the literal "assumption" or a source name. */
     assumptions_meta: Record<string, "assumption" | string>;
   };
@@ -138,10 +173,18 @@ export interface SaturatedItem {
 export type TimeAvailability = "full_time" | "part_time" | "passive";
 export type RiskTolerance = "low" | "medium" | "high";
 
+/** What the person already has. `owns_space` = premises at their home pin (rent is 0 there). */
+export type Asset = "owns_space" | "owns_motorbike" | "owns_car";
+
 export interface UserProfile {
   skills: string[];
   time: TimeAvailability | null;
   risk: RiskTolerance | null;
+  assets?: Asset[];
+  /** Months to win the start-up capital back (6–48). Null = default 18. */
+  payback_months?: number | null;
+  /** Monthly income the person needs from the business, on top of its costs. */
+  income_target_idr?: number | null;
 }
 
 export interface AgentRunRequest {
@@ -178,6 +221,8 @@ export interface AgentRunResult {
   heatmap_business_id: string | null;
   recommendations: RecommendationItem[];
   avoid: SaturatedItem[];
+  /** Live mode: what orders `recommendations`. Fixture mode omits it (mean gap). */
+  ranking?: RankingInfo;
   synthesis: AgentSynthesis | null;
   inspected_point?: {
     h3_index: string;
@@ -255,6 +300,20 @@ export interface CityProfile {
   h3_resolution: number;
   data_layers: string[];
   area_names: { name: string; position: LngLat }[];
+  /** Live mode: whether the pipeline judged this city's data good enough for recommendations. */
+  readiness?: CityReadiness;
+}
+
+export interface CityReadiness {
+  status: "ready" | "limited_data";
+  reasons: string[];
+}
+
+/** `GET /cities` row. */
+export interface CitySummary {
+  id: string;
+  name: string;
+  readiness: CityReadiness["status"];
 }
 
 export interface HoldoutSeries {
@@ -296,8 +355,39 @@ export interface DataSourceInfo {
   url: string;
 }
 
+export interface SpatialCvBusinessRow {
+  business_id: string;
+  name: string;
+  pois: number;
+  ring: number;
+  model_recall_at_25: number;
+  glm_recall_at_25: number;
+  knn_recall_at_25: number;
+  population_recall_at_25: number;
+  chosen_per_fold: ("glm" | "knn")[];
+  count_morans_i: number | null;
+  count_morans_p: number | null;
+  residual_morans_i: number | null;
+  residual_morans_p: number | null;
+}
+
+/** Spatial block cross-validation (whole H3 blocks held out, model chosen inside each fold). */
+export interface SpatialCvReport {
+  status: "fixture" | "measured";
+  method: string;
+  folds: number;
+  block_resolution: number;
+  blocks: number;
+  k_values: number[];
+  series: HoldoutSeries[];
+  headline: HoldoutReport["headline"];
+  by_business: SpatialCvBusinessRow[];
+  note: string;
+}
+
 export interface MethodologyReport {
   holdout: HoldoutReport;
+  spatial_cv?: SpatialCvReport;
   coverage: {
     status: "fixture" | "measured";
     rows: DataCoverageRow[];
