@@ -1,0 +1,369 @@
+"""Deterministic agent tools.
+
+Every tool returns a `Step`: the tool name and timeline label are known up front (the "running" event
+shows them), and `compute()` returns the `summary`, `raw_output` and optional `map_action` of the
+"done" event. The template driver calls them in a fixed order; the LLM driver may call a subset of
+them as follow-ups through `FOLLOW_UP_TOOLS`. Neither driver can change what they return.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import NamedTuple
+
+from app import engine
+from app.engine import fmt_idr, fmt_signed, required_customers_per_day
+from app.schemas import UserProfile
+from app.store import RegionData
+
+
+class Step(NamedTuple):
+    tool: str
+    label: str
+    compute: Callable[[], dict]
+
+
+class ToolError(ValueError):
+    """Invalid arguments from the LLM; the message goes back to it as the tool result."""
+
+
+def short(cell: str) -> str:
+    return f"{cell[:5]}…{cell[-5:]}"
+
+
+# ---------------------------------------------------------------------------------------------- tools
+def city_profile(region: RegionData) -> Step:
+    city = region.city
+    return Step(
+        "get_city_profile",
+        f"get_city_profile({city['name']})",
+        lambda: {
+            "summary": f"{city['cell_count']:,} H3 cells · {len(city['data_layers'])} open data layers"
+            + ("" if region.is_ready else " · limited data"),
+            "raw_output": {
+                "city": city["id"],
+                "h3_resolution": city["h3_resolution"],
+                "cells": city["cell_count"],
+                "population": city["population"],
+                "data_layers": city["data_layers"],
+                "readiness": region.readiness,
+                "data_limitations": city.get("data_limitations", []),
+            },
+            "map_action": {"type": "fly_to", "target": city["center"], "zoom": city["zoom"]},
+        },
+    )
+
+
+def permit(item: dict) -> Step:
+    return Step(
+        "check_permit",
+        f"check_permit(KBLI {item['permit']['kbli_code']})",
+        lambda: {
+            "summary": f"{item['permit']['license_summary'].split(' — ')[0]} · RDTR zoning not available",
+            "raw_output": dict(item["permit"]),
+        },
+    )
+
+
+def similar_areas(item: dict) -> Step:
+    ca = item["comparable_areas"]
+    spread = item["scores"].get("peer_spread")
+    spread_out = (
+        {
+            "peer_count": ca["peer_count"],
+            "peers_with_more_supply": spread["peers_with_more"],
+            "peer_existing_q25": spread["q25"],
+            "peer_existing_median": spread["median"],
+            "peer_existing_q75": spread["q75"],
+            "gap_vs_q25": spread["gap_q25"],
+            "gap_vs_median": spread["gap_median"],
+        }
+        if spread
+        else {}
+    )
+    more = f" · {spread['peers_with_more']} of {ca['peer_count']} have more" if spread else ""
+    return Step(
+        "get_similar_areas",
+        f"get_similar_areas(cell={short(item['h3_index'])}, {item['business_id']})",
+        lambda: {
+            "summary": f"{ca['peer_count']} peer areas avg {ca['peer_avg_existing']:.1f} vs "
+            f"{item['scores']['existing_count']} actual{more}",
+            "raw_output": {
+                "h3_index": item["h3_index"],
+                "business_id": item["business_id"],
+                "area_name": item["area_name"],
+                "expected_count": item["scores"]["expected_count"],
+                "existing_count": item["scores"]["existing_count"],
+                "gap": item["scores"]["gap"],
+                "peer_avg_existing": ca["peer_avg_existing"],
+                **spread_out,
+                "peers": [
+                    {"h3_index": p["h3_index"], "area_name": p["area_name"], "existing_count": p["existing"]}
+                    for p in ca["peer_cells"]
+                ],
+                "factors": ca["top_factors"],
+            },
+            "map_action": {
+                "type": "show_peers",
+                "target": item["centroid"],
+                "h3_cells": [p["h3_index"] for p in ca["peer_cells"]],
+            },
+        },
+    )
+
+
+def break_even(item: dict) -> Step:
+    d = item["break_even_defaults"]
+
+    def compute() -> dict:
+        per_day = required_customers_per_day(d)
+        residents = d["catchment_population"]
+        # No residents mapped (industrial estate, port): a share of residents is meaningless, so report none.
+        share = per_day / residents * 100 if residents > 0 else None
+        reach = (
+            f"{share:.2f}% of {residents:,} residents"
+            if share is not None
+            else f"no residents mapped within {item['catchment_radius_m']} m (workers or passing trade only)"
+        )
+        return {
+            "summary": f"{int(-(-per_day // 1))} customers/day · {reach}",
+            "raw_output": {
+                "business_id": item["business_id"],
+                "h3_index": item["h3_index"],
+                "area_name": item["area_name"],
+                "required_customers_per_day": round(per_day, 1),
+                "required_customers_per_day_rounded_up": int(-(-per_day // 1)),
+                "share_of_catchment_pct": round(share, 2) if share is not None else None,
+                "inputs": d,
+            },
+        }
+
+    return Step(
+        "required_customers",
+        f"required_customers({item['business_id']}, {short(item['h3_index'])}, "
+        f"{fmt_idr(d['initial_capital_idr']).replace('IDR ', '')})",
+        compute,
+    )
+
+
+def nearest_competitors(region: RegionData, item: dict) -> Step:
+    def compute() -> dict:
+        nearest = engine.nearest_competitors(region, item["business_id"], item["h3_index"], item["catchment_radius_m"])
+        return {
+            "summary": (
+                f"{item['scores']['existing_count']} within {item['catchment_radius_m']} m · nearest "
+                f"{nearest[0]['name']} at {nearest[0]['distance_m']} m"
+                if nearest
+                else f"None mapped within {item['catchment_radius_m']} m"
+            ),
+            "raw_output": {
+                "h3_index": item["h3_index"],
+                "business_id": item["business_id"],
+                "area_name": item["area_name"],
+                "radius_m": item["catchment_radius_m"],
+                "existing_count": item["scores"]["existing_count"],
+                "nearest": nearest,
+            },
+        }
+
+    return Step("get_competitors", f"get_competitors({item['business_id']}, cell={short(item['h3_index'])})", compute)
+
+
+def demand(region: RegionData, cell: str) -> Step:
+    def compute() -> dict:
+        ctx = engine.demand_context(region, cell)
+        frame = next(iter(region.scores.values()))
+        row = frame.loc[cell]
+        people = ctx["people"]
+        youth = people["youth_15_24_share_pct"]
+        return {
+            "summary": f"{people['residents_500m']:,} residents within 500 m"
+            + (f" · {youth:.0f}% aged 15–24" if youth is not None else " · non-residential area"),
+            "raw_output": {"h3_index": cell, "area_name": row["area_name"], **ctx},
+            "map_action": {"type": "fly_to", "target": (round(row["lon"], 6), round(row["lat"], 6)), "zoom": 14.2},
+        }
+
+    return Step("get_demand", f"get_demand(cell={short(cell)})", compute)
+
+
+def anchors(region: RegionData, cell: str) -> Step:
+    def compute() -> dict:
+        near = engine.anchors_near(region, cell)
+        return {
+            "summary": engine.anchor_summary(near),
+            "raw_output": {
+                "h3_index": cell,
+                "radius_m": 1000,
+                "h3_ring": engine.ANCHOR_RING,
+                "counts": engine.anchor_counts(near),
+                "largest": {t: names[:5] for t, names in near.items() if names},
+            },
+        }
+
+    return Step("get_anchors", f"get_anchors(cell={short(cell)}, radius=1km)", compute)
+
+
+def competitors_all(region: RegionData, cell: str) -> Step:
+    def compute() -> dict:
+        counts = {bid: int(round(f.loc[cell, "existing_count"])) for bid, f in region.scores.items()}
+        return {
+            "summary": f"{sum(counts.values())} existing businesses across {len(counts)} categories in catchment",
+            "raw_output": {"h3_index": cell, "existing_by_business": counts},
+        }
+
+    return Step("get_competitors", f"get_competitors(all, cell={short(cell)})", compute)
+
+
+def saturated(region: RegionData, avoid: list[dict], within_km: float | None) -> Step:
+    city = region.city
+    return Step(
+        "get_saturated",
+        f"get_saturated({city['name']}{f', within {within_km}km' if within_km else ''})",
+        lambda: {
+            "summary": (
+                f"Most saturated: {avoid[0]['business_name']} · {avoid[0]['area_name']} ({fmt_signed(avoid[0]['gap'])})"
+                if avoid
+                else "No strongly saturated business type in this area"
+            ),
+            "raw_output": {
+                "saturated": [
+                    {
+                        "business_id": a["business_id"],
+                        "area_name": a["area_name"],
+                        "expected_count": a["expected_count"],
+                        "existing_count": a["existing_count"],
+                        "gap": a["gap"],
+                    }
+                    for a in avoid
+                ]
+            },
+        },
+    )
+
+
+def compare(
+    region: RegionData, business_id: str, cell_a: str, cell_b: str, budget_idr: float, profile, home=None
+) -> Step:
+    def compute() -> dict:
+        out = engine.compare(region, business_id, cell_a, cell_b, budget_idr, profile, home=home)
+        a, b = out["a"], out["b"]
+        better = a if a["gap"] >= b["gap"] else b
+        return {
+            "summary": f"{a['area_name']} gap {fmt_signed(a['gap'])} vs {b['area_name']} gap {fmt_signed(b['gap'])}"
+            f" · larger gap in {better['area_name']}",
+            "raw_output": out,
+            "map_action": {"type": "highlight_cells", "h3_cells": [cell_a, cell_b], "business_id": business_id},
+        }
+
+    return Step("compare", f"compare({business_id}, {short(cell_a)} vs {short(cell_b)})", compute)
+
+
+# ------------------------------------------------------------------------- LLM follow-up tool registry
+_CELL = {"type": "string", "description": "H3 res-9 cell id, copied exactly from a previous tool output."}
+
+
+def follow_up_schemas(region: RegionData) -> list[dict]:
+    """OpenAI-style function definitions for the tools the LLM may call after the core steps."""
+    business = {"type": "string", "enum": sorted(region.business_types), "description": "Business type id."}
+
+    def fn(name: str, description: str, properties: dict) -> dict:
+        return {
+            "type": "function",
+            "function": {
+                "name": name,
+                "description": description,
+                "parameters": {
+                    "type": "object",
+                    "properties": properties,
+                    "required": list(properties),
+                    "additionalProperties": False,
+                },
+            },
+        }
+
+    return [
+        fn(
+            "get_similar_areas",
+            "The 12 most similar areas (peers) for a business at a cell: their existing counts, the expected "
+            "count and gap, and what makes them similar.",
+            {"business_id": business, "h3_index": _CELL},
+        ),
+        fn(
+            "get_competitors",
+            "Nearest existing businesses of one type around a cell, with distances.",
+            {"business_id": business, "h3_index": _CELL},
+        ),
+        fn(
+            "get_demand",
+            "Residents, age segments, buildings, roads and growth around a cell.",
+            {"h3_index": _CELL},
+        ),
+        fn(
+            "get_anchors",
+            "Demand anchors (campuses, schools, hospitals, markets …) within 1 km of a cell.",
+            {"h3_index": _CELL},
+        ),
+        fn(
+            "check_permit",
+            "Licensing (KBLI, OSS risk level, special requirements) for a business type.",
+            {"business_id": business},
+        ),
+        fn(
+            "required_customers",
+            "Customers per day needed to pay back the user's budget at a cell, under default assumptions.",
+            {"business_id": business, "h3_index": _CELL},
+        ),
+        fn(
+            "compare",
+            "Side-by-side scores of one business type at two cells.",
+            {"business_id": business, "h3_a": _CELL, "h3_b": _CELL},
+        ),
+    ]
+
+
+def follow_up(region: RegionData, name: str, args: dict, budget_idr: float, profile: UserProfile, home=None) -> Step:
+    """Validate LLM arguments and return the step to run. Raises ToolError with a message for the LLM."""
+    types = region.business_types
+    frame_any = next(iter(region.scores.values()))
+
+    def cell(key: str = "h3_index") -> str:
+        value = args.get(key)
+        if not isinstance(value, str) or value not in frame_any.index:
+            raise ToolError(
+                f"{key}={value!r} is not a scored cell in {region.city['name']}. Copy an h3_index from a tool output."
+            )
+        return value
+
+    def business() -> str:
+        value = args.get("business_id")
+        if value not in types:
+            raise ToolError(f"business_id={value!r} is unknown. Use one of: {', '.join(sorted(types))}.")
+        return value
+
+    def item(bid: str, c: str) -> dict:
+        built = engine.build_item(region, bid, c, budget_idr, profile, home=home)
+        if built is None:
+            raise ToolError(f"{bid} is not scored at {c}.")
+        return built
+
+    if name == "get_similar_areas":
+        return similar_areas(item(business(), cell()))
+    if name == "get_competitors":
+        return nearest_competitors(region, item(business(), cell()))
+    if name == "get_demand":
+        return demand(region, cell())
+    if name == "get_anchors":
+        return anchors(region, cell())
+    if name == "check_permit":
+        bid = business()
+        return permit(item(bid, region.scores[bid].index[0]))
+    if name == "required_customers":
+        return break_even(item(business(), cell()))
+    if name == "compare":
+        bid = business()
+        a, b = cell("h3_a"), cell("h3_b")
+        if a == b:
+            raise ToolError("h3_a and h3_b are the same cell.")
+        item(bid, a), item(bid, b)
+        return compare(region, bid, a, b, budget_idr, profile, home)
+    raise ToolError(f"Unknown tool {name!r}.")

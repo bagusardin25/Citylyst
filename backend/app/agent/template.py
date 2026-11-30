@@ -1,32 +1,24 @@
-"""Agent run stream (Phase 1: deterministic tools + template narration).
+"""Deterministic agent driver: fixed tool order per mode and template narration.
 
 Emits the same `AgentStreamEvent` sequence as the frontend mock (frontend/src/lib/mock/engine.ts,
-`mockAgentStream`). Phase 2 swaps the template synthesis for an LLM that plans the tool calls and writes
-the narrative, with every number checked against tool output.
+`mockAgentStream`). Recommendations and the avoid list always come from here; the LLM driver
+(app/agent/orchestrator.py) only adds follow-up steps and rewrites the synthesis.
 """
 
 from __future__ import annotations
 
-import asyncio
-import hashlib
-import time
+import math
 from collections.abc import AsyncIterator
 
 import h3
 
 from app import engine
+from app.agent import tools
+from app.agent.run import Run
 from app.engine import FIT_ORDER, fmt_idr, fmt_signed, required_customers_per_day
-from app.schemas import AgentRunRequest
-from app.store import RegionData
-
-STEP_PACING_S = 0.35  # minimum visible duration of a step, so the timeline and map choreography can play
 
 
-def _short(cell: str) -> str:
-    return f"{cell[:5]}…{cell[-5:]}"
-
-
-def _template(parts: list[tuple[str, dict | None]]) -> dict:
+def synthesis(parts: list[tuple[str, dict | None]]) -> dict:
     citations = []
     for _, step in parts:
         if step and not any(c["step_id"] == step["step_id"] for c in citations):
@@ -34,137 +26,64 @@ def _template(parts: list[tuple[str, dict | None]]) -> dict:
     return {"text": " ".join(t for t, _ in parts), "citations": citations, "flagged_numbers": [], "origin": "template"}
 
 
-def _limited_sentence(region: RegionData) -> str:
+def _spread_fields(item: dict, basis: str) -> dict:
+    """Peer spread for a ranked row, so the narrator can cite it and the number check can match it."""
+    spread = item["scores"].get("peer_spread")
+    if not spread:
+        return {}
+    fields = {"peers_with_more_supply": spread["peers_with_more"], "peer_count": item["comparable_areas"]["peer_count"]}
+    if basis != "mean":
+        fields["ranking_expected"] = engine.ranked_expected(item, basis)
+        fields["ranking_gap"] = engine.ranked_gap(item, basis)
+    return fields
+
+
+def _peers_clause(item: dict) -> str:
+    spread = item["scores"].get("peer_spread")
+    if not spread:
+        return "."
+    n, more = item["comparable_areas"]["peer_count"], spread["peers_with_more"]
+    return f"; {'all' if more == n else f'{more} of the'} {n} have more than this area."
+
+
+def _basis_sentence(item: dict, basis: str, risk: str | None, drops_low_confidence: bool) -> str | None:
+    if basis == "mean" or not item["scores"].get("peer_spread"):
+        return None
+    quantile = "lower quartile" if basis == "conservative" else "median"
     return (
-        f"Data for {region.city['name']} is still limited, so read what follows as leads to check on the ground, "
+        f"With {risk} risk tolerance, leads are ranked on the {quantile} of similar areas instead of their average "
+        f"({engine.ranked_expected(item, basis):.1f}, a gap of {fmt_signed(engine.ranked_gap(item, basis))})"
+        + (", and low-confidence cells are left out." if drops_low_confidence else ".")
+    )
+
+
+def _break_even_sentence(item: dict, per_day: float) -> str:
+    d = item["break_even_defaults"]
+    income = d.get("owner_income_idr") or 0
+    goal = f"To pay back {fmt_idr(d['initial_capital_idr'])} in {d['payback_months']} months"
+    if income:
+        goal += f" and pay you {fmt_idr(income)} a month"
+    tail = (
+        "."
+        if d["catchment_population"] > 0
+        else ", and no residents are mapped nearby, so they would have to be workers or passing trade."
+    )
+    if d["monthly_rent_idr"] == 0 and d["assumptions_meta"].get("monthly_rent_idr") == "your own premises":
+        tail = " (no rent, since it opens in your own premises)" + tail
+    return f"{goal}, it needs about {math.ceil(per_day)} customers a day under the default assumptions{tail}"
+
+
+def _limited_sentence(run: Run) -> str:
+    return (
+        f"Data for {run.region.city['name']} is still limited, so read what follows as leads to check on the ground, "
         "not recommendations."
     )
 
 
-class _Run:
-    def __init__(self, region: RegionData, req: AgentRunRequest):
-        self.region = region
-        self.req = req
-        digest = hashlib.sha1(f"{req.model_dump_json()}{time.time()}".encode()).hexdigest()[:10]
-        self.run_id = f"run-{digest}"
-        self.index = 0
-
-    async def step(self, tool: str, label: str, compute) -> AsyncIterator[dict]:
-        self.index += 1
-        base = {"step_id": f"{self.run_id}-s{self.index}", "index": self.index, "tool": tool, "label": label}
-        yield {"type": "step", "data": {**base, "status": "running"}}
-        started = time.perf_counter()
-        output = compute()
-        elapsed = time.perf_counter() - started
-        if elapsed < STEP_PACING_S:
-            await asyncio.sleep(STEP_PACING_S - elapsed)
-        done = {
-            **base,
-            "status": "done",
-            "summary": output["summary"],
-            "duration_ms": round((time.perf_counter() - started) * 1000),
-            "raw_output": output["raw_output"],
-        }
-        if output.get("map_action"):
-            done["map_action"] = output["map_action"]
-        self.last = done
-        yield {"type": "step", "data": done}
-
-
-def _base(run: _Run) -> dict:
-    # Optional request fields are omitted, not null (the frontend marks them `.optional()`), while the
-    # profile keeps its explicit nulls (`time` and `risk` are `.nullable()` there).
-    request = {k: v for k, v in run.req.model_dump().items() if v is not None}
-    return {"run_id": run.run_id, "mode": run.req.mode, "city": run.region.id, "request": request}
-
-
-async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict]:
-    run = _Run(region, req)
+async def stream(run: Run) -> AsyncIterator[dict]:
+    region, req = run.region, run.req
     city = region.city
     types = region.business_types
-
-    def city_step():
-        return run.step(
-            "get_city_profile",
-            f"get_city_profile({city['name']})",
-            lambda: {
-                "summary": f"{city['cell_count']:,} H3 cells · {len(city['data_layers'])} open data layers"
-                + ("" if region.is_ready else " · limited data"),
-                "raw_output": {
-                    "city": city["id"],
-                    "h3_resolution": city["h3_resolution"],
-                    "cells": city["cell_count"],
-                    "population": city["population"],
-                    "data_layers": city["data_layers"],
-                    "readiness": region.readiness,
-                    "data_limitations": city.get("data_limitations", []),
-                },
-                "map_action": {"type": "fly_to", "target": city["center"], "zoom": city["zoom"]},
-            },
-        )
-
-    def permit_step(item):
-        return run.step(
-            "check_permit",
-            f"check_permit(KBLI {item['permit']['kbli_code']})",
-            lambda: {
-                "summary": f"{item['permit']['license_summary'].split(' — ')[0]} · RDTR zoning not available",
-                "raw_output": dict(item["permit"]),
-            },
-        )
-
-    def similar_step(item):
-        ca = item["comparable_areas"]
-        return run.step(
-            "get_similar_areas",
-            f"get_similar_areas(cell={_short(item['h3_index'])}, {item['business_id']})",
-            lambda: {
-                "summary": f"{ca['peer_count']} peer areas avg {ca['peer_avg_existing']:.1f} vs "
-                f"{item['scores']['existing_count']} actual",
-                "raw_output": {
-                    "h3_index": item["h3_index"],
-                    "business_id": item["business_id"],
-                    "expected_count": item["scores"]["expected_count"],
-                    "existing_count": item["scores"]["existing_count"],
-                    "gap": item["scores"]["gap"],
-                    "peers": [
-                        {"h3_index": p["h3_index"], "area_name": p["area_name"], "existing_count": p["existing"]}
-                        for p in ca["peer_cells"]
-                    ],
-                    "factors": ca["top_factors"],
-                },
-                "map_action": {
-                    "type": "show_peers",
-                    "target": item["centroid"],
-                    "h3_cells": [p["h3_index"] for p in ca["peer_cells"]],
-                },
-            },
-        )
-
-    def break_even_step(item):
-        d = item["break_even_defaults"]
-        per_day = required_customers_per_day(d)
-        residents = d["catchment_population"]
-        # No residents mapped (industrial estate, port): a share of residents is meaningless, so report none.
-        share = per_day / residents * 100 if residents > 0 else None
-        reach = (
-            f"{share:.2f}% of {residents:,} residents"
-            if share is not None
-            else f"no residents mapped within {item['catchment_radius_m']} m (workers or passing trade only)"
-        )
-        return run.step(
-            "required_customers",
-            f"required_customers({item['business_id']}, {_short(item['h3_index'])}, "
-            f"{fmt_idr(d['initial_capital_idr']).replace('IDR ', '')})",
-            lambda: {
-                "summary": f"{int(-(-per_day // 1))} customers/day · {reach}",
-                "raw_output": {
-                    "required_customers_per_day": round(per_day, 1),
-                    "share_of_catchment_pct": round(share, 2) if share is not None else None,
-                    "inputs": d,
-                },
-            },
-        )
 
     # ------------------------------------------------------------------ M3: inspect a point
     if req.mode == "inspect_point":
@@ -175,7 +94,7 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
             yield {
                 "type": "result",
                 "data": {
-                    **_base(run),
+                    **run.base_result(),
                     "heatmap_business_id": None,
                     "recommendations": [],
                     "avoid": [],
@@ -200,55 +119,19 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
         row = any_frame.loc[cell]
         centroid = (round(row["lon"], 6), round(row["lat"], 6))
         area = row["area_name"]
-        demand = engine.demand_context(region, cell)
-        people = demand["people"]
-        youth = people["youth_15_24_share_pct"]
 
-        async for ev in run.step(
-            "get_demand",
-            f"get_demand(cell={_short(cell)})",
-            lambda: {
-                "summary": f"{people['residents_500m']:,} residents within 500 m"
-                + (f" · {youth:.0f}% aged 15–24" if youth is not None else " · non-residential area"),
-                "raw_output": {"h3_index": cell, "area_name": area, **demand},
-                "map_action": {"type": "fly_to", "target": centroid, "zoom": 14.2},
-            },
-        ):
-            yield ev
+        for spec in (tools.demand(region, cell), tools.anchors(region, cell), tools.competitors_all(region, cell)):
+            async for ev in run.step(spec):
+                yield ev
 
-        near = engine.anchors_near(region, cell)
-        async for ev in run.step(
-            "get_anchors",
-            f"get_anchors(cell={_short(cell)}, radius=1km)",
-            lambda: {
-                "summary": engine.anchor_summary(near),
-                "raw_output": {
-                    "h3_index": cell,
-                    "radius_m": 1000,
-                    "h3_ring": engine.ANCHOR_RING,
-                    "counts": engine.anchor_counts(near),
-                    "largest": {t: names[:5] for t, names in near.items() if names},
-                },
-            },
-        ):
-            yield ev
-
-        counts = {bid: int(round(f.loc[cell, "existing_count"])) for bid, f in region.scores.items()}
-        async for ev in run.step(
-            "get_competitors",
-            f"get_competitors(all, cell={_short(cell)})",
-            lambda: {
-                "summary": f"{sum(counts.values())} existing businesses across {len(counts)} categories in catchment",
-                "raw_output": {"h3_index": cell, "existing_by_business": counts},
-            },
-        ):
-            yield ev
-
-        ranked = [engine.build_item(region, bid, cell, req.budget_idr, req.profile) for bid in types]
+        basis = run.basis
+        ranked = [engine.build_item(region, bid, cell, req.budget_idr, req.profile, home=req.home) for bid in types]
         ranked = sorted(
-            [r for r in ranked if r], key=lambda r: (FIT_ORDER[r["user_fit"]["level"]], -engine.relative_gap(r))
+            [r for r in ranked if r],
+            key=lambda r: (FIT_ORDER[r["user_fit"]["level"]], -engine.relative_gap(r, basis)),
         )
-        positive = [dict(r, rank=i + 1) for i, r in enumerate([r for r in ranked if r["scores"]["gap"] > 0.25][:5])]
+        open_gap = [r for r in ranked if engine.ranked_gap(r, basis) > engine.MIN_GAP]
+        positive = [dict(r, rank=i + 1) for i, r in enumerate(open_gap[:5])]
         avoid = [
             {
                 "id": f"avoid:{r['id']}",
@@ -266,17 +149,21 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
             for r in sorted([r for r in ranked if r["scores"]["gap"] < -0.75], key=engine.relative_gap)[:3]
         ]
 
-        async for ev in run.step(
+        score_spec = tools.Step(
             "score_locations",
-            f"score_locations(point={_short(cell)}, all business types)",
+            f"score_locations(point={tools.short(cell)}, all business types)",
             lambda: {
                 "summary": (
-                    f"{len(types)} business types ranked · top gap {fmt_signed(positive[0]['scores']['gap'])}"
+                    f"{len(types)} business types ranked · top {engine.BASIS_GAP_LABEL[basis]} "
+                    f"{fmt_signed(engine.ranked_gap(positive[0], basis))}"
                     if positive
                     else f"{len(types)} business types ranked · no open gap at this point"
                 ),
                 "raw_output": {
                     "h3_index": cell,
+                    "area_name": area,
+                    "ranking_basis": basis,
+                    "ranking_note": engine.BASIS_NOTE[basis],
                     "ranking": [
                         {
                             "business_id": r["business_id"],
@@ -284,6 +171,7 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
                             "expected_count": r["scores"]["expected_count"],
                             "existing_count": r["scores"]["existing_count"],
                             "gap": r["scores"]["gap"],
+                            **_spread_fields(r, basis),
                             "user_fit": r["user_fit"]["level"],
                         }
                         for r in ranked
@@ -295,7 +183,8 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
                     else None
                 ),
             },
-        ):
+        )
+        async for ev in run.step(score_spec):
             yield ev
         score_step = run.last
 
@@ -304,7 +193,7 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
             yield {
                 "type": "result",
                 "data": {
-                    **_base(run),
+                    **run.base_result(),
                     "heatmap_business_id": ranked[0]["business_id"] if ranked else None,
                     "recommendations": [],
                     "avoid": avoid,
@@ -323,14 +212,15 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
             return
 
         top = positive[0]
-        async for ev in permit_step(top):
+        async for ev in run.step(tools.permit(top)):
             yield ev
         permit = run.last
         parts_text = [
             (
                 f"At this point in {area}, {top['business_name'].lower()} has the largest share of its expected supply "
                 f"still missing: similar areas support about {top['scores']['expected_count']:.1f}, and "
-                f"{top['scores']['existing_count']} operate here (gap {fmt_signed(top['scores']['gap'])}).",
+                f"{top['scores']['existing_count']} operate here (gap {fmt_signed(top['scores']['gap'])})"
+                f"{_peers_clause(top)}",
                 score_step,
             ),
             (
@@ -339,6 +229,8 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
                 permit,
             ),
         ]
+        if basis_text := _basis_sentence(top, basis, req.profile.risk, drops_low_confidence=False):
+            parts_text.insert(1, (basis_text, score_step))
         if avoid:
             parts_text.append(
                 (
@@ -347,22 +239,22 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
                 )
             )
         if not region.is_ready:
-            parts_text.insert(0, (_limited_sentence(region), score_step))
+            parts_text.insert(0, (_limited_sentence(run), score_step))
         yield {
             "type": "result",
             "data": {
-                **_base(run),
+                **run.base_result(),
                 "heatmap_business_id": top["business_id"],
                 "recommendations": positive,
                 "avoid": avoid,
                 "inspected_point": inspected,
-                "synthesis": _template(parts_text),
+                "synthesis": synthesis(parts_text),
             },
         }
         return
 
     # ------------------------------------------------------------------ M1 / M2: city-wide
-    async for ev in city_step():
+    async for ev in run.step(tools.city_profile(region)):
         yield ev
     city_profile = run.last
 
@@ -375,18 +267,32 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
     else:
         scoped = [bid for bid, bt in types.items() if bt["capital_idr"]["min"] <= req.budget_idr]
 
+    basis = run.basis
     pool = []
     for bid in scoped:
         for cell in engine.top_cells(
-            region, bid, limit=5 if is_find else 2, min_sep_km=1.5 if is_find else 1.2, within=within
+            region, bid, limit=5 if is_find else 2, min_sep_km=1.5 if is_find else 1.2, within=within, basis=basis
         ):
-            item = engine.build_item(region, bid, cell, req.budget_idr, req.profile)
+            item = engine.build_item(region, bid, cell, req.budget_idr, req.profile, home=home)
             if item:
                 pool.append(item)
+    # Own premises at the home pin compete on the same market filters as every other cell (rent never enters
+    # the ranking), but they are always checked, so the person learns what their own place supports.
+    own = engine.home_cell(region, home) if "owns_space" in req.profile.assets else None
+    own_items = []
+    if own:
+        for bid in scoped:
+            if own in engine.candidates(region, bid, basis).index:
+                item = engine.build_item(region, bid, own, req.budget_idr, req.profile, home=home)
+                if item:
+                    own_items.append(item)
+        listed = {r["id"] for r in pool}
+        pool.extend(r for r in own_items if r["id"] not in listed)
+    own_best = max(own_items, key=lambda r: engine.relative_gap(r, basis)) if own_items else None
     if is_find:
-        pool.sort(key=lambda r: -r["scores"]["gap"])
+        pool.sort(key=lambda r: -engine.ranked_gap(r, basis))
     else:
-        pool.sort(key=lambda r: (FIT_ORDER[r["user_fit"]["level"]], -engine.relative_gap(r)))
+        pool.sort(key=lambda r: (FIT_ORDER[r["user_fit"]["level"]], -engine.relative_gap(r, basis)))
     recommendations = [dict(r, rank=i + 1) for i, r in enumerate(pool[:5])]
     avoid = [] if is_find else engine.saturated(region, within)
     n_cells = len(next(iter(region.scores.values())))
@@ -400,6 +306,18 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
         "max_distance_km": max_km if home else None,
         "feasibility_threshold": f"top {100 - engine.FEASIBILITY_THRESHOLD_PCT}% of city",
         "cross_type_ranking": None if is_find else "share of expected supply that is missing",
+        "ranking_basis": basis,
+        "ranking_note": engine.BASIS_NOTE[basis],
+        "own_premises": (
+            {
+                "h3_index": own,
+                "best_business_id": own_best["business_id"] if own_best else None,
+                "best_gap": engine.ranked_gap(own_best, basis) if own_best else None,
+                "business_types_with_open_gap": [r["business_id"] for r in own_items],
+            }
+            if own
+            else None
+        ),
     }
     label = (
         f"score_locations(business={req.business_id})"
@@ -407,13 +325,13 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
         else f"score_locations(budget={fmt_idr(req.budget_idr).replace('IDR ', '')}"
         f"{f', radius={max_km}km' if home else ''})"
     )
-    async for ev in run.step(
+    score_spec = tools.Step(
         "score_locations",
         label,
         lambda: {
             "summary": (
-                f"{evaluated:,} cell × business pairs scored · top gap "
-                f"{fmt_signed(recommendations[0]['scores']['gap'])}"
+                f"{evaluated:,} cell × business pairs scored · top {engine.BASIS_GAP_LABEL[basis]} "
+                f"{fmt_signed(engine.ranked_gap(recommendations[0], basis))}"
                 if recommendations
                 else f"{evaluated:,} cell × business pairs scored · nothing passed the filters"
             ),
@@ -428,10 +346,14 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
                         "area_name": r["area_name"],
                         "h3_index": r["h3_index"],
                         "feasibility": r["scores"]["feasibility"],
+                        "feasibility_percentile": r["scores"]["feasibility_percentile"],
+                        "top_percent_of_city": max(1, 100 - r["scores"]["feasibility_percentile"]),
                         "expected_count": r["scores"]["expected_count"],
                         "existing_count": r["scores"]["existing_count"],
                         "gap": r["scores"]["gap"],
+                        **_spread_fields(r, basis),
                         "user_fit": r["user_fit"]["level"],
+                        "confidence": r["confidence"]["level"],
                     }
                     for r in recommendations
                 ],
@@ -446,7 +368,8 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
                 else None
             ),
         },
-    ):
+    )
+    async for ev in run.step(score_spec):
         yield ev
     score_step = run.last
 
@@ -460,6 +383,11 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
             )
         if home:
             suggestions.append(f"Widen the distance from home beyond {max_km} km, or remove the home pin.")
+        if basis == "conservative" and scoped:
+            suggestions.append(
+                "Low risk tolerance keeps only areas where most similar areas support more and the data is not "
+                "low-confidence. Set risk to Medium to see more leads."
+            )
         if is_find:
             suggestions.append("Try another business type — this one has no open gap in a high-feasibility area.")
         if not suggestions:
@@ -467,7 +395,7 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
         yield {
             "type": "result",
             "data": {
-                **_base(run),
+                **run.base_result(),
                 "heatmap_business_id": req.business_id if is_find else None,
                 "recommendations": [],
                 "avoid": avoid,
@@ -485,66 +413,25 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
         return
 
     top = recommendations[0]
-    async for ev in similar_step(top):
+    async for ev in run.step(tools.similar_areas(top)):
         yield ev
     similar = run.last
 
-    nearest = engine.nearest_competitors(region, top["business_id"], top["h3_index"], top["catchment_radius_m"])
-    async for ev in run.step(
-        "get_competitors",
-        f"get_competitors({top['business_id']}, cell={_short(top['h3_index'])})",
-        lambda: {
-            "summary": (
-                f"{top['scores']['existing_count']} within {top['catchment_radius_m']} m · nearest "
-                f"{nearest[0]['name']} at {nearest[0]['distance_m']} m"
-                if nearest
-                else f"None mapped within {top['catchment_radius_m']} m"
-            ),
-            "raw_output": {
-                "h3_index": top["h3_index"],
-                "business_id": top["business_id"],
-                "radius_m": top["catchment_radius_m"],
-                "existing_count": top["scores"]["existing_count"],
-                "nearest": nearest,
-            },
-        },
-    ):
+    async for ev in run.step(tools.nearest_competitors(region, top)):
         yield ev
     competitors = run.last
+    nearest = competitors["raw_output"]["nearest"]
 
     saturated_step = None
     if not is_find:
-        async for ev in run.step(
-            "get_saturated",
-            f"get_saturated({city['name']}{f', within {max_km}km' if home else ''})",
-            lambda: {
-                "summary": (
-                    f"Most saturated: {avoid[0]['business_name']} · {avoid[0]['area_name']} "
-                    f"({fmt_signed(avoid[0]['gap'])})"
-                    if avoid
-                    else "No strongly saturated business type in this area"
-                ),
-                "raw_output": {
-                    "saturated": [
-                        {
-                            "business_id": a["business_id"],
-                            "area_name": a["area_name"],
-                            "expected_count": a["expected_count"],
-                            "existing_count": a["existing_count"],
-                            "gap": a["gap"],
-                        }
-                        for a in avoid
-                    ]
-                },
-            },
-        ):
+        async for ev in run.step(tools.saturated(region, avoid, max_km if home else None)):
             yield ev
         saturated_step = run.last
 
-    async for ev in permit_step(top):
+    async for ev in run.step(tools.permit(top)):
         yield ev
     permit = run.last
-    async for ev in break_even_step(top):
+    async for ev in run.step(tools.break_even(top)):
         yield ev
     break_even = run.last
     per_day = required_customers_per_day(top["break_even_defaults"])
@@ -554,7 +441,7 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
             f"The strongest lead is {top['business_name'].lower()} in {top['area_name']}: "
             f"{ca['peer_count']} similar areas average {ca['peer_avg_existing']:.1f} of them, and "
             f"{top['scores']['existing_count']} operate here "
-            f"(gap {fmt_signed(top['scores']['gap'])}).",
+            f"(gap {fmt_signed(top['scores']['gap'])}){_peers_clause(top)}",
             similar,
         ),
         (
@@ -563,14 +450,7 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
             score_step,
         ),
         (
-            f"To pay back {fmt_idr(top['break_even_defaults']['initial_capital_idr'])} in "
-            f"{top['break_even_defaults']['payback_months']} months it needs about {int(-(-per_day // 1))} "
-            "customers a day under the default assumptions"
-            + (
-                "."
-                if top["break_even_defaults"]["catchment_population"] > 0
-                else ", and no residents are mapped nearby, so they would have to be workers or passing trade."
-            ),
+            _break_even_sentence(top, per_day),
             break_even,
         ),
         (
@@ -579,6 +459,8 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
             permit,
         ),
     ]
+    if basis_text := _basis_sentence(top, basis, req.profile.risk, drops_low_confidence=basis == "conservative"):
+        parts_text.insert(1, (basis_text, score_step))
     if nearest:
         parts_text.insert(
             1,
@@ -589,7 +471,18 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
             ),
         )
     if not region.is_ready:
-        parts_text.insert(0, (_limited_sentence(region), city_profile))
+        parts_text.insert(0, (_limited_sentence(run), city_profile))
+    if own and not any(r["h3_index"] == own for r in recommendations):
+        parts_text.append(
+            (
+                f"At your own premises the strongest option is {own_best['business_name'].lower()} "
+                f"({engine.BASIS_GAP_LABEL[basis]} {fmt_signed(engine.ranked_gap(own_best, basis))}), "
+                "but it did not make the top five."
+                if own_best
+                else "None of the business types in your budget has an open gap at your own premises.",
+                score_step,
+            )
+        )
     if saturated_step and avoid:
         parts_text.append(
             (
@@ -601,10 +494,10 @@ async def stream(region: RegionData, req: AgentRunRequest) -> AsyncIterator[dict
     yield {
         "type": "result",
         "data": {
-            **_base(run),
+            **run.base_result(),
             "heatmap_business_id": top["business_id"],
             "recommendations": recommendations,
             "avoid": avoid,
-            "synthesis": _template(parts_text),
+            "synthesis": synthesis(parts_text),
         },
     }
