@@ -12,3 +12,6 @@ __pycache__/
 
 # Data: raw downloads, intermediate and processed artefacts are rebuilt by the pipeline
 data/
+
+# Packaged artefacts for deploys
+dist/

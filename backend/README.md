@@ -3,10 +3,12 @@
 Offline spatial data pipeline, scoring engine, REST API and AI agent for Citylyst.
 The full plan lives in [`docs/backend-plan.md`](../docs/backend-plan.md).
 
-**Status: Phase 1 done for Surabaya.** The pipeline builds every layer from open data, the API serves the
-full frontend contract, and the agent runs all three modes with deterministic tools and template narration
-(the LLM arrives in Phase 2). Results: [`docs/data-audit-surabaya.md`](../docs/data-audit-surabaya.md) and
-[`docs/fase1-model-surabaya.md`](../docs/fase1-model-surabaya.md).
+**Status: Phase 2 (agent, validation, deploy prep) done for Surabaya, Malang and Lumajang.** The pipeline
+builds every layer from open data, the API serves the full frontend contract for all three regions, and the
+agent narrates with an LLM (OpenAI, OpenRouter fallback) whose numbers are checked against the tool outputs.
+Results: [`docs/data-audit-surabaya.md`](../docs/data-audit-surabaya.md),
+[`docs/fase1-model-surabaya.md`](../docs/fase1-model-surabaya.md) and
+[`docs/fase2-agent-validasi.md`](../docs/fase2-agent-validasi.md).
 
 ## Setup
 
@@ -14,7 +16,7 @@ Requires [uv](https://docs.astral.sh/uv/). uv installs Python 3.12 on its own if
 
 ```bash
 cd backend
-uv sync
+uv sync                # runtime + dev + pipeline groups (the API image installs the runtime deps only)
 cp .env.example .env   # fill in the keys you have; none are needed to build Surabaya
 ```
 
@@ -32,6 +34,7 @@ uv run citylyst-pipeline run --region surabaya --steps model,export  # just re-s
 | `poi_overture` / `poi_osm` / `poi_fsq` | Places from Overture (S3), OSM (Geofabrik Java extract) and Foursquare OS Places (needs `HF_TOKEN`, skipped otherwise) |
 | `overture_archive` | Saves every Overture release still online (only the latest two are kept upstream). **Run monthly** to build the open/close history |
 | `classify` | Maps every POI to a business type, substitute class or `other` (`configs/poi_mapping.yaml`) |
+| `classify_llm` | Sends the weak rule labels (grocery, print & copy) and unresolved vehicle/hair places to an LLM with a fixed label set per group (`llm_verify`); cached, low-confidence answers never override the rules; needs `OPENAI_API_KEY`, skipped otherwise |
 | `audit` | Cross-source de-duplication and the coverage table per business type |
 | `buildings` | Overture building footprints per cell |
 | `population` | Meta HRSL population and age/sex segments per cell, calibrated to BPS 2020 |
@@ -41,6 +44,7 @@ uv run citylyst-pipeline run --region surabaya --steps model,export  # just re-s
 | `context_layers` | External-factor layers per cell: GHS-POP/BUILT trends 2015–2030, Relative Wealth Index, Ookla speeds, WorldCover land (collected; enter the model in Phase 2) |
 | `features` | Base layers per cell and their sums over every catchment ring in use |
 | `model` | Expected/Gap from the 12 most similar cells, Feasibility from the holdout-selected model, 20 % holdout validation |
+| `spatial_cv` | 5-fold spatial block cross-validation on H3 res-6 blocks with a catchment buffer and the model chosen inside each fold; Moran's I on counts and GLM residuals |
 | `export` | API artefacts under `data/processed/<region>/api/` |
 
 Raw downloads go to `data/raw/<source>/`, each logged with URL, date, size and SHA-256 in
@@ -61,13 +65,44 @@ uv run uvicorn app.main:app --reload --reload-dir app
 | `GET /cities/{id}/cells?business=` | Feasibility, Expected, Existing, Gap, confidence per cell |
 | `GET /cities/{id}/competitors?business=` | Existing businesses of that type |
 | `POST /cities/{id}/dossier` | Full `RecommendationItem` for one cell × business |
-| `GET /cities/{id}/methodology` | Measured holdout, coverage per source, sources |
+| `GET /cities/{id}/methodology` | Measured holdout, spatial block CV, coverage per source, sources |
 | `GET /vocabulary` | Controlled vocabulary: sectors, factor groups, drivers, anchor types, enums, unit conventions |
 | `GET /catalog/business-types?sector=` | All configured business types, normalised (canonical drivers, sector labels, `scored` flag) |
 | `POST /agent/run` | Server-sent events: `step`, `result`, `error` |
 
 To run the frontend against it, set `NEXT_PUBLIC_DATA_MODE=live` and `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000`
 in `frontend/.env.local`. CORS allows `localhost:3000–3002` by default (`CORS_ORIGINS`).
+
+## Agent
+
+`app/agent/` keeps the numbers deterministic and lets the LLM do the words:
+
+| Module | Role |
+|---|---|
+| `tools.py` | The PRD tools (`get_city_profile`, `score_locations`, `get_similar_areas`, …) as pure functions over the artefacts |
+| `template.py` | Fixed tool order per mode; decides the recommendations and the avoid list; template narration |
+| `orchestrator.py` | Runs the template core, then lets the LLM call up to 3 follow-up tools and write the narrative; caches identical runs; per-IP LLM limit |
+| `llm.py` | OpenAI first, OpenRouter fallback, both via the `openai` SDK; wall-clock timeouts and a circuit breaker |
+| `verifier.py` | Checks every number in the narrative against the tool outputs (Indonesian and English formats); one rewrite, then the template |
+| `prompts.py` | System prompt, data framing, narrative language (Indonesian when the query is) |
+
+With no key, `AGENT_LLM_ENABLED=false`, the per-IP limit reached, or any provider failure, the run still ends
+with the template narration (`origin: "template"`). Tests never call a real LLM (`tests/conftest.py`).
+
+## Deploy
+
+The API image installs the runtime dependencies only and ships `data/processed/<region>/api/` (about 14 MB).
+
+```bash
+# Railway, from backend/: upload code + artefacts (.railwayignore keeps .env, raw and interim data out)
+railway up --no-gitignore
+# or build anywhere and fetch the artefacts at startup instead
+uv run python scripts/package_artifacts.py   # → dist/citylyst-artifacts-<version>.tar.gz + its SHA-256
+```
+
+Service variables: `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `LLM_*`, `CORS_ORIGINS` (the frontend's URL), and
+optionally `CITYLYST_ARTIFACTS_URL` / `CITYLYST_ARTIFACTS_SHA256`. Health check: `GET /health`. The frontend
+needs `NEXT_PUBLIC_DATA_MODE=live` and `NEXT_PUBLIC_API_BASE_URL=<API URL>`.
 
 ## Checks
 
@@ -76,7 +111,7 @@ Configs and artefacts follow [`configs/vocabulary.yaml`](configs/vocabulary.yaml
 
 ```bash
 uv run citylyst-pipeline validate   # configs, vocabulary references and hand-entered data (exit 1 on errors)
-uv run pytest                 # classifier, vocabulary and campus grouping rules + API smoke tests
+uv run pytest                 # rules, API smoke tests, agent with a fake LLM, number checker, spatial CV, artefacts
 uv run ruff check . && uv run ruff format --check app pipeline tests
 node scripts/validate_contract.mjs ../frontend   # with the API running: every response vs the frontend Zod schemas
 ```

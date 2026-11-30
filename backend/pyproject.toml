@@ -5,29 +5,18 @@ description = "Citylyst spatial data pipeline, scoring engine, REST API and AI a
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
-    # API
+    # What the API needs at runtime (the deploy image installs only these).
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
-    # Data and geo
-    "duckdb>=1.1",
     "numpy>=2.0",
     "pandas>=2.2",
     "pyarrow>=17",
-    "geopandas>=1.0",
-    "shapely>=2.0",
-    "pyogrio>=0.10",
-    "pyproj>=3.7",
     "h3>=4.1",
     "scipy>=1.14",
-    # Matching and config
-    "rapidfuzz>=3.10",
     "pyyaml>=6.0",
-    "httpx>=0.27",
-    "rasterio>=1.5.2",
-    "statsmodels>=0.15.0",
-    "scikit-learn>=1.9.1",
+    "openai>=1.60",
 ]
 
 [project.scripts]
@@ -38,6 +27,22 @@ dev = [
     "pytest>=8.3",
     "ruff>=0.7",
 ]
+# The offline pipeline (data, geo, models). Installed locally by default, left out of the API image.
+pipeline = [
+    "duckdb>=1.1",
+    "geopandas>=1.0",
+    "shapely>=2.0",
+    "pyogrio>=0.10",
+    "pyproj>=3.7",
+    "rapidfuzz>=3.10",
+    "httpx>=0.27",
+    "rasterio>=1.5.2",
+    "statsmodels>=0.15.0",
+    "scikit-learn>=1.9.1",
+]
+
+[tool.uv]
+default-groups = ["dev", "pipeline"]
 
 [build-system]
 requires = ["hatchling"]
