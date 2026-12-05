@@ -161,3 +161,66 @@ def test_fit_says_what_it_was_judged_on():
         judged = engine.user_fit(bt, profile, 100)
         assert judged["basis"] == "profile"
         assert not any("Add your profile" in r for r in judged["reasons"])
+
+
+def test_a_type_that_needs_no_skill_says_so_to_someone_with_skills():
+    """A good fit next to "cooking" read as a match with it: the narrative called laundry a fit for a cook."""
+    bt = {"id": "laundry", "capital_idr": {"min": 10, "max": 20}, "skill": None, "time_need": "part_time"}
+    cook = engine.user_fit(bt, UserProfile(skills=["cooking"], time="full_time"), 100)
+    assert cook["level"] == "good_fit"
+    assert any("no particular trade skill" in r for r in cook["reasons"])
+    assert not any("Matches your" in r for r in cook["reasons"])
+    # Nothing to say when no skills were given.
+    plain = engine.user_fit(bt, UserProfile(time="full_time"), 100)
+    assert not any("trade skill" in r for r in plain["reasons"])
+
+
+def _avoid(business_id: str, area: str, centroid: tuple[float, float]) -> dict:
+    return {"business_id": business_id, "area_name": area, "centroid": centroid, "note": "8 already operate."}
+
+
+def test_a_crowded_spot_named_like_a_lead_says_it_is_a_different_spot():
+    lead = {"business_id": "barbershop", "area_name": "Kedungdoro", "centroid": (112.7300, -7.2600), "rank": 4}
+    twin = _avoid("barbershop", "Kedungdoro", (112.7383, -7.2600))  # ~0.9 km east
+    other_type = _avoid("laundry", "Kedungdoro", (112.7383, -7.2600))
+    other_area = _avoid("barbershop", "Ketintang", (112.7383, -7.2600))
+    engine.mark_same_name([twin, other_type, other_area], [lead])
+    assert twin["same_name_as"] == {"rank": 4, "distance_km": 0.9}
+    assert twin["note"] == "8 already operate. A different spot from #4 in Kedungdoro, 0.9 km away."
+    for untouched in (other_type, other_area):
+        assert "same_name_as" not in untouched and untouched["note"] == "8 already operate."
+
+
+def test_template_narrative_does_not_say_avoid_the_area_of_a_lead(region):
+    """Home in Surabaya's centre, 3 km: #4 is a barbershop in Kedungdoro and so is the most crowded spot nearby."""
+    import asyncio
+
+    from app.agent import template
+    from app.agent.run import Run
+    from app.schemas import AgentRunRequest
+
+    req = AgentRunRequest(
+        mode="recommend",
+        city="surabaya",
+        budget_idr=50_000_000,
+        home=(112.72973549477337, -7.286338399696646),
+        max_distance_km=3,
+        profile=UserProfile(skills=["cooking"], time="full_time", risk="medium"),
+    )
+    run = Run(region, req, pacing_s=0)
+
+    async def drain() -> dict:
+        return [ev async for ev in template.stream(run)][-1]["data"]
+
+    result = asyncio.run(drain())
+    twins = [a for a in result["avoid"] if a.get("same_name_as")]
+    if not twins:
+        pytest.skip("this build of the data has no crowded spot named like a lead here")
+    worst = result["avoid"][0]
+    if worst.get("same_name_as"):
+        text = result["synthesis"]["text"]
+        assert f"different spot in {worst['area_name']}" in text and f"around {worst['area_name']}" not in text
+    for a in twins:
+        rank = a["same_name_as"]["rank"]
+        lead = result["recommendations"][rank - 1]
+        assert (lead["business_id"], lead["area_name"]) == (a["business_id"], a["area_name"])

@@ -194,6 +194,9 @@ def user_fit(bt: dict, profile: UserProfile, budget_idr: float) -> dict:
         elif profile.skills:
             tier = max(tier, 1)
             reasons.append(f"Needs {skill['label']} skills — plan for training or a skilled hire.")
+    elif profile.skills:
+        # Said outright: left unsaid, a good fit next to the person's skills reads as a match with them.
+        reasons.append("Needs no particular trade skill — your listed skills are not an advantage here.")
 
     need = bt.get("time_need")
     if profile.time and need:
@@ -618,3 +621,23 @@ def saturated(region: RegionData, within: Callable[[float, float], bool] | None 
     for i in items:
         i.pop("_rel")
     return items[:3]
+
+
+def mark_same_name(avoid: list[dict], recommendations: list[dict]) -> None:
+    """A crowded spot named like a recommended one (two blocks of one kelurahan) reads as "open a barbershop in
+    Kedungdoro" next to "avoid barbershops in Kedungdoro". Say in its note which lead it shares the name with and
+    how far apart they are, and keep both facts on the item for the narrative."""
+    for a in avoid:
+        twin = next(
+            (
+                r
+                for r in recommendations
+                if r["business_id"] == a["business_id"] and r["area_name"] == a["area_name"] and r.get("rank")
+            ),
+            None,
+        )
+        if twin is None:
+            continue
+        km = round(haversine_km(a["centroid"][1], a["centroid"][0], twin["centroid"][1], twin["centroid"][0]), 1)
+        a["same_name_as"] = {"rank": twin["rank"], "distance_km": km}
+        a["note"] += f" A different spot from #{twin['rank']} in {a['area_name']}, {km:g} km away."
