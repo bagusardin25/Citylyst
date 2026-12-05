@@ -5,8 +5,9 @@
 2. The LLM sees those steps and may call up to MAX_FOLLOW_UPS follow-up tools. Each runs
    deterministically and streams as a normal step.
 3. The LLM writes the narrative with [S#] citations. The number checker compares every number with
-   the tool outputs; on a mismatch the narrative is regenerated once, and if it still fails the
-   template synthesis is kept (`origin: "template"`).
+   the tool outputs, and the language is checked against the one the request calls for; on a
+   mismatch the narrative is regenerated once, and if it still fails the template synthesis is
+   kept (`origin: "template"`).
 
 Any provider failure, timeout, rate limit or missing key leaves the template synthesis in place, so a
 run always ends with a result. Identical requests on the same artefacts reuse the cached LLM plan and
@@ -149,7 +150,9 @@ async def stream(region: RegionData, req: AgentRunRequest, client_key: str | Non
                 async for ev in _replay(run, result, cached):
                     yield ev
             elif LIMITER.allow(client_key):
-                async for ev in _narrate(run, result, llm, key):
+                # for_run: whose turn it is to lead (see LLM.for_run). The cache key above is taken
+                # from the configured chain, so a cached narrative is reused whoever leads next.
+                async for ev in _narrate(run, result, llm.for_run(), key):
                     yield ev
             else:
                 log.info("agent llm skipped: rate limit for %s", client_key)
@@ -184,6 +187,11 @@ async def _narrate(run: Run, result: dict, llm: LLM, key: str) -> AsyncIterator[
     ]
     calls: list[tuple[str, dict]] = []
     usage: list[Completion] = []
+    language = prompts.narrative_language(run.req.query_text)
+
+    def off_language(text: str) -> bool:
+        """The prompt names the language, yet a model can follow the Indonesian place names instead."""
+        return bool(text) and prompts.text_language(text) != language
 
     async def complete(tool_choice: str) -> Completion:
         comp = await llm.complete(messages, tools=schemas, tool_choice=tool_choice, deadline=deadline)
@@ -216,15 +224,18 @@ async def _narrate(run: Run, result: dict, llm: LLM, key: str) -> AsyncIterator[
         text = comp.content
         context = prompts.context_block(run, result)
         synthesis = parse_narrative(text, run, [context]) if text else None
-        if synthesis is None or synthesis["flagged_numbers"] or not synthesis["citations"]:
+        if synthesis is None or synthesis["flagged_numbers"] or not synthesis["citations"] or off_language(text):
             flagged = synthesis["flagged_numbers"] if synthesis else []
             messages.append({"role": "assistant", "content": text or ""})
-            problem = (
-                prompts.RETRY.format(flagged=", ".join(flagged))
-                if flagged
-                else "Write the paragraph again with [S#] citations after the claims they support."
-            )
-            messages.append({"role": "user", "content": problem})
+            problems = []
+            if flagged:
+                problems.append(prompts.RETRY.format(flagged=", ".join(flagged)))
+            elif synthesis is None or not synthesis["citations"]:
+                problems.append(prompts.RETRY_CITATIONS)
+            if off_language(text):
+                log.info("agent llm run=%s wrote in the wrong language (%s wanted), asked again", run.run_id, language)
+                problems.append(prompts.RETRY_LANGUAGE.format(language=language))
+            messages.append({"role": "user", "content": " ".join(problems)})
             comp = await complete("none")
             text = comp.content
             synthesis = parse_narrative(text, run, [context]) if text else None
@@ -237,6 +248,7 @@ async def _narrate(run: Run, result: dict, llm: LLM, key: str) -> AsyncIterator[
         and synthesis["citations"]
         and len(synthesis["flagged_numbers"]) <= MAX_FLAGGED_AFTER_RETRY
         and len(synthesis["text"]) >= 40
+        and not off_language(text)
     )
     log.info(
         "agent llm run=%s outcome=%s calls=%d follow_ups=%s flagged=%s providers=%s tokens=%d/%d llm_ms=%d total_ms=%d",

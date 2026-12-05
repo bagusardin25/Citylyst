@@ -1,8 +1,9 @@
-"""LLM providers behind one call: OpenAI first, OpenRouter as fallback (both through the `openai` SDK).
+"""LLM providers behind one call, all through the `openai` SDK: OpenAI and DeepSeek take turns leading
+the agent's runs and back each other up, OpenRouter is the last resort.
 
-Model names live in the environment (LLM_PRIMARY_MODEL, LLM_FALLBACK_MODEL), never in code. A provider
-that errors or times out is skipped for that call and the next one is tried with the same messages, so
-a run that started on OpenAI can finish on OpenRouter.
+Model names live in the environment (LLM_PRIMARY_MODEL, LLM_SECONDARY_MODEL, LLM_FALLBACK_MODEL), never
+in code. A provider that errors or times out is skipped for that call and the next one is tried with
+the same messages, so a run that started on one provider can finish on another.
 """
 
 from __future__ import annotations
@@ -20,7 +21,11 @@ from app.config import Settings, get_settings
 
 log = logging.getLogger("citylyst.agent")
 
-BASE_URLS = {"openai": None, "openrouter": "https://openrouter.ai/api/v1"}
+BASE_URLS = {
+    "openai": None,
+    "deepseek": "https://api.deepseek.com",
+    "openrouter": "https://openrouter.ai/api/v1",
+}
 
 
 class LLMUnavailable(RuntimeError):
@@ -62,6 +67,7 @@ class Provider:
     client: AsyncOpenAI
     timeout_s: float
     extra: dict = field(default_factory=dict)
+    share: float = 0.0  # fraction of agent runs this provider leads when it is not first in the chain
     down_until: float = 0.0  # circuit breaker: skipped until this monotonic time after a failure
 
 
@@ -76,10 +82,38 @@ class LLM:
         if not providers:
             raise ValueError("at least one provider is required")
         self.providers = providers
+        self._owed = 0.0  # how much of a run the sharing provider is owed so far
+
+    @property
+    def _sharer(self) -> Provider | None:
+        """The provider that takes turns leading: the first one behind the head that has a share."""
+        return next((p for p in self.providers[1:] if p.share > 0), None)
 
     @property
     def label(self) -> str:
-        return " → ".join(f"{p.name}:{p.model}" for p in self.providers)
+        sharer = self._sharer
+        return " → ".join(
+            f"{p.name}:{p.model}" + (f" (leads {min(p.share, 1):.0%} of runs)" if p is sharer else "")
+            for p in self.providers
+        )
+
+    def for_run(self) -> LLM:
+        """The chain one agent run uses for all of its calls.
+
+        A provider with a share leads that fraction of runs, the rest of the chain behind it in its
+        usual order, so on those runs the first provider is the backup. Turns are dealt out evenly
+        instead of drawn at random (at 0.5, every second run): the split then holds over a handful
+        of runs, not only over thousands. The leader is fixed per run and not per call, so the
+        model that picked the follow-up tools is also the one that writes the narrative from them.
+        """
+        sharer = self._sharer
+        if sharer is None:
+            return self
+        self._owed += min(sharer.share, 1.0)
+        if self._owed < 1 - 1e-9:
+            return self
+        self._owed -= 1
+        return LLM([sharer] + [p for p in self.providers if p is not sharer])
 
     def _order(self) -> list[Provider]:
         """Healthy providers first, in configured order; tripped ones last so a full outage still retries."""
@@ -108,8 +142,8 @@ class LLM:
                     kwargs["tool_choice"] = tool_choice
             started = time.perf_counter()
             try:
-                # wait_for enforces wall-clock time: the SDK timeout is per read, and OpenRouter keeps slow
-                # requests alive with whitespace, so it alone never fires.
+                # wait_for enforces wall-clock time: the SDK timeout is per read, and OpenRouter and
+                # DeepSeek keep slow requests alive with whitespace, so it alone never fires.
                 response = await asyncio.wait_for(p.client.chat.completions.create(**kwargs), timeout)
             except (TimeoutError, openai.APIError, openai.APITimeoutError, openai.APIConnectionError) as exc:
                 errors.append(f"{p.name}: {type(exc).__name__}: {str(exc)[:200]}")
@@ -140,17 +174,25 @@ class LLM:
         raise LLMUnavailable("; ".join(errors) or "no provider answered")
 
 
-def _provider(settings: Settings, name: str, model: str, effort: str) -> Provider | None:
-    key = {"openai": settings.openai_api_key, "openrouter": settings.openrouter_api_key}.get(name, "")
+def _provider(settings: Settings, name: str, model: str, effort: str, share: float = 0.0) -> Provider | None:
+    key = {
+        "openai": settings.openai_api_key,
+        "deepseek": settings.deepseek_api_key,
+        "openrouter": settings.openrouter_api_key,
+    }.get(name, "")
     if not key or not model or name not in BASE_URLS:
         return None
     extra: dict = {}
     if effort:
         # gpt-6-luna only accepts function tools on /chat/completions with reasoning_effort="none".
+        # On DeepSeek "none" switches thinking off (see Settings.llm_secondary_reasoning_effort).
         extra["reasoning_effort"] = effort
     if name == "openai":
         extra["max_completion_tokens"] = 1500
         client = AsyncOpenAI(api_key=key, max_retries=1)
+    elif name == "deepseek":
+        extra["max_tokens"] = 1500
+        client = AsyncOpenAI(api_key=key, base_url=BASE_URLS[name], max_retries=1)
     else:
         extra["max_tokens"] = 3000  # reasoning models spend part of it before the answer
         # Route only to providers that support every parameter we send (tools, tool_choice).
@@ -158,7 +200,7 @@ def _provider(settings: Settings, name: str, model: str, effort: str) -> Provide
         client = AsyncOpenAI(
             api_key=key, base_url=BASE_URLS[name], max_retries=1, default_headers={"X-Title": "Citylyst"}
         )
-    return Provider(name=name, model=model, client=client, timeout_s=settings.llm_timeout_s, extra=extra)
+    return Provider(name=name, model=model, client=client, timeout_s=settings.llm_timeout_s, extra=extra, share=share)
 
 
 @lru_cache
@@ -169,6 +211,7 @@ def get_llm() -> LLM | None:
         return None
     chain = [
         _provider(s, s.llm_primary, s.llm_primary_model, s.llm_primary_reasoning_effort),
+        _provider(s, s.llm_secondary, s.llm_secondary_model, s.llm_secondary_reasoning_effort, s.llm_secondary_share),
         _provider(s, s.llm_fallback, s.llm_fallback_model, s.llm_fallback_reasoning_effort),
     ]
     providers = [p for p in chain if p is not None]

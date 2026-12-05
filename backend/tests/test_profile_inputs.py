@@ -106,6 +106,39 @@ def test_recommend_always_checks_own_premises(region):
     assert result["request"]["profile"]["assets"] == ["owns_space"]
 
 
+def test_home_pin_never_reaches_the_llm(region):
+    """The LLM prompt says a home pin is set, never where: not the coordinates, not the home cell."""
+    import asyncio
+
+    from app.agent import prompts, template
+    from app.agent.run import Run
+    from app.schemas import AgentRunRequest
+
+    cell = _cell(region)
+    home = _centroid(cell)
+    req = AgentRunRequest(
+        mode="recommend",
+        city="surabaya",
+        budget_idr=50_000_000,
+        home=home,
+        max_distance_km=3,
+        profile=UserProfile(assets=["owns_space"]),
+    )
+    run = Run(region, req, pacing_s=0)
+
+    async def drain() -> dict:
+        events = [ev async for ev in template.stream(run)]
+        return events[-1]["data"]
+
+    result = asyncio.run(drain())
+    message = prompts.user_message(run, result, follow_ups=0)
+    assert f"{home[0]:.4f}"[:7] not in message and f"{home[1]:.4f}"[:7] not in message
+    score = next(s for s in run.steps if s["tool"] == "score_locations")
+    assert score["raw_output"]["filters"]["home"] == home  # the UI timeline keeps the full output
+    redacted = prompts.step_block(score)["raw_output"]["filters"]
+    assert redacted["home"] == "set (location withheld)" and "h3_index" not in redacted["own_premises"]
+
+
 def test_profile_targets_are_validated():
     body = {"h3_index": "x", "business_id": "laundry", "budget_idr": 1, "profile": {"payback_months": 2}}
     assert TestClient(app).post("/cities/surabaya/dossier", json=body).status_code == 422

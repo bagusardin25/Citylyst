@@ -5,7 +5,8 @@ The full plan lives in [`docs/backend-plan.md`](../docs/backend-plan.md).
 
 **Status: Phase 2 (agent, validation, deploy prep) done for Surabaya, Malang and Lumajang.** The pipeline
 builds every layer from open data, the API serves the full frontend contract for all three regions, and the
-agent narrates with an LLM (OpenAI, OpenRouter fallback) whose numbers are checked against the tool outputs.
+agent narrates with an LLM (OpenAI and DeepSeek in turn, OpenRouter as fallback) whose numbers are checked
+against the tool outputs.
 Results: [`docs/data-audit-surabaya.md`](../docs/data-audit-surabaya.md),
 [`docs/fase1-model-surabaya.md`](../docs/fase1-model-surabaya.md) and
 [`docs/fase2-agent-validasi.md`](../docs/fase2-agent-validasi.md).
@@ -82,9 +83,18 @@ in `frontend/.env.local`. CORS allows `localhost:3000–3002` by default (`CORS_
 | `tools.py` | The PRD tools (`get_city_profile`, `score_locations`, `get_similar_areas`, …) as pure functions over the artefacts |
 | `template.py` | Fixed tool order per mode; decides the recommendations and the avoid list; template narration |
 | `orchestrator.py` | Runs the template core, then lets the LLM call up to 3 follow-up tools and write the narrative; caches identical runs; per-IP LLM limit |
-| `llm.py` | OpenAI first, OpenRouter fallback, both via the `openai` SDK; wall-clock timeouts and a circuit breaker |
+| `llm.py` | OpenAI and DeepSeek take turns leading a run and back each other up, OpenRouter is the last resort, all via the `openai` SDK; wall-clock timeouts and a circuit breaker |
 | `verifier.py` | Checks every number in the narrative against the tool outputs (Indonesian and English formats); one rewrite, then the template |
 | `prompts.py` | System prompt, data framing, narrative language (Indonesian when the query is) |
+
+`LLM_SECONDARY_SHARE` sets how the two leading providers split the work: the fraction of runs DeepSeek
+answers first (`0` backup only, `0.5` every second run, `1` all of them). A run keeps its leader for all of
+its calls, and the other provider takes over only when the leader fails. DeepSeek is left out of the chain
+until `DEEPSEEK_API_KEY` and `LLM_SECONDARY_MODEL` are set; `GET /health` shows the chain in use, and the
+server prints one line per run (`agent llm run=… providers=['deepseek'] tokens=…`) naming who answered.
+
+The narrative's language is checked as well as its numbers: a paragraph in the wrong language (a model can
+follow the Indonesian place names instead of the instruction) is asked for once more, then the template is used.
 
 With no key, `AGENT_LLM_ENABLED=false`, the per-IP limit reached, or any provider failure, the run still ends
 with the template narration (`origin: "template"`). Tests never call a real LLM (`tests/conftest.py`).
@@ -100,7 +110,7 @@ railway up --no-gitignore
 uv run python scripts/package_artifacts.py   # → dist/citylyst-artifacts-<version>.tar.gz + its SHA-256
 ```
 
-Service variables: `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `LLM_*`, `CORS_ORIGINS` (the frontend's URL), and
+Service variables: `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`, `LLM_*`, `CORS_ORIGINS` (the frontend's URL), and
 optionally `CITYLYST_ARTIFACTS_URL` / `CITYLYST_ARTIFACTS_SHA256`. Health check: `GET /health`. The frontend
 needs `NEXT_PUBLIC_DATA_MODE=live` and `NEXT_PUBLIC_API_BASE_URL=<API URL>`.
 

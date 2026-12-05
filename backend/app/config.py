@@ -10,14 +10,25 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     openai_api_key: str = ""
+    deepseek_api_key: str = ""
     openrouter_api_key: str = ""
     llm_primary: str = "openai"
     llm_primary_model: str = ""
+    # Shares the primary's work and stands in for it before the fallback is tried. Left out of the
+    # chain while its key or model is empty.
+    llm_secondary: str = "deepseek"
+    llm_secondary_model: str = ""
+    # Fraction of agent runs the secondary answers first, the primary backing it up: 0 keeps it a
+    # pure backup, 0.5 alternates run by run, 1 leaves the primary only what the secondary fails.
+    llm_secondary_share: float = 0.5
     llm_fallback: str = "openrouter"
     llm_fallback_model: str = ""
     # Sent as `reasoning_effort` when non-empty. gpt-6-luna needs "none" to accept function tools on
-    # /chat/completions; leave the fallback empty unless its model documents the parameter.
+    # /chat/completions. DeepSeek thinks by default and "none" turns that off; keep it, because a
+    # thinking DeepSeek model rejects a tool conversation that does not return its reasoning text.
+    # Leave the fallback empty unless its model documents the parameter.
     llm_primary_reasoning_effort: str = "none"
+    llm_secondary_reasoning_effort: str = "none"
     llm_fallback_reasoning_effort: str = ""
     llm_timeout_s: float = 25.0
 
