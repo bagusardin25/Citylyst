@@ -28,18 +28,18 @@ const SLIDERS: {
   },
   {
     key: "avg_ticket_idr",
-    label: "Avg. ticket size",
+    label: "Avg. spend per customer",
     min: 5_000,
     max: 150_000,
     step: 1_000,
     format: (v) => formatIdr(v, { compact: false }),
     hint: (v) => formatUsdApprox(v),
   },
-  { key: "gross_margin_pct", label: "Gross margin", min: 5, max: 80, step: 1, format: (v) => `${v}%` },
-  { key: "payback_months", label: "Payback target", min: 6, max: 48, step: 1, format: (v) => `${v} months` },
+  { key: "gross_margin_pct", label: "Profit margin per sale", min: 5, max: 80, step: 1, format: (v) => `${v}%` },
+  { key: "payback_months", label: "Time to earn back capital", min: 6, max: 48, step: 1, format: (v) => `${v} months` },
   {
     key: "owner_income_idr",
-    label: "Your monthly income",
+    label: "Your monthly take-home",
     min: 0,
     max: 20_000_000,
     step: 250_000,
@@ -129,18 +129,18 @@ export function BreakEvenCalc({
           )}
           .
         </p>
-        <div className="mt-2.5" role="img" aria-label={`${formatPct(result.sharePct, 2)} of catchment residents`}>
+        <div className="mt-2.5" role="img" aria-label={`${formatPct(result.sharePct, 2)} of nearby residents`}>
           <div className="relative h-1.5 bg-subtle">
             <span className="absolute inset-y-0 left-0 bg-signal" style={{ width: `${shareWidth}%` }} />
           </div>
           <div className="mt-0.5 flex justify-between font-mono text-[10px] text-ink-3">
             <span>0%</span>
-            <span>share of catchment residents</span>
+            <span>share of nearby residents</span>
             <span>5%+</span>
           </div>
         </div>
         <p className="mt-2 text-[11.5px] leading-snug text-ink-3">
-          This is what the business would need — not a forecast of who will come.
+          This is the daily customer target needed — not a forecast of how many will come.
         </p>
       </div>
 
@@ -158,10 +158,10 @@ export function BreakEvenCalc({
 
       <dl className="mt-3 space-y-1 border-t border-hairline pt-2">
         {[
-          { label: "Start-up capital", value: formatIdr(inputs.initial_capital_idr), source: meta.initial_capital_idr },
+          { label: "Starting capital", value: formatIdr(inputs.initial_capital_idr), source: meta.initial_capital_idr },
           { label: "Other monthly costs", value: formatIdr(inputs.other_monthly_costs_idr), source: meta.other_monthly_costs_idr },
           { label: "Open days / month", value: String(inputs.open_days_per_month), source: meta.open_days_per_month },
-          { label: "Catchment residents", value: formatInt(inputs.catchment_population), source: meta.catchment_population },
+          { label: "Nearby residents", value: formatInt(inputs.catchment_population), source: meta.catchment_population },
         ].map((row) => (
           <div key={row.label} className="flex items-center gap-2">
             <dt className="min-w-0 flex-1 truncate text-[12px] text-ink-2">{row.label}</dt>
@@ -174,8 +174,8 @@ export function BreakEvenCalc({
       </dl>
 
       <div className="mt-2.5 flex items-start gap-2">
-        <p className="min-w-0 flex-1 font-mono text-[10.5px] leading-relaxed text-ink-3">
-          (capital ÷ payback + rent + other costs) ÷ (ticket × margin × open days)
+        <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-ink-3">
+          Formula: monthly costs + capital payback ÷ profit per customer ÷ open days
         </p>
         <button
           type="button"

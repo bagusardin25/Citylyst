@@ -1,8 +1,8 @@
 "use client";
 
 import { motion } from "motion/react";
-import { Ban, SearchX } from "lucide-react";
-import { BadgeConfidence, BadgeFit, MonoLabel, cx } from "@/components/blueprint/primitives";
+import { Ban, GitCompareArrows, SearchX } from "lucide-react";
+import { BadgeConfidence, BadgeFit, cx } from "@/components/blueprint/primitives";
 import { gapCss } from "@/components/map/layers";
 import { formatDecimal, formatSigned } from "@/lib/format";
 import { GAP_LABEL, effectiveBasis, rankedGap } from "@/lib/ranking";
@@ -64,10 +64,14 @@ function RecommendationCard({
               {item.business_name}
             </span>
             <span className="block truncate text-[12.5px] text-ink-2">
-              {pointMode ? `${item.competition_pattern} competition` : item.area_name}
+              {pointMode
+                ? item.competition_pattern === "clustered"
+                  ? "Thrives near similar shops"
+                  : "Less rivalry is better"
+                : item.area_name}
             </span>
           </span>
-          <span className="shrink-0 text-right">
+          <span className="shrink-0 text-right" title="Estimated extra shops this neighborhood could support">
             <span className="flex items-center justify-end gap-1.5 font-mono text-[17px] font-semibold leading-none text-ink">
               <span aria-hidden className="size-2.5 border border-strong/25" style={{ background: gapCss(gap) }} />
               {formatSigned(gap)}
@@ -75,16 +79,16 @@ function RecommendationCard({
             <span className="mono-label mt-1 block text-ink-3">{GAP_LABEL[shownBasis]}</span>
           </span>
         </span>
-        <span className="mt-2 flex flex-wrap items-center gap-1.5 pl-[30px]">
-          <span className="font-mono text-[11px] text-ink-2">
-            FEAS {item.scores.feasibility} · {formatDecimal(item.scores.expected_count)} exp / {item.scores.existing_count} here
-            {spread && (
-              <>
-                {" "}
-                · {spread.peers_with_more}/{item.comparable_areas.peer_count} peers more
-              </>
-            )}
-          </span>
+        <span className="mt-2 block pl-[30px] text-[12px] leading-snug text-ink-2">
+          Demand{" "}
+          <span className="font-mono font-medium text-ink">{item.scores.feasibility}/100</span> ·{" "}
+          Usually <span className="font-mono text-ink">{formatDecimal(item.scores.expected_count)}</span> nearby,{" "}
+          <span className="font-mono text-ink">{item.scores.existing_count}</span> here
+          {spread && (
+            <span className="block text-[11.5px] text-ink-3">
+              {spread.peers_with_more} of {item.comparable_areas.peer_count} similar neighborhoods have more
+            </span>
+          )}
         </span>
         <span className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-[30px]">
           <BadgeFit level={item.user_fit.level} compact />
@@ -134,6 +138,7 @@ export function RecommendationList() {
   const result = useWorkspaceStore((s) => s.result);
   const runStatus = useWorkspaceStore((s) => s.runStatus);
   const mode = useWorkspaceStore((s) => s.mode);
+  const openCompare = useWorkspaceStore((s) => s.openCompare);
 
   // Nothing to show before the first run, or when a run failed before producing a result.
   if (!result && runStatus !== "running") return null;
@@ -144,20 +149,32 @@ export function RecommendationList() {
     mode === "recommend"
       ? "Top opportunities"
       : pointMode
-        ? `Best fits at ${result?.inspected_point?.area_name ?? "this point"}`
-        : "Best spots for this business";
+        ? `Best fits at ${result?.inspected_point?.area_name ?? "this spot"}`
+        : "Best areas for this business";
 
   return (
     <section aria-label="Results" className="px-3.5 py-3">
       <div className="mb-2 flex items-center gap-2">
         <h2 className="mono-label text-ink">{heading}</h2>
         <span aria-hidden className="h-px flex-1 bg-hairline" />
+        {result && result.recommendations.length >= 2 && (
+          <button
+            type="button"
+            onClick={() => openCompare(result.recommendations[0], result.recommendations[1])}
+            className="inline-flex h-6 shrink-0 items-center gap-1 rounded-bp border border-hairline bg-surface px-1.5 text-[11px] font-medium text-blueprint transition-colors duration-200 ease-bp hover:border-blueprint"
+          >
+            <GitCompareArrows aria-hidden size={11} strokeWidth={1.75} />
+            Compare #1 & #2
+          </button>
+        )}
       </div>
       {result && result.recommendations.length > 0 && (
         <div className="-mt-1 mb-2">
-          <MonoLabel as="p">{result.ranking?.label ?? "ranked by gap"}</MonoLabel>
-          {basis && basis !== "mean" && (
-            <p className="mt-0.5 text-[11.5px] leading-snug text-ink-3">{result.ranking?.note}</p>
+          <p className="text-[11.5px] leading-snug text-ink-3">
+            Tap any card to see permits, risks, and daily customer goals.
+          </p>
+          {basis && basis !== "mean" && result.ranking?.note && (
+            <p className="mt-0.5 text-[11.5px] leading-snug text-ink-3">{result.ranking.note}</p>
           )}
         </div>
       )}
@@ -168,7 +185,7 @@ export function RecommendationList() {
         <div className="border border-hairline bg-canvas p-3">
           <p className="flex items-start gap-1.5 text-[13.5px] font-medium text-ink">
             <SearchX aria-hidden size={16} strokeWidth={1.5} className="mt-px shrink-0 text-ink-3" />
-            Nothing to recommend with these filters
+            No strong openings found with these filters
           </p>
           <p className="mt-1 text-[13px] leading-snug text-ink-2">{result.empty.reason}</p>
           <ul className="mt-2 space-y-1">
@@ -194,7 +211,7 @@ export function RecommendationList() {
         <div className="mt-4">
           <div className="mb-1.5 flex items-center gap-2">
             <Ban aria-hidden size={13} strokeWidth={1.5} className="text-avoid" />
-            <h2 className="mono-label text-ink">Avoid · oversaturated</h2>
+            <h2 className="mono-label text-ink">Crowded · better to avoid</h2>
             <span aria-hidden className="h-px flex-1 bg-hairline" />
           </div>
           <ul className="space-y-1">

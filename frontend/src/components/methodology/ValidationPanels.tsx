@@ -179,8 +179,10 @@ export function SpatialCvPanel() {
         </table>
       </div>
       <p className="mt-2 max-w-[86ch] text-[12.5px] leading-relaxed text-ink-3">
-        G = Poisson GLM, K = average of the 12 most similar areas, each picked on the other folds. {cv.method}{" "}
-        {cv.note}
+        <span className="font-medium text-ink-2">How to read this table:</span> G = Poisson GLM, K = 12 most similar
+        neighborhoods (each chosen on other folds so the test stays fair). Moran&apos;s I near 0 means our model
+        captured most spatial clustering; higher values with p &lt; 0.05 highlight remaining local hotspots.{" "}
+        {cv.method} {cv.note}
       </p>
     </BlueprintFrame>
   );

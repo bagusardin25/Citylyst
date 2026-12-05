@@ -11,14 +11,14 @@ const RISK_META: Record<PermitRiskLevel, { label: string; step: number; needs: s
 };
 
 const ZONING_META: Record<ZoningStatus, { title: string; body: string }> = {
-  allowed: { title: "Zoning: allowed", body: "The detailed spatial plan (RDTR) permits this activity here." },
+  allowed: { title: "Zoning: allowed", body: "The local spatial plan (RDTR) permits this business activity here." },
   restricted: {
     title: "Zoning: restricted",
-    body: "The detailed spatial plan (RDTR) limits or forbids this activity here.",
+    body: "The local spatial plan (RDTR) limits or forbids this business activity here.",
   },
   not_available: {
-    title: "Zoning: RDTR not available",
-    body: "No digital zoning plan was found for this point, so Citylyst will not guess. Check it yourself before signing a lease.",
+    title: "Zoning map not available here",
+    body: "No digital zoning map (RDTR) was found for this spot, so we will not guess. Check the official map before signing a lease.",
   },
 };
 
@@ -44,7 +44,7 @@ export function PermitCard({ permit }: { permit: RecommendationItem["permit"] })
 
       <div>
         <div className="flex items-baseline justify-between gap-2">
-          <p className="mono-label text-ink-3">Licensing risk tier (OSS-RBA)</p>
+          <p className="mono-label text-ink-3">Permit level (OSS-RBA)</p>
           <p className="font-mono text-[12px] text-ink">
             {risk.label} · {risk.needs}
           </p>

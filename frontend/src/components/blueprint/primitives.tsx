@@ -98,20 +98,35 @@ export function MonoLabel({
 
 /* ----------------------------------------------------------------- Badges */
 
-const FIT_META: Record<UserFitLevel, { label: string; className: string; dot: string }> = {
-  good_fit: { label: "Good fit", className: "border-fit/40 text-fit", dot: "bg-fit" },
+const FIT_META: Record<UserFitLevel, { label: string; compactLabel: string; className: string; dot: string; tip: string }> = {
+  good_fit: {
+    label: "Great fit for you",
+    compactLabel: "Great fit",
+    className: "border-fit/40 text-fit",
+    dot: "bg-fit",
+    tip: "Matches your budget, time, and experience.",
+  },
   conditional_fit: {
     label: "Fit with conditions",
+    compactLabel: "Needs prep",
     className: "border-warn/50 text-warn-text",
     dot: "bg-warn",
+    tip: "Viable with extra steps, staff, or a specific licence.",
   },
-  low_fit: { label: "Low fit", className: "border-avoid/40 text-avoid", dot: "bg-avoid" },
+  low_fit: {
+    label: "Tougher fit",
+    compactLabel: "Tougher fit",
+    className: "border-avoid/40 text-avoid",
+    dot: "bg-avoid",
+    tip: "Does not match your stated budget, time, or risk comfort.",
+  },
 };
 
 export function BadgeFit({ level, compact = false }: { level: UserFitLevel; compact?: boolean }) {
   const meta = FIT_META[level];
   return (
     <span
+      title={meta.tip}
       className={cx(
         "mono-label inline-flex items-center gap-1.5 rounded-bp border bg-surface whitespace-nowrap",
         compact ? "px-1.5 py-0.5" : "px-2 py-1",
@@ -119,21 +134,43 @@ export function BadgeFit({ level, compact = false }: { level: UserFitLevel; comp
       )}
     >
       <span aria-hidden className={cx("size-1.5 rounded-full", meta.dot)} />
-      {compact && level === "conditional_fit" ? "Conditional" : meta.label}
+      {compact ? meta.compactLabel : meta.label}
     </span>
   );
 }
 
-const CONFIDENCE_META: Record<ConfidenceLevel, { label: string; className: string; bars: number }> = {
-  high: { label: "High confidence", className: "border-fit/40 text-fit", bars: 3 },
-  medium: { label: "Medium confidence", className: "border-warn/50 text-warn-text", bars: 2 },
-  low: { label: "Low confidence", className: "border-avoid/40 text-avoid", bars: 1 },
+const CONFIDENCE_META: Record<
+  ConfidenceLevel,
+  { label: string; compactLabel: string; className: string; bars: number; tip: string }
+> = {
+  high: {
+    label: "High data confidence",
+    compactLabel: "High data",
+    className: "border-fit/40 text-fit",
+    bars: 3,
+    tip: "Open maps cover this area well.",
+  },
+  medium: {
+    label: "Medium data confidence",
+    compactLabel: "Med. data",
+    className: "border-warn/50 text-warn-text",
+    bars: 2,
+    tip: "Moderate map coverage — verify nearby shops on foot.",
+  },
+  low: {
+    label: "Low data confidence",
+    compactLabel: "Low data",
+    className: "border-avoid/40 text-avoid",
+    bars: 1,
+    tip: "Sparse public mapping here — check the street yourself before deciding.",
+  },
 };
 
 export function BadgeConfidence({ level, compact = false }: { level: ConfidenceLevel; compact?: boolean }) {
   const meta = CONFIDENCE_META[level];
   return (
     <span
+      title={meta.tip}
       className={cx(
         "mono-label inline-flex items-center gap-1.5 rounded-bp border bg-surface whitespace-nowrap",
         compact ? "px-1.5 py-0.5" : "px-2 py-1",
@@ -149,7 +186,7 @@ export function BadgeConfidence({ level, compact = false }: { level: ConfidenceL
           />
         ))}
       </span>
-      {compact ? `${level} conf.` : meta.label}
+      {compact ? meta.compactLabel : meta.label}
     </span>
   );
 }
@@ -292,14 +329,14 @@ export function Chip({
  * Shown wherever fixture data is on screen, so a recording or a judge can
  * never mistake synthetic numbers for measured ones.
  */
-export function FixtureBadge({ className, label = "Dev fixture" }: { className?: string; label?: string }) {
+export function FixtureBadge({ className, label = "Sample data" }: { className?: string; label?: string }) {
   return (
     <span
       className={cx(
         "mono-label inline-flex items-center gap-1.5 rounded-bp border border-dashed border-strong bg-surface px-1.5 py-0.5 text-ink",
         className,
       )}
-      title="Synthetic numbers on a real H3 grid. Replaced by the live pipeline."
+      title="Illustrative sample numbers on a real neighborhood map. Replaced by live city data when connected."
     >
       <span aria-hidden className="size-1.5 bg-signal" />
       {label}

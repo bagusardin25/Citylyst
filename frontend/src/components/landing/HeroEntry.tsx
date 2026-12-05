@@ -6,11 +6,12 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Play } from "lucide-react";
 import { BlueprintFrame, Button, FixtureBadge, buttonClass, cx } from "@/components/blueprint/primitives";
-import { api } from "@/lib/api/client";
+import { IS_FIXTURE, api } from "@/lib/api/client";
+import { cityMeta, useCurrentCity } from "@/lib/city";
 import { formatIdr, formatUsdApprox } from "@/lib/format";
 import { parseArea, parseBudgetIdr, parseDistanceKm } from "@/lib/query";
 import { MR_A_PRESET, useWorkspaceStore } from "@/stores/useWorkspaceStore";
-import type { HoldoutReport } from "@/types/citylyst";
+import type { MethodologyReport } from "@/types/citylyst";
 
 const HeroPreviewMap = dynamic(() => import("./HeroPreviewMap"), {
   ssr: false,
@@ -32,19 +33,26 @@ export function HeroMapFrame() {
 /** Direct prompt box plus the one-click Mr. A scenario. Both land in /explore already running. */
 export function HeroEntry() {
   const router = useRouter();
+  const cityId = useCurrentCity();
+  const cityLabel = cityMeta(cityId).label;
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    const value = text.trim();
+  const examples = [
+    `Rp30M in ${cityLabel}`,
+    `Rp50M in ${cityLabel}, max 3 km`,
+    `Rp100M in ${cityLabel}`,
+  ];
+
+  async function submitValue(raw: string) {
+    const value = raw.trim();
     if (!value) {
-      setError("Type a budget and a city — or use the one-click scenario below.");
+      setError("Type a budget and a city — or tap one of the quick examples below.");
       return;
     }
     const budget = parseBudgetIdr(value);
     if (!budget) {
-      setError("Add a budget so the agent can filter business types, e.g. “Rp50M in Surabaya”.");
+      setError(`Add a budget so we can match affordable businesses, e.g. “Rp50M in ${cityLabel}”.`);
       return;
     }
     const store = useWorkspaceStore.getState();
@@ -63,11 +71,16 @@ export function HeroEntry() {
     router.push("/explore?run=1");
   }
 
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    await submitValue(text);
+  }
+
   return (
     <div>
       <form onSubmit={handleSubmit} noValidate>
         <label htmlFor="hero-query" className="mono-label text-ink-3">
-          Tell the agent your budget and city
+          Tell us your budget and city
         </label>
         <div className="mt-1.5 flex items-stretch border border-strong bg-surface focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-blueprint">
           <input
@@ -80,14 +93,14 @@ export function HeroEntry() {
             }}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? "hero-query-error" : undefined}
-            placeholder="Rp50M in Surabaya, near Gubeng"
+            placeholder={`Rp50M in ${cityLabel}, near Gubeng`}
             className="h-12 min-w-0 flex-1 bg-transparent px-3 text-[15px] text-ink outline-none placeholder:text-ink-3"
           />
           <button
             type="submit"
             className="flex shrink-0 items-center gap-1.5 border-l border-strong bg-ink px-4 text-[14px] font-medium text-surface transition-colors duration-200 ease-bp hover:bg-ink-2"
           >
-            Ask
+            Explore
             <ArrowRight aria-hidden size={15} strokeWidth={1.75} />
           </button>
         </div>
@@ -98,15 +111,33 @@ export function HeroEntry() {
         )}
       </form>
 
-      <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <span className="text-[12px] text-ink-3">Try:</span>
+        {examples.map((sample) => (
+          <button
+            key={sample}
+            type="button"
+            onClick={() => {
+              setText(sample);
+              setError(null);
+              void submitValue(sample);
+            }}
+            className="rounded-bp border border-hairline bg-surface px-2 py-1 text-[12px] text-ink-2 transition-colors duration-200 ease-bp hover:border-strong hover:text-ink"
+          >
+            {sample}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-3.5 flex flex-col gap-2 sm:flex-row sm:items-center">
         <Button variant="primary" size="lg" onClick={() => router.push("/explore?preset=mr-a")}>
           <Play aria-hidden size={15} strokeWidth={1.75} />
-          Run Mr. A&apos;s scenario
+          Try Mr. A&apos;s example
           <span className="font-mono text-[12.5px] font-normal">
             {formatIdr(MR_A_PRESET.budgetIdr)} / {formatUsdApprox(MR_A_PRESET.budgetIdr)}
           </span>
         </Button>
-        <span className="text-[13px] text-ink-3">One click. No sign-up, nothing to type.</span>
+        <span className="text-[13px] text-ink-3">One click. No sign-up required.</span>
       </div>
     </div>
   );
@@ -151,45 +182,51 @@ function StripCell({
 }
 
 export function TransparencyStrip() {
-  const [holdout, setHoldout] = useState<HoldoutReport | null>(null);
+  const [report, setReport] = useState<MethodologyReport | null>(null);
 
   useEffect(() => {
     let alive = true;
     api
       .methodology()
-      .then((report) => alive && setHoldout(report.holdout))
+      .then((data) => alive && setReport(data))
       .catch(() => undefined);
     return () => {
       alive = false;
     };
   }, []);
 
+  const holdout = report?.holdout ?? null;
   const measured = holdout?.status === "measured";
+  const sourceNames = report?.sources.slice(0, 4).map((s) => s.name);
+  const sourceCount = report?.sources.length ?? 4;
+  const fallbackSources = IS_FIXTURE
+    ? "Overture Maps · Foursquare OS · OpenStreetMap · WorldPop"
+    : "Overture Maps · OpenStreetMap · Meta HRSL · BPS";
 
   return (
     <BlueprintFrame marks className="grid md:grid-cols-3">
       <StripCell
-        kicker="Zero invented numbers"
+        kicker="Zero made-up numbers"
         value="0"
-        body="Every score is a deterministic function of open data. The language model plans and explains — it never produces a figure."
+        body="Every score is calculated directly from open city data. AI explains the findings — it never invents a figure."
       />
       <StripCell
-        kicker={measured ? "Holdout validated" : "Holdout validation"}
+        kicker={measured ? "Tested on real shops" : "Accuracy check"}
         value={measured && holdout ? `${holdout.headline.lift_vs_population.toFixed(1)}×` : "Pending"}
         body={
           measured && holdout
-            ? `Recall at the top ${holdout.headline.k}% of areas versus a population-density baseline, on ${holdout.holdout_share_pct}% of businesses hidden from the model.`
-            : "Feasibility is tested by hiding 20% of existing businesses and checking the model still ranks their locations highly. The measured lift appears here once the run is done."
+            ? `Better than population density alone at finding real businesses we hid (${holdout.holdout_share_pct}% held out) in the top ${holdout.headline.k}% of areas.`
+            : "We hide 20% of real shops and test whether our score still ranks their locations near the top. Measured results appear once live data connects."
         }
         href="/methodology#holdout"
-        linkLabel="How the test works"
+        linkLabel="See the test results"
       />
       <StripCell
-        kicker="Open licences only"
-        value="4 sources"
-        body="Overture Maps · Foursquare OS Places · OpenStreetMap · WorldPop. All attributed, none scraped."
+        kicker="Open public data only"
+        value={`${sourceCount} sources`}
+        body={`${sourceNames?.length ? sourceNames.join(" · ") : fallbackSources}. Fully attributed, never scraped.`}
         href="/methodology#data"
-        linkLabel="Sources and licences"
+        linkLabel="Sources & licences"
       />
     </BlueprintFrame>
   );

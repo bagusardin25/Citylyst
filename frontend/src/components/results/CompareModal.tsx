@@ -30,29 +30,29 @@ function buildRows(a: RecommendationItem, b: RecommendationItem): Row[] {
   const cb = requiredCustomers(b.break_even_defaults);
   return [
     {
-      label: "Feasibility",
-      hint: "0–100, scaled per city",
+      label: "Local demand (Feasibility)",
+      hint: "0–100 compared across the city",
       values: [`${a.scores.feasibility}`, `${b.scores.feasibility}`],
       better: pick(a.scores.feasibility, b.scores.feasibility, true),
     },
     {
-      label: "Opportunity gap",
-      hint: "expected − existing",
+      label: "Room to open (Gap)",
+      hint: "typical nearby − already here",
       values: [formatSigned(a.scores.gap), formatSigned(b.scores.gap)],
       better: pick(a.scores.gap, b.scores.gap, true),
     },
     {
-      label: "Expected in similar areas",
+      label: "Typical in similar areas",
       values: [formatDecimal(a.scores.expected_count), formatDecimal(b.scores.expected_count)],
       better: null,
     },
     {
-      label: "Existing in catchment",
+      label: "Already open nearby",
       values: [`${a.scores.existing_count}`, `${b.scores.existing_count}`],
       better: null,
     },
     {
-      label: "Residents in catchment",
+      label: "Nearby residents",
       values: [
         formatInt(a.break_even_defaults.catchment_population),
         formatInt(b.break_even_defaults.catchment_population),
@@ -61,18 +61,18 @@ function buildRows(a: RecommendationItem, b: RecommendationItem): Row[] {
     },
     {
       label: "Customers / day to break even",
-      hint: "default assumptions",
+      hint: "default cost assumptions",
       values: [`${Math.ceil(ca.perDay)}`, `${Math.ceil(cb.perDay)}`],
       better: pick(Math.ceil(ca.perDay), Math.ceil(cb.perDay), false),
     },
     {
-      label: "… as share of residents",
+      label: "Share of nearby residents",
       values: [formatPct(ca.sharePct, 2), formatPct(cb.sharePct, 2)],
       better: pick(ca.sharePct, cb.sharePct, false),
     },
     {
-      label: "Licensing risk tier",
-      hint: "OSS-RBA",
+      label: "Permit difficulty",
+      hint: "Indonesia OSS-RBA",
       values: [RISK_LABEL[a.permit.risk_level], RISK_LABEL[b.permit.risk_level]],
       better: pick(RISK_ORDER[a.permit.risk_level], RISK_ORDER[b.permit.risk_level], false),
     },
@@ -202,7 +202,7 @@ export function CompareModal() {
                         }}
                         className="h-8 rounded-bp border border-hairline px-2.5 text-[12.5px] text-ink hover:border-strong"
                       >
-                        Open dossier
+                        View details
                       </button>
                     </td>
                   ))}

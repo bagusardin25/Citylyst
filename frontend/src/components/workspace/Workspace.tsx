@@ -43,8 +43,8 @@ function LeftPanel({ city, businessTypes }: { city: CityProfile | null; business
     <>
       <QueryComposer city={city} businessTypes={businessTypes} />
       <AgentTimeline />
-      <RecommendationList />
       <AgentSynthesis />
+      <RecommendationList />
     </>
   );
 }
@@ -54,11 +54,12 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
   const runStatus = useWorkspaceStore((s) => s.runStatus);
   const result = useWorkspaceStore((s) => s.result);
   const pinMode = useWorkspaceStore((s) => s.pinMode);
+  const openStepId = useWorkspaceStore((s) => s.openStepId);
   const [tab, setTab] = useState<SheetTab>("search");
   const [snap, setSnap] = useState<SheetSnap>("half");
   const dragStart = useRef<number | null>(null);
 
-  // Follow the flow: results when a run lands, inspector when something is picked.
+  // Follow the flow: results when a run lands, details when something is picked, steps when a citation is clicked.
   useEffect(() => {
     if (selected) {
       setTab("inspector");
@@ -77,15 +78,21 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
   useEffect(() => {
     if (pinMode) setSnap("peek");
   }, [pinMode]);
+  useEffect(() => {
+    if (openStepId) {
+      setTab("search");
+      setSnap("full");
+    }
+  }, [openStepId]);
 
   const order: SheetSnap[] = ["peek", "half", "full"];
   const step = (direction: 1 | -1) =>
     setSnap((current) => order[Math.min(2, Math.max(0, order.indexOf(current) + direction))]);
 
   const tabs: { id: SheetTab; label: string; disabled?: boolean }[] = [
-    { id: "search", label: "Search & agent" },
+    { id: "search", label: "Search & steps" },
     { id: "results", label: "Results", disabled: !result && runStatus !== "running" },
-    { id: "inspector", label: "Inspector", disabled: !selected },
+    { id: "inspector", label: "Details", disabled: !selected },
   ];
 
   return (
@@ -144,12 +151,13 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
         )}
         {tab === "results" && (
           <>
-            <RecommendationList />
             <AgentSynthesis />
+            <RecommendationList />
           </>
         )}
         {tab === "inspector" && selected && <InspectorDrawer key={selected.id} item={selected} />}
       </div>
+      {tab === "results" && result && <FollowUpBar />}
     </section>
   );
 }

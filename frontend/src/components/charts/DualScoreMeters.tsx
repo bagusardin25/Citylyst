@@ -16,7 +16,9 @@ export function DualScoreMeters({ scores }: { scores: RecommendationItem["scores
   return (
     <div className="grid grid-cols-2 gap-2">
       <div className="border border-hairline bg-surface p-2.5">
-        <p className="mono-label text-ink-3">Feasibility</p>
+        <p className="mono-label text-ink-3" title="Feasibility score: how well this area matches places where this business thrives">
+          Local demand
+        </p>
         <p className="mt-1 flex items-baseline gap-1 font-mono leading-none">
           <span className="text-[32px] font-semibold tracking-tight text-ink">{scores.feasibility}</span>
           <span className="text-[13px] text-ink-3">/100</span>
@@ -24,38 +26,40 @@ export function DualScoreMeters({ scores }: { scores: RecommendationItem["scores
         <div
           className="relative mt-3 h-1.5 bg-subtle"
           role="img"
-          aria-label={`City percentile ${scores.feasibility_percentile}. Threshold for ranking is the ${THRESHOLD_PCT}th percentile.`}
+          aria-label={`City percentile ${scores.feasibility_percentile}. Ranking requires top 25% of the city.`}
         >
           <span className="absolute inset-y-0 left-0 bg-ink" style={{ width: `${scores.feasibility_percentile}%` }} />
           <span
             className="absolute -bottom-1 -top-1 w-px bg-signal"
             style={{ left: `${THRESHOLD_PCT}%` }}
-            title="Ranking threshold: top 25% of the city"
+            title="Minimum bar for recommendations: top 25% of the city"
           />
         </div>
         <p className="mt-1.5 text-[11.5px] leading-snug text-ink-2">
           {passes ? `Top ${topShare}% of city areas` : `Outside the city's top 25%`}
         </p>
-        <p className="mt-1 text-[11px] leading-snug text-ink-3">Does this area look like places where it thrives?</p>
+        <p className="mt-1 text-[11px] leading-snug text-ink-3">Can this business thrive in this area?</p>
       </div>
 
       <div className="border border-hairline bg-surface p-2.5">
-        <p className="mono-label text-ink-3">Opportunity gap</p>
+        <p className="mono-label text-ink-3" title="Opportunity gap: expected count in similar areas minus existing shops here">
+          Room to open
+        </p>
         <p className="mt-1 flex items-center gap-2 font-mono leading-none">
           <span className="text-[32px] font-semibold tracking-tight text-ink">{formatSigned(scores.gap)}</span>
           <span
             aria-hidden
             className="size-3 border border-strong/30"
             style={{ background: gapCss(scores.gap) }}
-            title="Map colour for this gap"
+            title="Map colour for this score"
           />
         </p>
         <dl className="mt-2 space-y-1">
           {[
-            { label: "Expected", value: scores.expected_count, text: formatDecimal(scores.expected_count), fill: "bg-blueprint" },
-            { label: "Existing", value: scores.existing_count, text: String(scores.existing_count), fill: "bg-ink" },
+            { label: "Typical", value: scores.expected_count, text: formatDecimal(scores.expected_count), fill: "bg-blueprint" },
+            { label: "Here now", value: scores.existing_count, text: String(scores.existing_count), fill: "bg-ink" },
           ].map((row) => (
-            <div key={row.label} className="grid grid-cols-[52px_1fr_26px] items-center gap-1.5">
+            <div key={row.label} className="grid grid-cols-[54px_1fr_26px] items-center gap-1.5">
               <dt className="text-[11px] text-ink-2">{row.label}</dt>
               <dd className="h-1.5 bg-subtle">
                 <span
@@ -67,7 +71,7 @@ export function DualScoreMeters({ scores }: { scores: RecommendationItem["scores
             </div>
           ))}
         </dl>
-        <p className="mt-1.5 text-[11px] leading-snug text-ink-3">Is supply still short versus similar areas?</p>
+        <p className="mt-1.5 text-[11px] leading-snug text-ink-3">Are there fewer shops than similar areas?</p>
       </div>
     </div>
   );

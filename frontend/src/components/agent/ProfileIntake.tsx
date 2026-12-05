@@ -20,9 +20,9 @@ const TIMES: { id: TimeAvailability; label: string }[] = [
 ];
 
 const RISKS: { id: RiskTolerance; label: string }[] = [
-  { id: "low", label: "Low" },
-  { id: "medium", label: "Medium" },
-  { id: "high", label: "High" },
+  { id: "low", label: "Play it safe" },
+  { id: "medium", label: "Balanced" },
+  { id: "high", label: "Higher upside" },
 ];
 
 /** Default payback when none is chosen; mirrors `engine.PAYBACK_MONTHS`. */
@@ -59,14 +59,14 @@ export function ProfileIntake() {
 
   return (
     <div className="space-y-3">
-      <Group legend="Background / skills">
+      <Group legend="Your experience / skills">
         {SKILLS.map((skill) => (
           <Chip key={skill.id} pressed={profile.skills.includes(skill.id)} onClick={() => toggleSkill(skill.id)}>
             {skill.label}
           </Chip>
         ))}
       </Group>
-      <Group legend="Time you can give">
+      <Group legend="Time you can commit">
         {TIMES.map((time) => (
           <Chip
             key={time.id}
@@ -78,13 +78,15 @@ export function ProfileIntake() {
         ))}
       </Group>
       <Group
-        legend="Risk tolerance"
+        legend="Risk comfort"
         hint={
           profile.risk === "low"
-            ? "Ranks on the low end of similar areas and skips low-confidence cells."
+            ? "Focuses on safer areas with reliable local data."
             : profile.risk === "medium"
-              ? "Ranks on the median of similar areas."
-              : undefined
+              ? "Uses typical numbers from similar neighborhoods."
+              : profile.risk === "high"
+                ? "Includes higher-upside leads based on area averages."
+                : undefined
         }
       >
         {RISKS.map((risk) => (
@@ -98,20 +100,20 @@ export function ProfileIntake() {
         ))}
       </Group>
       <Group
-        legend="What you already have"
+        legend="Your space"
         hint={
           ownsSpace
             ? home
-              ? "Rent is set to 0 for the hexagon at your home pin."
-              : "Pin your home on the map: rent is set to 0 for that hexagon."
+              ? "Rent is set to Rp0 for the area around your home pin."
+              : "Pin your home on the map to set rent to Rp0 for that spot."
             : undefined
         }
       >
         <Chip pressed={ownsSpace} onClick={() => toggleAsset("owns_space")}>
-          Own premises / space
+          I already have a place
         </Chip>
       </Group>
-      <Group legend="Win the capital back in" hint={profile.payback_months ? undefined : `Default ${DEFAULT_PAYBACK} months.`}>
+      <Group legend="Target payback time" hint={profile.payback_months ? undefined : `Default ${DEFAULT_PAYBACK} months.`}>
         {PAYBACKS.map((months) => (
           <Chip
             key={months}
@@ -123,8 +125,12 @@ export function ProfileIntake() {
         ))}
       </Group>
       <Group
-        legend="Monthly income you need from it"
-        hint={profile.income_target_idr ? "Counted as a monthly cost in the break-even." : "Not set: break-even only."}
+        legend="Monthly take-home target"
+        hint={
+          profile.income_target_idr
+            ? "Added as a monthly expense in your daily customer goal."
+            : "Not set — shows break-even only."
+        }
       >
         {INCOMES.map((idr) => (
           <Chip
@@ -146,9 +152,9 @@ export function profileSummary(profile: UserProfile): string {
     parts.push(profile.skills.map((id) => SKILLS.find((s) => s.id === id)?.label ?? id).join(", "));
   }
   if (profile.time) parts.push(TIMES.find((t) => t.id === profile.time)!.label);
-  if (profile.risk) parts.push(`${RISKS.find((r) => r.id === profile.risk)!.label} risk`);
-  if (profile.assets?.includes("owns_space")) parts.push("Own premises");
-  if (profile.payback_months) parts.push(`Payback ${profile.payback_months} mo`);
-  if (profile.income_target_idr) parts.push(`${formatIdr(profile.income_target_idr)}/mo income`);
+  if (profile.risk) parts.push(RISKS.find((r) => r.id === profile.risk)!.label);
+  if (profile.assets?.includes("owns_space")) parts.push("Own space");
+  if (profile.payback_months) parts.push(`${profile.payback_months} mo payback`);
+  if (profile.income_target_idr) parts.push(`${formatIdr(profile.income_target_idr)}/mo goal`);
   return parts.join(" · ");
 }

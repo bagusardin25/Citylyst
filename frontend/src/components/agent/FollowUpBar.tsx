@@ -56,7 +56,7 @@ export function FollowUpBar() {
 
     if (IS_FIXTURE) {
       setNotice(
-        "Free-form questions need the live agent. In fixture mode, try a budget what-if or “compare #1 vs #2”.",
+        "Free-form questions need the live advisor. In sample mode, try changing your budget or typing “compare #1 vs #2”.",
       );
       return;
     }
@@ -91,7 +91,7 @@ export function FollowUpBar() {
       )}
       <form onSubmit={handleSubmit} className="flex items-center gap-2 px-3 py-2 sm:px-4">
         <label htmlFor="follow-up" className="mono-label hidden shrink-0 text-ink-3 md:block">
-          Follow-up
+          Ask follow-up
         </label>
         <div className="flex h-9 min-w-0 flex-1 items-center rounded-bp border border-hairline bg-surface focus-within:border-strong focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-blueprint">
           <input
@@ -102,10 +102,10 @@ export function FollowUpBar() {
             onChange={(event) => setText(event.target.value)}
             placeholder={
               busy
-                ? "The agent is working…"
+                ? "Checking local data…"
                 : ready
-                  ? "Ask a what-if, e.g. “What if my budget is Rp75M?”"
-                  : "Run an analysis first, then ask what-ifs here"
+                  ? "Try “What if my budget is Rp75M?” or “Compare #1 vs #2”"
+                  : "Run a search first to ask follow-up questions here"
             }
             className="h-full min-w-0 flex-1 bg-transparent px-2.5 text-[13.5px] text-ink outline-none placeholder:text-ink-3 disabled:cursor-not-allowed"
           />

@@ -25,12 +25,12 @@ import { PermitCard } from "./PermitCard";
 
 const PATTERN_COPY = {
   dispersed: {
-    label: "Dispersed",
-    body: "Nearby competitors take customers away, so the gap is read as-is.",
+    label: "Less rivalry is better",
+    body: "Nearby competitors split local customers, so fewer rivals here means more room.",
   },
   clustered: {
-    label: "Clustered",
-    body: "This business does better near its peers, so only areas with an existing scene are ranked.",
+    label: "Thrives in busy hubs",
+    body: "This business benefits from foot traffic around similar shops, so we only rank areas with an active scene.",
   },
 } as const;
 
@@ -83,12 +83,12 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
       {/* ------------------------------------------------------- header */}
       <header className="shrink-0 border-b border-hairline px-4 pb-3 pt-3">
         <div className="flex items-center gap-2">
-          <MonoLabel>Recommendation dossier</MonoLabel>
+          <MonoLabel>Location breakdown</MonoLabel>
           {IS_FIXTURE && <FixtureBadge />}
           <button
             type="button"
             onClick={() => selectRecommendation(null)}
-            aria-label="Close dossier"
+            aria-label="Close details"
             className="-mr-1.5 ml-auto flex size-8 items-center justify-center rounded-bp text-ink-2 hover:bg-subtle hover:text-ink"
           >
             <X aria-hidden size={16} strokeWidth={1.5} />
@@ -106,13 +106,11 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
           </div>
         </div>
         <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-2.5 gap-y-0.5 font-mono text-[11px]">
-          <dt className="text-ink-3">H3</dt>
-          <dd className="truncate text-ink">{item.h3_index}</dd>
-          <dt className="text-ink-3">CATCHMENT</dt>
-          <dd className="text-ink">{formatDistance(item.catchment_radius_m)} radius</dd>
-          <dt className="text-ink-3">PATTERN</dt>
+          <dt className="text-ink-3">REACH</dt>
+          <dd className="text-ink">Within {formatDistance(item.catchment_radius_m)} of this spot</dd>
+          <dt className="text-ink-3">STYLE</dt>
           <dd className="font-sans text-[12px] leading-snug text-ink-2">
-            <span className="font-mono text-[11px] uppercase text-ink">{pattern.label}</span> — {pattern.body}
+            <span className="font-medium text-ink">{pattern.label}</span> — {pattern.body}
           </dd>
         </dl>
       </header>
@@ -140,11 +138,12 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
         </section>
 
         {/* ---------------------------------------------------- [1] why */}
-        <section aria-label="Why: comparable areas">
-          <SectionHeading index="1" title="Why · comparable areas" />
+        <section aria-label="Why here: similar neighborhoods">
+          <SectionHeading index="1" title="Why here · similar neighborhoods" />
           <p className="mt-2 text-[13.5px] leading-snug text-ink">
             This area resembles{" "}
-            <span className="font-mono font-medium">{item.comparable_areas.peer_count}</span> others that average{" "}
+            <span className="font-mono font-medium">{item.comparable_areas.peer_count}</span> other neighborhoods that
+            average{" "}
             <span className="font-mono font-medium">{formatDecimal(item.comparable_areas.peer_avg_existing)}</span>{" "}
             {noun} businesses. {hereSentence(item.scores.existing_count, item.scores.gap)}
             {spread && (
@@ -167,20 +166,26 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
               spread={spread}
             />
           </div>
-          <p className="mt-1.5 font-mono text-[11px] text-ink-2">
-            Expected {formatDecimal(item.scores.expected_count)} − Existing {item.scores.existing_count} ={" "}
-            {formatSigned(item.scores.gap)}
+          <p className="mt-1.5 text-[12px] text-ink-2">
+            Usually <span className="font-mono text-ink">{formatDecimal(item.scores.expected_count)}</span> in similar
+            areas − <span className="font-mono text-ink">{item.scores.existing_count}</span> here ={" "}
+            <span className="font-mono font-medium text-ink">{formatSigned(item.scores.gap)}</span> est. room
           </p>
           {spread && rankBasis !== "mean" && (
-            <p className="mt-0.5 font-mono text-[11px] text-ink-2">
-              {rankBasis === "conservative" ? "Lower quartile" : "Median"}{" "}
-              {formatDecimal(rankBasis === "conservative" ? spread.q25 : spread.median)} − Existing{" "}
-              {item.scores.existing_count} = {formatSigned(rankedGap(item, rankBasis))}
-              <span className="text-ink-3"> · {GAP_LABEL[rankBasis]}, used for your risk tolerance</span>
+            <p className="mt-0.5 text-[11.5px] text-ink-2">
+              {rankBasis === "conservative" ? "Cautious benchmark (lower quarter)" : "Typical benchmark (median)"}{" "}
+              <span className="font-mono text-ink">
+                {formatDecimal(rankBasis === "conservative" ? spread.q25 : spread.median)}
+              </span>{" "}
+              − <span className="font-mono text-ink">{item.scores.existing_count}</span> here ={" "}
+              <span className="font-mono font-medium text-ink">{formatSigned(rankedGap(item, rankBasis))}</span>
+              <span className="text-ink-3"> · {GAP_LABEL[rankBasis]}, matching your risk comfort</span>
             </p>
           )}
 
-          <p className="mono-label mt-3 text-ink-3">What makes them similar · learned weights</p>
+          <p className="mono-label mt-3 text-ink-3" title="Factor weights learned directly from city data">
+            What drives demand here
+          </p>
           <ul className="mt-1.5 space-y-1.5">
             {item.comparable_areas.top_factors.map((factor) => (
               <li key={factor.factor}>
@@ -205,7 +210,7 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
             className={cx("mt-2.5", showPeers && "border-blueprint text-blueprint")}
           >
             <Network aria-hidden size={13} strokeWidth={1.5} />
-            {showPeers ? "Hide peer areas" : "Show peer areas on map"}
+            {showPeers ? "Hide similar areas" : "See similar areas on map"}
           </Button>
         </section>
 
@@ -225,30 +230,30 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
               ))}
             </ul>
             <p className="mt-2.5 border-t border-signal/30 pt-2 text-[11.5px] leading-snug text-ink-2">
-              Citylyst is a research aid. Not financial, investment or legal advice.
+              Citylyst is a research aid — not financial, investment, or legal advice.
             </p>
           </div>
         </section>
 
         {/* ------------------------------------------------- [3] permit */}
-        <section aria-label="Licensing and zoning">
-          <SectionHeading index="3" title="Licensing & zoning · Indonesia" />
+        <section aria-label="Permits and zoning">
+          <SectionHeading index="3" title="Permits & zoning · Indonesia" />
           <div className="mt-2">
             <PermitCard permit={item.permit} />
           </div>
         </section>
 
         {/* --------------------------------------------- [4] break-even */}
-        <section aria-label="Reverse break-even calculator">
-          <SectionHeading index="4" title="Reverse break-even" />
+        <section aria-label="Daily customers needed">
+          <SectionHeading index="4" title="Daily customers needed" />
           <div className="mt-2">
             <BreakEvenCalc key={item.id} defaults={item.break_even_defaults} catchmentRadiusM={item.catchment_radius_m} />
           </div>
         </section>
 
         {/* --------------------------------------------- [5] provenance */}
-        <section aria-label="Data provenance">
-          <SectionHeading index="5" title="Data provenance" />
+        <section aria-label="Data sources">
+          <SectionHeading index="5" title="Data sources & audit info" />
           <ul className="mt-2 divide-y divide-hairline border-y border-hairline">
             {item.citations.map((citation) => (
               <li key={citation.source} className="flex items-baseline gap-2 py-1.5">
@@ -271,9 +276,10 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
               </li>
             ))}
           </ul>
+          <p className="mt-1.5 font-mono text-[10.5px] text-ink-3">Map cell ID (H3): {item.h3_index}</p>
           {IS_FIXTURE && (
             <p className="mt-1.5 text-[11.5px] leading-snug text-warn-text">
-              Fixture mode: these are the sources the live pipeline will use. The numbers above are synthetic.
+              Sample mode: these are the open sources used in live mode; the numbers shown here are illustrative.
             </p>
           )}
 

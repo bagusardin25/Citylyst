@@ -1,10 +1,10 @@
 import type { RankingBasis, RecommendationItem } from "@/types/citylyst";
 
-/** Short label for the gap that orders the list under each basis. */
+/** Short plain-language label for the gap that orders the list under each basis. */
 export const GAP_LABEL: Record<RankingBasis, string> = {
-  mean: "gap",
-  median: "median gap",
-  conservative: "low-end gap",
+  mean: "est. room",
+  median: "typical room",
+  conservative: "safer room",
 };
 
 /** Mirrors `engine.ranked_gap`: the gap the backend used to order this item. */
