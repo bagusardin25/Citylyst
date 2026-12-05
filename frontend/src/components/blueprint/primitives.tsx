@@ -104,7 +104,8 @@ const FIT_META: Record<UserFitLevel, { label: string; compactLabel: string; clas
     compactLabel: "Great fit",
     className: "border-fit/40 text-fit",
     dot: "bg-fit",
-    tip: "Matches your budget, time, and experience.",
+    // Not "matches your experience": many types need no particular skill, so nothing was matched.
+    tip: "Fits your budget, and nothing in your profile works against it.",
   },
   conditional_fit: {
     label: "Fit with conditions",

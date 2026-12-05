@@ -44,6 +44,38 @@ export function parseBudgetIdr(text: string): number | null {
   return value < 10_000 ? value * 1e6 : value;
 }
 
+/** Money that is about something other than the starting budget. */
+const OTHER_MONEY =
+  /\b(rent|rental|lease|sewa|kontrak|salary|income|take-home|wage|gaji|upah|penghasilan|pendapatan|price|prices|harga|ticket|spend|cost|costs|biaya|expense|expenses|fee|fees|deposit|permit|izin|loan|pinjaman|cicilan|omzet|omset|revenue|turnover|profit|untung|laba|margin)\b/i;
+
+/** Words that make an amount the starting budget. */
+const BUDGET_WORDS = /\b(budget|modal|capital|dana|savings|tabungan|pesangon|invest|investment|have|punya)\b/i;
+
+/** Inputs of the break-even calculator, which a follow-up cannot change but the sliders can. */
+const CALCULATOR_INPUTS = /\b(rent|rental|sewa|price|prices|harga|ticket|spend|margin|payback|balik modal)\b/i;
+
+/**
+ * A follow-up that changes the starting budget: "What if my budget is Rp75M?", "modal 30 juta", or a bare
+ * "Rp100M?". Money about anything else ("if rent is Rp3M a month") is not a budget, so this returns null
+ * and the question goes to the advisor instead of silently re-running with the wrong budget.
+ */
+export function parseBudgetChange(text: string): number | null {
+  const budget = parseBudgetIdr(text);
+  if (!budget || OTHER_MONEY.test(text)) return null;
+  if (BUDGET_WORDS.test(text)) return budget;
+  // A bare amount with a few filler words around it: "what about Rp100M?", "kalau 30jt?".
+  const words = text
+    .replace(/(?:rp\.?|idr)?\s*\d[\d.,]*\s*[a-z]*/gi, " ")
+    .split(/\s+/)
+    .filter((word) => /[a-z]/i.test(word));
+  return words.length <= 4 ? budget : null;
+}
+
+/** True when a question is about an input the break-even sliders already let the person try. */
+export function asksAboutCalculatorInput(text: string): boolean {
+  return CALCULATOR_INPUTS.test(text);
+}
+
 /** `within 3 km`, `max 2,5km` → kilometres. */
 export function parseDistanceKm(text: string): number | null {
   const match = text.match(/(\d+(?:[.,]\d+)?)\s*km\b/i);
@@ -68,9 +100,9 @@ export function parseArea(
   return best;
 }
 
-/** `compare #1 vs #2`, `compare 1 and 3` → zero-based rank pair. */
+/** `compare #1 vs #2`, `compare 1 and 3`, `bandingkan #1 dan #2` → zero-based rank pair. */
 export function parseComparePair(text: string): [number, number] | null {
-  if (!/compare|versus|\bvs\b/i.test(text)) return null;
+  if (!/compare|versus|\bvs\b|banding/i.test(text)) return null;
   const ranks = [...text.matchAll(/#?\s*(\d)\b/g)].map((m) => Number(m[1]));
   if (ranks.length < 2 || ranks[0] === ranks[1]) return null;
   return [ranks[0] - 1, ranks[1] - 1];

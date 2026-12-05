@@ -433,6 +433,8 @@ function userFitFor(
       raise(1);
       reasons.push(`Needs ${b.skill.label} skills — plan for training or a skilled hire.`);
     }
+  } else if (profile.skills.length > 0) {
+    reasons.push("Needs no particular trade skill — your listed skills are not an advantage here.");
   }
 
   if (profile.time) {
@@ -1135,7 +1137,13 @@ export async function* mockAgentStream(
   }
   pool.sort((a, c) => FIT_ORDER[a.user_fit.level] - FIT_ORDER[c.user_fit.level] || c.scores.gap - a.scores.gap);
   const recommendations = pool.slice(0, 5).map((r, k) => ({ ...r, rank: k + 1 }));
-  const avoid = isFind ? [] : saturatedFor(grid, within);
+  // Mirrors `engine.mark_same_name`: a crowded spot named like a lead says it is a different spot.
+  const avoid = (isFind ? [] : saturatedFor(grid, within)).map((a) => {
+    const twin = recommendations.find((r) => r.business_id === a.business_id && r.area_name === a.area_name);
+    if (!twin) return a;
+    const km = Number(distKm(a.centroid[1], a.centroid[0], twin.centroid[1], twin.centroid[0]).toFixed(1));
+    return { ...a, note: `${a.note} A different spot from #${twin.rank} in ${a.area_name}, ${km} km away.` };
+  });
 
   const filters = {
     mode: req.mode,
