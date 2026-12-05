@@ -121,7 +121,7 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
           <DualScoreMeters scores={item.scores} />
           <div className="mt-2.5 space-y-2">
             <div>
-              <BadgeFit level={item.user_fit.level} />
+              <BadgeFit level={item.user_fit.level} basis={item.user_fit.basis} />
               <ul className="mt-1 space-y-0.5">
                 {item.user_fit.reasons.map((reason) => (
                   <li key={reason} className="text-[12.5px] leading-snug text-ink-2">

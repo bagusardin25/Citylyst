@@ -1,6 +1,6 @@
 import type { ComponentPropsWithoutRef, ElementType, ReactNode } from "react";
 import { formatIdr, formatUsdApprox } from "@/lib/format";
-import type { ConfidenceLevel, UserFitLevel } from "@/types/citylyst";
+import type { ConfidenceLevel, UserFitBasis, UserFitLevel } from "@/types/citylyst";
 
 export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(" ");
@@ -122,8 +122,23 @@ const FIT_META: Record<UserFitLevel, { label: string; compactLabel: string; clas
   },
 };
 
-export function BadgeFit({ level, compact = false }: { level: UserFitLevel; compact?: boolean }) {
-  const meta = FIT_META[level];
+/** With no profile only the budget was checked, so a good fit must not claim more than that. */
+const BUDGET_ONLY_FIT = {
+  label: "Fits your budget",
+  compactLabel: "Fits budget",
+  tip: "Only your budget was checked. Add your time, risk and skills for a personal fit check.",
+};
+
+export function BadgeFit({
+  level,
+  basis = "profile",
+  compact = false,
+}: {
+  level: UserFitLevel;
+  basis?: UserFitBasis;
+  compact?: boolean;
+}) {
+  const meta = level === "good_fit" && basis === "budget" ? { ...FIT_META[level], ...BUDGET_ONLY_FIT } : FIT_META[level];
   return (
     <span
       title={meta.tip}

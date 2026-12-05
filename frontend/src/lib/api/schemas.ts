@@ -99,6 +99,7 @@ export const recommendationItemSchema = z.object({
   user_fit: z.object({
     level: z.enum(["good_fit", "conditional_fit", "low_fit"]),
     reasons: z.array(z.string()),
+    basis: z.enum(["budget", "profile"]).optional(),
   }),
   comparable_areas: z.object({
     peer_count: z.number().int(),

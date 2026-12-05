@@ -91,7 +91,7 @@ function RecommendationCard({
           )}
         </span>
         <span className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-[30px]">
-          <BadgeFit level={item.user_fit.level} compact />
+          <BadgeFit level={item.user_fit.level} basis={item.user_fit.basis} compact />
           <BadgeConfidence level={item.confidence.level} compact />
         </span>
       </button>

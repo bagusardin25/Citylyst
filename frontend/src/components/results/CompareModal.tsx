@@ -176,7 +176,7 @@ export function CompareModal() {
                   </th>
                   {compare.map((item) => (
                     <td key={item.id} className="py-2 pl-3 align-top">
-                      <BadgeFit level={item.user_fit.level} compact />
+                      <BadgeFit level={item.user_fit.level} basis={item.user_fit.basis} compact />
                     </td>
                   ))}
                 </tr>

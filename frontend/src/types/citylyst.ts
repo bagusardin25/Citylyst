@@ -7,6 +7,7 @@
 export type AppMode = "recommend" | "inspect_point" | "find_location";
 export type CompetitionPattern = "dispersed" | "clustered";
 export type UserFitLevel = "good_fit" | "conditional_fit" | "low_fit";
+export type UserFitBasis = "budget" | "profile";
 export type ConfidenceLevel = "high" | "medium" | "low";
 export type PermitRiskLevel = "low" | "medium_low" | "medium_high" | "high";
 export type ZoningStatus = "allowed" | "restricted" | "not_available";
@@ -123,6 +124,8 @@ export interface RecommendationItem {
   user_fit: {
     level: UserFitLevel;
     reasons: string[];
+    /** "budget": no profile was given, so a good fit only means the start-up capital fits. */
+    basis?: UserFitBasis;
   };
   comparable_areas: {
     peer_count: number;

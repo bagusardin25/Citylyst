@@ -403,7 +403,7 @@ function userFitFor(
   b: BusinessConfig,
   profile: UserProfile,
   budgetIdr: number,
-): { level: UserFitLevel; reasons: string[] } {
+): RecommendationItem["user_fit"] {
   const reasons: string[] = [];
   let tier = 0; // 0 good, 1 conditional, 2 low
   const raise = (to: number) => (tier = Math.max(tier, to));
@@ -461,12 +461,13 @@ function userFitFor(
     }
   }
 
-  if (!profile.time && !profile.risk && profile.skills.length === 0) {
+  const profileGiven = Boolean(profile.time || profile.risk || profile.skills.length || profile.assets?.length);
+  if (!profileGiven) {
     reasons.push("Add your profile for a personal fit check.");
   }
 
   const level: UserFitLevel = tier === 0 ? "good_fit" : tier === 1 ? "conditional_fit" : "low_fit";
-  return { level, reasons };
+  return { level, reasons, basis: profileGiven ? "profile" : "budget" };
 }
 
 function anchorsNear(grid: Grid, i: number, radiusKm: number): Record<AnchorType, string[]> {
