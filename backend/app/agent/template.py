@@ -295,6 +295,7 @@ async def stream(run: Run) -> AsyncIterator[dict]:
         pool.sort(key=lambda r: (FIT_ORDER[r["user_fit"]["level"]], -engine.relative_gap(r, basis)))
     recommendations = [dict(r, rank=i + 1) for i, r in enumerate(pool[:5])]
     avoid = [] if is_find else engine.saturated(region, within)
+    engine.mark_same_name(avoid, recommendations)
     n_cells = len(next(iter(region.scores.values())))
     evaluated = n_cells * len(scoped)
 
@@ -484,10 +485,16 @@ async def stream(run: Run) -> AsyncIterator[dict]:
             )
         )
     if saturated_step and avoid:
+        worst = avoid[0]
+        twin = worst.get("same_name_as")
+        where = (
+            f"at a different spot in {worst['area_name']}, {twin['distance_km']:g} km from #{twin['rank']}"
+            if twin
+            else f"around {worst['area_name']}"
+        )
         parts_text.append(
             (
-                f"Avoid {avoid[0]['business_name'].lower()} around {avoid[0]['area_name']} "
-                f"(gap {fmt_signed(avoid[0]['gap'])}).",
+                f"Avoid {worst['business_name'].lower()} {where} (gap {fmt_signed(worst['gap'])}).",
                 saturated_step,
             )
         )

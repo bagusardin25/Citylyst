@@ -5,7 +5,7 @@ import { ArrowUp, X } from "lucide-react";
 import { cx } from "@/components/blueprint/primitives";
 import { IS_FIXTURE } from "@/lib/api/client";
 import { formatIdr } from "@/lib/format";
-import { parseBudgetIdr, parseComparePair } from "@/lib/query";
+import { asksAboutCalculatorInput, parseBudgetChange, parseComparePair } from "@/lib/query";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 
 /**
@@ -45,23 +45,29 @@ export function FollowUpBar() {
       return;
     }
 
-    const budget = parseBudgetIdr(value);
+    const budget = parseBudgetChange(value);
     if (budget) {
       setBudget(budget);
       setText("");
-      setNotice(`Re-running with a budget of ${formatIdr(budget)}.`);
+      // After run(): starting a run clears the notice (synchronously, before its first await).
       void run({ budget_idr: budget });
+      setNotice(`Budget changed to ${formatIdr(budget)}.`);
       return;
     }
 
+    const sliderTip = asksAboutCalculatorInput(value)
+      ? "To try your own rent, price or margin, open a result and use the sliders under Daily customers needed."
+      : null;
     if (IS_FIXTURE) {
       setNotice(
-        "Free-form questions need the live advisor. In sample mode, try changing your budget or typing “compare #1 vs #2”.",
+        sliderTip ??
+          "Free-form questions need the live advisor. In sample mode, try changing your budget or typing “compare #1 vs #2”.",
       );
       return;
     }
     setText("");
     void run({ query_text: value });
+    setNotice(sliderTip);
   }
 
   function handleSubmit(event: FormEvent) {

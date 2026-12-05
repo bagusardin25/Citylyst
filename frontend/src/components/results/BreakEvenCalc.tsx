@@ -107,6 +107,21 @@ export function BreakEvenCalc({
   const changed = SLIDERS.some((slider) => value(inputs, slider.key) !== value(defaults, slider.key));
   const income = inputs.owner_income_idr ?? 0;
   const shareWidth = Math.min(100, result.sharePct * 20); // bar spans 0–5% of the catchment
+  // Ports, industrial estates and the like have no residents mapped nearby: a share of zero residents is
+  // meaningless there, so say who the customers would have to be instead.
+  const hasResidents = inputs.catchment_population > 0;
+  const purpose = (
+    <>
+      to pay back <span className="font-mono text-ink">{formatIdr(inputs.initial_capital_idr)}</span> in{" "}
+      <span className="font-mono text-ink">{inputs.payback_months} months</span>
+      {income > 0 && (
+        <>
+          {" "}
+          and pay you <span className="font-mono text-ink">{formatIdr(income)}</span> a month
+        </>
+      )}
+    </>
+  );
 
   return (
     <div>
@@ -115,30 +130,30 @@ export function BreakEvenCalc({
           <span className="text-[40px] font-semibold tracking-tight text-ink">{formatInt(Math.ceil(result.perDay))}</span>
           <span className="text-[13px] text-ink-2">customers / day</span>
         </p>
-        <p className="mt-2 text-[13px] leading-snug text-ink-2">
-          <span className="font-mono font-medium text-ink">{formatPct(result.sharePct, 2)}</span> of the{" "}
-          <span className="font-mono text-ink">{formatInt(inputs.catchment_population)}</span> residents within{" "}
-          {formatDistance(catchmentRadiusM)}, every open day, to pay back{" "}
-          <span className="font-mono text-ink">{formatIdr(inputs.initial_capital_idr)}</span> in{" "}
-          <span className="font-mono text-ink">{inputs.payback_months} months</span>
-          {income > 0 && (
-            <>
-              {" "}
-              and pay you <span className="font-mono text-ink">{formatIdr(income)}</span> a month
-            </>
-          )}
-          .
-        </p>
-        <div className="mt-2.5" role="img" aria-label={`${formatPct(result.sharePct, 2)} of nearby residents`}>
-          <div className="relative h-1.5 bg-subtle">
-            <span className="absolute inset-y-0 left-0 bg-signal" style={{ width: `${shareWidth}%` }} />
-          </div>
-          <div className="mt-0.5 flex justify-between font-mono text-[10px] text-ink-3">
-            <span>0%</span>
-            <span>share of nearby residents</span>
-            <span>5%+</span>
-          </div>
-        </div>
+        {hasResidents ? (
+          <>
+            <p className="mt-2 text-[13px] leading-snug text-ink-2">
+              <span className="font-mono font-medium text-ink">{formatPct(result.sharePct, 2)}</span> of the{" "}
+              <span className="font-mono text-ink">{formatInt(inputs.catchment_population)}</span> residents within{" "}
+              {formatDistance(catchmentRadiusM)}, every open day, {purpose}.
+            </p>
+            <div className="mt-2.5" role="img" aria-label={`${formatPct(result.sharePct, 2)} of nearby residents`}>
+              <div className="relative h-1.5 bg-subtle">
+                <span className="absolute inset-y-0 left-0 bg-signal" style={{ width: `${shareWidth}%` }} />
+              </div>
+              <div className="mt-0.5 flex justify-between font-mono text-[10px] text-ink-3">
+                <span>0%</span>
+                <span>share of nearby residents</span>
+                <span>5%+</span>
+              </div>
+            </div>
+          </>
+        ) : (
+          <p className="mt-2 text-[13px] leading-snug text-ink-2">
+            Needed every open day {purpose}. No residents are mapped within {formatDistance(catchmentRadiusM)}, so
+            these customers would have to be workers or passing traffic.
+          </p>
+        )}
         <p className="mt-2 text-[11.5px] leading-snug text-ink-3">
           This is the daily customer target needed — not a forecast of how many will come.
         </p>
@@ -161,7 +176,11 @@ export function BreakEvenCalc({
           { label: "Starting capital", value: formatIdr(inputs.initial_capital_idr), source: meta.initial_capital_idr },
           { label: "Other monthly costs", value: formatIdr(inputs.other_monthly_costs_idr), source: meta.other_monthly_costs_idr },
           { label: "Open days / month", value: String(inputs.open_days_per_month), source: meta.open_days_per_month },
-          { label: "Nearby residents", value: formatInt(inputs.catchment_population), source: meta.catchment_population },
+          {
+            label: "Nearby residents",
+            value: hasResidents ? formatInt(inputs.catchment_population) : "none",
+            source: meta.catchment_population,
+          },
         ].map((row) => (
           <div key={row.label} className="flex items-center gap-2">
             <dt className="min-w-0 flex-1 truncate text-[12px] text-ink-2">{row.label}</dt>

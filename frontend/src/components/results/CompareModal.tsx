@@ -6,8 +6,9 @@ import { BadgeConfidence, BadgeFit, FixtureBadge, MonoLabel, cx } from "@/compon
 import { IS_FIXTURE } from "@/lib/api/client";
 import { requiredCustomers } from "@/lib/breakEven";
 import { formatDecimal, formatInt, formatPct, formatSigned } from "@/lib/format";
+import { GAP_LABEL, effectiveBasis, rankedGap } from "@/lib/ranking";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
-import type { RecommendationItem } from "@/types/citylyst";
+import type { RankingBasis, RecommendationItem } from "@/types/citylyst";
 
 const RISK_LABEL = { low: "Low", medium_low: "Medium-low", medium_high: "Medium-high", high: "High" } as const;
 const RISK_ORDER = { low: 0, medium_low: 1, medium_high: 2, high: 3 } as const;
@@ -25,9 +26,24 @@ function pick(a: number, b: number, higherIsBetter: boolean): 0 | 1 | null {
   return a > b === higherIsBetter ? 0 : 1;
 }
 
-function buildRows(a: RecommendationItem, b: RecommendationItem): Row[] {
+/** The benchmark each ranking basis compares an area with, as the list and the dossier name it. */
+const BENCHMARK: Record<RankingBasis, { label: string; value: (item: RecommendationItem) => number }> = {
+  mean: { label: "average of similar areas", value: (item) => item.scores.expected_count },
+  median: { label: "median of similar areas", value: (item) => item.scores.peer_spread?.median ?? 0 },
+  conservative: { label: "lower quarter of similar areas", value: (item) => item.scores.peer_spread?.q25 ?? 0 },
+};
+
+function buildRows(a: RecommendationItem, b: RecommendationItem, runBasis: RankingBasis | undefined): Row[] {
   const ca = requiredCustomers(a.break_even_defaults);
   const cb = requiredCustomers(b.break_even_defaults);
+  // The gap the list ranked by and shows: with a median basis both cards may read +3.0, and so must this table.
+  const [basisA, basisB] = [effectiveBasis(a, runBasis), effectiveBasis(b, runBasis)];
+  const [gapA, gapB] = [rankedGap(a, basisA), rankedGap(b, basisB)];
+  const sameBasis = basisA === basisB;
+  const benchmark = BENCHMARK[basisA];
+  // Some areas have no residents mapped nearby (ports, industrial estates): a share of zero residents means nothing.
+  const [popA, popB] = [a.break_even_defaults.catchment_population, b.break_even_defaults.catchment_population];
+  const share = (pop: number, pct: number) => (pop > 0 ? formatPct(pct, 2) : "n/a");
   return [
     {
       label: "Local demand (Feasibility)",
@@ -36,14 +52,14 @@ function buildRows(a: RecommendationItem, b: RecommendationItem): Row[] {
       better: pick(a.scores.feasibility, b.scores.feasibility, true),
     },
     {
-      label: "Room to open (Gap)",
-      hint: "typical nearby − already here",
-      values: [formatSigned(a.scores.gap), formatSigned(b.scores.gap)],
-      better: pick(a.scores.gap, b.scores.gap, true),
+      label: "Room to open",
+      hint: sameBasis ? `${GAP_LABEL[basisA]}: ${benchmark.label} − already here` : "each side on its own benchmark",
+      values: [formatSigned(gapA), formatSigned(gapB)],
+      better: sameBasis ? pick(Number(gapA.toFixed(1)), Number(gapB.toFixed(1)), true) : null,
     },
     {
-      label: "Typical in similar areas",
-      values: [formatDecimal(a.scores.expected_count), formatDecimal(b.scores.expected_count)],
+      label: sameBasis ? benchmark.label.replace(/^./, (c) => c.toUpperCase()) : "Similar areas",
+      values: [formatDecimal(BENCHMARK[basisA].value(a)), formatDecimal(BENCHMARK[basisB].value(b))],
       better: null,
     },
     {
@@ -53,10 +69,7 @@ function buildRows(a: RecommendationItem, b: RecommendationItem): Row[] {
     },
     {
       label: "Nearby residents",
-      values: [
-        formatInt(a.break_even_defaults.catchment_population),
-        formatInt(b.break_even_defaults.catchment_population),
-      ],
+      values: [popA > 0 ? formatInt(popA) : "none mapped", popB > 0 ? formatInt(popB) : "none mapped"],
       better: null,
     },
     {
@@ -67,8 +80,8 @@ function buildRows(a: RecommendationItem, b: RecommendationItem): Row[] {
     },
     {
       label: "Share of nearby residents",
-      values: [formatPct(ca.sharePct, 2), formatPct(cb.sharePct, 2)],
-      better: pick(ca.sharePct, cb.sharePct, false),
+      values: [share(popA, ca.sharePct), share(popB, cb.sharePct)],
+      better: popA > 0 && popB > 0 ? pick(ca.sharePct, cb.sharePct, false) : null,
     },
     {
       label: "Permit difficulty",
@@ -93,7 +106,8 @@ export function CompareModal() {
     if (!compare && dialog.open) dialog.close();
   }, [compare]);
 
-  const rows = compare ? buildRows(compare[0], compare[1]) : [];
+  const runBasis = useWorkspaceStore((s) => s.result?.ranking?.basis);
+  const rows = compare ? buildRows(compare[0], compare[1], runBasis) : [];
 
   return (
     <dialog

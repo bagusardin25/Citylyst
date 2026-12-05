@@ -233,6 +233,7 @@ def saturated(region: RegionData, avoid: list[dict], within_km: float | None) ->
                         "expected_count": a["expected_count"],
                         "existing_count": a["existing_count"],
                         "gap": a["gap"],
+                        **({"same_name_as": a["same_name_as"]} if a.get("same_name_as") else {}),
                     }
                     for a in avoid
                 ]

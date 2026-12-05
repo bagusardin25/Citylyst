@@ -7,7 +7,7 @@ import re
 
 from app.agent.run import Run
 
-PROMPT_VERSION = "2026-12-05.2"
+PROMPT_VERSION = "2026-12-05.3"
 
 SYSTEM = """You are Citylyst's spatial analyst. You help someone in Indonesia decide where to open a small \
 business, using only the outputs of deterministic tools. The core tools have already run; their outputs are \
@@ -34,9 +34,13 @@ that the results are leads to check on the ground, not recommendations.
 other than the [S#] citations.
 
 Structure: the strongest lead and why (similar areas vs what exists), how it fits this person (budget, profile), \
-what it takes to break even, then the main risk or what to check next. Mention the most saturated option to \
-avoid if there is one. When a step reports peers_with_more_supply, say how many of the similar areas have more \
-than this area (for example "10 of 12 similar areas have more"); it is easier to trust than an average. If the \
+what it takes to break even, then the main risk or what to check next. For the fit, use only the reasons in the \
+lead's user_fit: say it matches their skills or background only when a reason says "Matches your … background". \
+Mention the most saturated option to avoid if there is one. If that option has same_name_as, it is a different \
+spot in an area that shares a lead's name: say it is a different spot and give the distance from that lead, and \
+never tell the person to avoid the area as a whole. When a step reports peers_with_more_supply, say how many of \
+the similar areas have more than this area (for example "10 of 12 similar areas have more"); it is easier to \
+trust than an average. If the \
 score step's ranking_basis is "median" or "conservative", say in one clause that, because of the person's risk \
 tolerance, leads were ranked on the median or lower quartile of similar areas instead of their average. If the \
 break-even inputs include the person's own payback target, income target (owner_income_idr) or no rent because \
