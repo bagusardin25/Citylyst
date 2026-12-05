@@ -4,51 +4,82 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Marker, type MapLayerMouseEvent, type MapRef } from "react-map-gl/maplibre";
 import type { MapboxOverlay } from "@deck.gl/mapbox";
 import { cellToLatLng, latLngToCell } from "h3-js";
-import { Crosshair, Home } from "lucide-react";
-import { cx } from "@/components/blueprint/primitives";
+import { Crosshair, Home, Play } from "lucide-react";
+import { Button, cx } from "@/components/blueprint/primitives";
 import { api } from "@/lib/api/client";
 import { cityMeta } from "@/lib/city";
-import { formatCoord, formatDecimal, formatSigned } from "@/lib/format";
-import { usePrefersReducedMotion } from "@/lib/hooks";
+import { useFade, usePrefersReducedMotion } from "@/lib/hooks";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { AnchorPoint, BusinessType, HexCell, LngLat, PoiPoint } from "@/types/citylyst";
 import { BlueprintMap } from "./BlueprintMap";
-import { HexCallout } from "./HexCallout";
-import { MapHud, MapLegend } from "./MapHud";
+import { DEFAULT_CALLOUT_PLACEMENT, chooseCalloutPlacement, type CalloutPlacement } from "./calloutPlacement";
+import { CALLOUT_Z, HexCallout } from "./HexCallout";
+import { MapHud, MapLegend, type LegendView } from "./MapHud";
+import { columnOpacityFor, edgeOpacityFor, elevationScaleFor, fillOpacityFor, flightDurationMs } from "./mapMath";
+import { MapTooltip } from "./MapTooltip";
+import { raiseCamera, raisedOffset } from "./raise";
+import { useEntranceSweep } from "./useEntranceSweep";
+import { useMapPointer } from "./useMapPointer";
+import { useRaisedMarkers } from "./useRaisedMarkers";
 import {
   BLUEPRINT,
   INK,
   SIGNAL,
+  LIFT_MS,
   anchorLayer,
+  cellElevation,
+  cellRingLayer,
+  columnFrameLayer,
   competitorLayer,
+  gapDepthLayer,
+  gapEdgeLayer,
   gapHexLayer,
-  outlineHexLayer,
   peerArcLayer,
+  type LayerMotion,
+  type RingCell,
   ringLayer,
 } from "./layers";
 
-// Column heights were tuned at Surabaya's city view; every city scales from the same reference.
-const REFERENCE_ZOOM = 11.15;
-const FLY_MS = 1500;
+/** The tilt and turn between the flat map and the 3D view. */
+const POSE_MS = 900;
 const PITCH_3D = 50;
 const BEARING_3D = -14;
+const PEER_FADE_MS = 300;
+/** Rank markers arrive one after another, best first. */
+const RANK_STAGGER_MS = 40;
+/** While the user aims at a spot on the street map, the cells drop back to this share of their strength. */
+const AIMING_DIM = 0.35;
+/** For marks that must keep up with the pointer: no transitions at all. */
+const STILL: LayerMotion = { animate: false, lifting: false };
 
-interface HoverState {
-  x: number;
-  y: number;
-  lat: number;
-  lng: number;
-  h3: string;
-  /** Pointer is near the right edge, so the tooltip opens to the left. */
-  flip: boolean;
-  cell?: HexCell;
-  anchor?: AnchorPoint;
+/* Stacking of the HTML markers, back to front: the pins, the rank markers, the rank marker
+   the pointer is on, the call-out, the selected rank marker. All of it stays under the
+   panels floating over the map (z-10). */
+const Z_PIN = 2;
+const Z_RANK = 3;
+const Z_RANK_HOT = CALLOUT_Z - 1;
+const Z_RANK_ACTIVE = CALLOUT_Z + 1;
+
+/**
+ * Neighbouring cells put their rank markers on top of each other at city zoom. The better
+ * rank goes in front, so #1 is never the one buried under #2 and #4. Past the levels
+ * there are, the lowest ranks share the back.
+ */
+function rankZ(index: number): number {
+  return Math.max(Z_RANK, Z_RANK_HOT - 1 - index);
 }
 
-function elevationScaleFor(zoom: number): number {
-  // Columns must stay readable at city scale without burying the street view.
-  // Feasibility 100 ≈ 2.8 km tall at city zoom, shrinking to a few hundred metres at street zoom.
-  return Math.min(34, Math.max(2.5, 28 * Math.pow(2, -(zoom - REFERENCE_ZOOM) * 0.9)));
+/** How long the flight from the map's current view to `target` should take. */
+function flightMs(map: MapRef, target: { center: LngLat; zoom: number }): number {
+  const from = map.getCenter();
+  const container = map.getContainer();
+  return flightDurationMs({
+    from: [from.lng, from.lat],
+    to: target.center,
+    fromZoom: map.getZoom(),
+    toZoom: target.zoom,
+    viewportPx: [container.clientWidth, container.clientHeight],
+  });
 }
 
 export default function CityMapCanvas({
@@ -61,12 +92,24 @@ export default function CityMapCanvas({
 }) {
   const mapRef = useRef<MapRef>(null);
   const overlayRef = useRef<MapboxOverlay | null>(null);
-  const frame = useRef(0);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingMove = useRef<{ x: number; y: number; lng: number; lat: number } | null>(null);
+  const poseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reducedMotion = usePrefersReducedMotion();
+  // The pointer, and whether the camera is travelling: pointer overlays step aside while it is.
+  const {
+    pointer,
+    target: pointerTarget,
+    moving,
+    settled,
+    bumpSettled,
+    onMouseMove: handleMouseMove,
+    onMouseOut: handleMouseOut,
+    onMoveStart: handleMoveStart,
+    onMoveEnd: handleMoveEnd,
+  } = useMapPointer(mapRef, overlayRef);
 
   const mode = useWorkspaceStore((s) => s.mode);
+  const runStatus = useWorkspaceStore((s) => s.runStatus);
   const view3d = useWorkspaceStore((s) => s.view3d);
   const heatmapBusinessId = useWorkspaceStore((s) => s.heatmapBusinessId);
   const selected = useWorkspaceStore((s) => s.selected);
@@ -79,13 +122,18 @@ export default function CityMapCanvas({
   const inspectPoint = useWorkspaceStore((s) => s.inspectPoint);
   const peerFlash = useWorkspaceStore((s) => s.peerFlash);
   const showPeers = useWorkspaceStore((s) => s.showPeers);
+  const showCells = useWorkspaceStore((s) => s.showCells);
+  const cellRevealNonce = useWorkspaceStore((s) => s.cellRevealNonce);
   const showCompetitors = useWorkspaceStore((s) => s.showCompetitors);
   const showAnchors = useWorkspaceStore((s) => s.showAnchors);
+  const basemap = useWorkspaceStore((s) => s.basemap);
   const setHome = useWorkspaceStore((s) => s.setHome);
   const inspectAt = useWorkspaceStore((s) => s.inspectAt);
   const selectCell = useWorkspaceStore((s) => s.selectCell);
   const selectRecommendation = useWorkspaceStore((s) => s.selectRecommendation);
   const setHoveredRec = useWorkspaceStore((s) => s.setHoveredRec);
+  const applyMrAPreset = useWorkspaceStore((s) => s.applyMrAPreset);
+  const run = useWorkspaceStore((s) => s.run);
 
   const [layerData, setLayerData] = useState<{ businessId: string; cells: HexCell[]; competitors: PoiPoint[] } | null>(
     null,
@@ -93,12 +141,14 @@ export default function CityMapCanvas({
   const [layerError, setLayerError] = useState(false);
   const [anchors, setAnchors] = useState<AnchorPoint[]>([]);
   const [zoom, setZoom] = useState(() => cityMeta().zoom);
-  const [hover, setHover] = useState<HoverState | null>(null);
   const [mapReady, setMapReady] = useState(false);
+  const [labelLayerId, setLabelLayerId] = useState<string | undefined>(undefined);
   const [extruded, setExtruded] = useState(false);
   const [lift, setLift] = useState(0);
-  // Bumped when the camera settles, so screen-space decisions (callout side) re-evaluate.
-  const [, setSettled] = useState(0);
+  // True for the length of a 2D/3D switch, so the rise eases while zoom-driven height changes stay brisk.
+  const [lifting, setLifting] = useState(false);
+  const [calloutPlacement, setCalloutPlacement] = useState<CalloutPlacement>(DEFAULT_CALLOUT_PLACEMENT);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   /* ------------------------------------------------------------- data */
   useEffect(() => {
@@ -130,6 +180,18 @@ export default function CityMapCanvas({
   const activeLayer = heatmapBusinessId ? layerData : null;
   const activeBusiness = businessTypes.find((b) => b.id === (activeLayer?.businessId ?? heatmapBusinessId));
 
+  /* ----------------------------------------------------- entrance sweep */
+  // The sweep spreads from the user's home pin when there is one, otherwise from the city centre.
+  const [originLng, originLat] = home && mode === "recommend" ? home : cityMeta().center;
+  const { sweep, awaiting: awaitingSweep } = useEntranceSweep({
+    layer: activeLayer,
+    layerReady: !layerLoading && mapReady,
+    revealNonce: cellRevealNonce,
+    originLng,
+    originLat,
+    reducedMotion,
+  });
+
   /* ----------------------------------------------------------- camera */
   useEffect(() => {
     const map = mapRef.current;
@@ -143,10 +205,14 @@ export default function CityMapCanvas({
       padding: { top: 0, left: 0, right: 0, bottom: compact ? Math.round(window.innerHeight * 0.52) : 0 },
     };
     if (settleTimer.current) clearTimeout(settleTimer.current);
+    // A flight carries its own tilt and turn, so it takes over from a pending 2D/3D correction.
+    if (poseTimer.current) clearTimeout(poseTimer.current);
+    poseTimer.current = null;
     if (reducedMotion) {
       map.jumpTo(pose);
     } else {
-      map.flyTo({ ...pose, duration: FLY_MS, essential: true });
+      const duration = flightMs(map, pose);
+      map.flyTo({ ...pose, duration, essential: true });
       // Flights are frame-driven: in a background or occluded tab they get no frames and
       // never land. If the camera is not at its target once the flight should be over
       // (and the user has not taken the wheel), apply the pose directly.
@@ -156,7 +222,7 @@ export default function CityMapCanvas({
           Math.abs(center.lng - pose.center[0]) + Math.abs(center.lat - pose.center[1]) < 0.002 &&
           Math.abs(map.getZoom() - pose.zoom) < 0.1;
         if (!arrived) map.jumpTo(pose);
-      }, FLY_MS + 600);
+      }, duration + 600);
     }
     // The 2D/3D pose is handled by its own effect; this one only reacts to new commands.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -165,6 +231,7 @@ export default function CityMapCanvas({
   useEffect(
     () => () => {
       if (settleTimer.current) clearTimeout(settleTimer.current);
+      if (poseTimer.current) clearTimeout(poseTimer.current);
     },
     [],
   );
@@ -175,26 +242,44 @@ export default function CityMapCanvas({
     const pose = { pitch: view3d ? PITCH_3D : 0, bearing: view3d ? BEARING_3D : 0 };
     // Skip when already in pose: easeTo would otherwise cancel a camera flight in progress.
     const inPose = Math.abs(map.getPitch() - pose.pitch) < 0.5 && Math.abs(map.getBearing() - pose.bearing) < 0.5;
+    if (poseTimer.current) clearTimeout(poseTimer.current);
+    poseTimer.current = null;
     if (!inPose) {
-      if (reducedMotion) map.jumpTo(pose);
-      else map.easeTo({ ...pose, duration: 900 });
+      if (reducedMotion) {
+        map.jumpTo(pose);
+      } else {
+        map.easeTo({ ...pose, duration: POSE_MS });
+        // The same safety net flights have. An ease gets no frames in a hidden tab, and a click
+        // on the map cuts it short; either way the map must not stay half-tilted in the wrong
+        // mode. Only the tilt is checked: a flight or the user may have turned the map since.
+        poseTimer.current = setTimeout(() => {
+          poseTimer.current = null;
+          if (Math.abs(map.getPitch() - pose.pitch) >= 0.5) map.jumpTo(pose);
+        }, POSE_MS + 600);
+      }
     }
 
     // Raise columns after the layer is extruded, lower them before it flattens.
     let timer: ReturnType<typeof setTimeout> | undefined;
     let raf = 0;
+    setLifting(true);
     if (view3d) {
       setExtruded(true);
       raf = requestAnimationFrame(() => setLift(1));
     } else {
       setLift(0);
-      timer = setTimeout(() => setExtruded(false), reducedMotion ? 0 : 680);
+      timer = setTimeout(() => setExtruded(false), reducedMotion ? 0 : LIFT_MS + 30);
     }
+    // Once the rise or fall is over, heights only follow the zoom.
+    const settle = setTimeout(() => setLifting(false), LIFT_MS + 60);
     return () => {
       if (timer) clearTimeout(timer);
+      clearTimeout(settle);
       cancelAnimationFrame(raf);
     };
   }, [view3d, mapReady, reducedMotion]);
+
+  const motion = useMemo<LayerMotion>(() => ({ animate: !reducedMotion, lifting }), [lifting, reducedMotion]);
 
   /* ------------------------------------------------------- deck layers */
   const recommendations = result?.recommendations;
@@ -204,17 +289,91 @@ export default function CityMapCanvas({
     [inspectPoint],
   );
 
+  // The cell under the pointer. Deck hands back the same data object per cell, so this
+  // only changes (and the layers only rebuild) when the pointer crosses into another cell.
+  const pointerCell = moving || pinMode || !showCells ? undefined : pointerTarget?.cell;
+
+  // Aiming at a spot (pinning home, or picking a point to check) is done on the street map.
+  const aiming = pinMode || (mode === "inspect_point" && !inspectPoint);
+  const cellsVisible = showCells && !awaitingSweep;
+
+  const peerTarget = useMemo(() => {
+    if (selected && showPeers) {
+      const peers = selected.comparable_areas.peer_cells;
+      return {
+        origin: selected.centroid,
+        originCell: selected.h3_index,
+        cells: peers.map((p) => p.h3_index),
+        ends: peers.map((p) => p.centroid),
+      };
+    }
+    if (peerFlash) {
+      const ends = peerFlash.cells.map((h) => {
+        const [lat, lng] = cellToLatLng(h);
+        return [lng, lat] as LngLat;
+      });
+      const originCell = latLngToCell(peerFlash.origin[1], peerFlash.origin[0], 9);
+      return { origin: peerFlash.origin, originCell, cells: peerFlash.cells, ends };
+    }
+    return null;
+  }, [peerFlash, selected, showPeers]);
+  const peerView = useFade(peerTarget, PEER_FADE_MS);
+
+  const cellIndex = useMemo(
+    () => new Map((activeLayer?.cells ?? []).map((cell) => [cell.h3_index, cell])),
+    [activeLayer],
+  );
+
+  /* ------------------------------------------------ raised HTML markers */
+  // In 3D, rank markers and the call-out sit on their column's top (see useRaisedMarkers).
+  // This is the elevation each of them is lifted by; undefined for a cell not on the map.
+  const raiseOf = (h3: string): number | undefined => {
+    const cell = cellIndex.get(h3);
+    return cell ? cellElevation(cell) : undefined;
+  };
+  // Metres per unit of elevation once the columns stop moving; 0 on the flat map or with cells hidden.
+  const columnScale = cellsVisible ? lift * elevationScaleFor(zoom) : 0;
+  const applyRaise = useRaisedMarkers(mapRef, columnScale, motion);
+
   const layers = useMemo(() => {
     const list = [];
+    const elevationScale = lift * elevationScaleFor(zoom);
+    // Where a cell's marks belong: on top of its column in 3D, on the ground otherwise.
+    const topOf = (h3: string): number => {
+      const cell = cellsVisible ? cellIndex.get(h3) : undefined;
+      return cell ? cellElevation(cell) * elevationScale : 0;
+    };
+    const ring = (h3: string): RingCell => ({ h3, z: topOf(h3) });
+
     if (activeLayer) {
+      const dim = aiming ? AIMING_DIM : 1;
+      if (extruded && cellsVisible) {
+        list.push(
+          gapDepthLayer({ cells: activeLayer.cells, businessId: activeLayer.businessId, elevationScale, sweep, motion }),
+        );
+      }
+      // Both stay mounted while hidden so the toggle and the 2D/3D switch fade instead of popping.
       list.push(
         gapHexLayer({
           cells: activeLayer.cells,
           businessId: activeLayer.businessId,
           extruded,
-          elevationScale: lift * elevationScaleFor(zoom),
-          // Flat cells go translucent at street zoom so roads and labels show through.
-          opacity: extruded ? 1 : Math.min(1, Math.max(0.5, 1 - (zoom - 12.5) * 0.28)),
+          elevationScale,
+          opacity: cellsVisible ? (extruded ? columnOpacityFor(zoom) : fillOpacityFor(zoom)) * dim : 0,
+          pickable: cellsVisible,
+          sweep,
+          motion,
+          // Flat cells go under the basemap's labels. Columns stand on top of the map, labels
+          // included: a street name printed across a column in front of it would read as wrong depth.
+          beforeId: extruded ? undefined : labelLayerId,
+        }),
+        gapEdgeLayer({
+          cells: activeLayer.cells,
+          businessId: activeLayer.businessId,
+          opacity: cellsVisible && !extruded ? edgeOpacityFor(zoom) * dim : 0,
+          sweep,
+          motion,
+          beforeId: labelLayerId,
         }),
       );
     }
@@ -234,54 +393,79 @@ export default function CityMapCanvas({
         }),
       );
     }
-    const peers = selected && showPeers ? selected.comparable_areas.peer_cells : null;
-    if (peers && selected) {
-      list.push(outlineHexLayer({ id: "peer-cells", cells: peers.map((p) => p.h3_index), color: BLUEPRINT, width: 2 }));
+    if (peerView.value) {
+      const { origin, originCell, cells, ends } = peerView.value;
+      const opacity = peerView.shown ? 1 : 0;
       list.push(
-        peerArcLayer(
-          selected.centroid,
-          peers.map((p) => p.centroid),
-        ),
-      );
-    } else if (peerFlash) {
-      list.push(outlineHexLayer({ id: "peer-cells", cells: peerFlash.cells, color: BLUEPRINT, width: 2 }));
-      list.push(
-        peerArcLayer(
-          peerFlash.origin,
-          peerFlash.cells.map((h) => {
-            const [lat, lng] = cellToLatLng(h);
-            return [lng, lat] as LngLat;
-          }),
-        ),
+        cellRingLayer({ id: "peer-cells", cells: cells.map(ring), color: BLUEPRINT, width: 2, opacity, motion }),
+        peerArcLayer({
+          origin: [origin[0], origin[1], topOf(originCell)],
+          peers: ends.map((end, i) => [end[0], end[1], topOf(cells[i])]),
+          opacity,
+          motion,
+        }),
       );
     }
     if (activeLayer && showCompetitors && zoom >= 12.4) list.push(competitorLayer(activeLayer.competitors));
     if (showAnchors) list.push(anchorLayer(anchors));
+    // Single-cell rings carry the cell in their id: a new cell is a new ring, not one that slides over.
     if (hoveredRec && hoveredRec.id !== selected?.id) {
-      list.push(outlineHexLayer({ id: "hover-cell", cells: [hoveredRec.h3_index], color: SIGNAL, width: 2.5 }));
+      const h3 = hoveredRec.h3_index;
+      list.push(cellRingLayer({ id: `hover-cell-${h3}`, cells: [ring(h3)], color: SIGNAL, width: 2.5, motion }));
     }
     if (inspectCell && mode === "inspect_point") {
-      list.push(outlineHexLayer({ id: "inspect-cell", cells: [inspectCell], color: INK, width: 2.5 }));
+      list.push(
+        cellRingLayer({ id: `inspect-cell-${inspectCell}`, cells: [ring(inspectCell)], color: INK, width: 2.5, motion }),
+      );
+    }
+    if (pointerCell && activeLayer) {
+      if (extruded) {
+        list.push(columnFrameLayer({ id: "pointer-column", cell: pointerCell, elevationScale, color: INK, motion }));
+      } else if (pointerCell.h3_index !== selected?.h3_index) {
+        // The selected cell already wears a heavier outline. Flat and instant: it tracks the pointer.
+        list.push(
+          cellRingLayer({
+            id: "pointer-cell",
+            cells: [{ h3: pointerCell.h3_index, z: 0 }],
+            color: INK,
+            width: 1.5,
+            alpha: 170,
+            motion: STILL,
+          }),
+        );
+      }
     }
     if (selected) {
-      list.push(outlineHexLayer({ id: "selected-cell", cells: [selected.h3_index], color: INK, width: 3 }));
+      const h3 = selected.h3_index;
+      const cell = cellsVisible ? cellIndex.get(h3) : undefined;
+      // In 3D the frame runs from the ring on the column top down to the marker at its foot.
+      if (extruded && cell) {
+        list.push(columnFrameLayer({ id: "selected-column", cell, elevationScale, color: INK, motion }));
+      }
+      list.push(cellRingLayer({ id: `selected-cell-${h3}`, cells: [ring(h3)], color: INK, width: 3, motion }));
     }
     return list;
   }, [
     activeLayer,
+    aiming,
     anchors,
+    cellIndex,
+    cellsVisible,
     extruded,
     home,
     hoveredRec,
     inspectCell,
+    labelLayerId,
     lift,
     maxDistanceKm,
     mode,
-    peerFlash,
+    motion,
+    peerView,
+    pointerCell,
     selected,
     showAnchors,
     showCompetitors,
-    showPeers,
+    sweep,
     zoom,
   ]);
 
@@ -290,41 +474,13 @@ export default function CityMapCanvas({
   const cancelSettle = useCallback(() => {
     if (settleTimer.current) clearTimeout(settleTimer.current);
     settleTimer.current = null;
+    if (poseTimer.current) clearTimeout(poseTimer.current);
+    poseTimer.current = null;
   }, []);
 
   const handleOverlay = useCallback((overlay: MapboxOverlay | null) => {
     overlayRef.current = overlay;
   }, []);
-
-  const handleMouseMove = useCallback((event: MapLayerMouseEvent) => {
-    pendingMove.current = { x: event.point.x, y: event.point.y, lng: event.lngLat.lng, lat: event.lngLat.lat };
-    if (frame.current) return;
-    frame.current = requestAnimationFrame(() => {
-      frame.current = 0;
-      const p = pendingMove.current;
-      if (!p) return;
-      let picked: { layer?: { id: string } | null; object?: unknown } | null = null;
-      try {
-        picked = overlayRef.current?.pickObject({ x: p.x, y: p.y, radius: 2 }) ?? null;
-      } catch {
-        picked = null;
-      }
-      const cell = picked?.layer?.id === "gap-hex" ? (picked.object as HexCell) : undefined;
-      const anchor = picked?.layer?.id === "anchors" ? (picked.object as AnchorPoint) : undefined;
-      setHover({
-        x: p.x,
-        y: p.y,
-        lat: p.lat,
-        lng: p.lng,
-        h3: cell?.h3_index ?? latLngToCell(p.lat, p.lng, 9),
-        flip: p.x > (mapRef.current?.getContainer().clientWidth ?? Infinity) - 250,
-        cell,
-        anchor,
-      });
-    });
-  }, []);
-
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   const handleClick = useCallback(
     (event: MapLayerMouseEvent) => {
@@ -364,42 +520,85 @@ export default function CityMapCanvas({
   );
 
   const crosshair = pinMode || mode === "inspect_point";
-  const cursor = crosshair ? "crosshair" : hover?.cell || hover?.anchor ? "pointer" : "grab";
+  // No cursor of our own while the map is free or travelling: MapLibre then shows its grab,
+  // and grabbing during a drag, which a fixed "grab" on the canvas would hide.
+  const cursor = crosshair ? "crosshair" : pointerTarget && !moving ? "pointer" : undefined;
 
   /* ----------------------------------------------------------- overlays */
   const showRankMarkers = mode !== "inspect_point" && recommendations && recommendations.length > 0;
   const calloutItem = selected ?? (mode !== "inspect_point" ? recommendations?.[0] : undefined);
-  let calloutSide: "left" | "right" = "right";
-  if (calloutItem && mapRef.current && mapReady) {
-    const px = mapRef.current.project(calloutItem.centroid);
-    if (px.x > mapRef.current.getContainer().clientWidth - 270) calloutSide = "left";
-  }
-  const layerLabel = activeBusiness ? `Opportunity gap · ${activeBusiness.short_name}` : null;
+  const calloutRaise = calloutItem ? raiseOf(calloutItem.h3_index) : undefined;
+
+  // Picks the call-out's corner once the camera has come to rest (it is hidden while the
+  // camera moves, so the switch is never seen). Measured against what actually sits on
+  // the map: its edges, the bottom sheet on narrow screens, and the panels marked as obstacles.
+  useEffect(() => {
+    const map = mapRef.current;
+    const root = rootRef.current;
+    if (!calloutItem || !map || !root || !mapReady) return;
+    const frame = map.getContainer().getBoundingClientRect();
+    const ground = map.project(calloutItem.centroid);
+    const [dx, dy] =
+      columnScale > 0 && calloutRaise
+        ? raisedOffset(ground, calloutRaise * columnScale, raiseCamera(map.getMap()))
+        : [0, 0];
+    const sheet = compact ? Math.round(window.innerHeight * 0.52) : 0;
+    const obstacles = [...root.querySelectorAll("[data-map-obstacle], .maplibregl-ctrl-group")].map((element) => {
+      const box = element.getBoundingClientRect();
+      return {
+        left: box.left - frame.left,
+        top: box.top - frame.top,
+        right: box.right - frame.left,
+        bottom: box.bottom - frame.top,
+      };
+    });
+    const next = chooseCalloutPlacement(
+      { x: ground.x + dx, y: ground.y + dy },
+      { left: 0, top: 0, right: frame.width, bottom: frame.height - sheet },
+      obstacles,
+    );
+    setCalloutPlacement((current) => (current.side === next.side && current.rise === next.rise ? current : next));
+  }, [calloutItem, calloutRaise, columnScale, compact, mapReady, settled]);
+
+  const layerLabel = activeBusiness
+    ? `${activeBusiness.short_name} · room to open${showCells ? "" : " (hidden)"}`
+    : null;
+  const legendVisible = Boolean(activeLayer) && showCells;
+  // The legend's note follows what is on screen: flat fills, street-zoom outlines, or 3D columns.
+  const legendView: LegendView = extruded ? "columns" : edgeOpacityFor(zoom) >= 0.5 ? "outline" : "flat";
+  const showEmptyPrompt = !compact && !activeLayer && runStatus === "idle" && !pinMode && mode === "recommend";
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#f3f1ec]">
+    <div ref={rootRef} className="relative h-full w-full overflow-hidden bg-[#f3f1ec]">
       <BlueprintMap
         ref={mapRef}
         layers={layers}
         onOverlay={handleOverlay}
+        basemap={basemap}
         initialViewState={{ longitude: cityMeta().center[0], latitude: cityMeta().center[1], zoom: cityMeta().zoom }}
         showNavigation={!compact}
         cursor={cursor}
-        onLoad={() => setMapReady(true)}
+        onLoad={(event) => {
+          // The basemap's labels start at its first symbol layer; flat cells are drawn just under it.
+          setLabelLayerId(event.target.getStyle().layers.find((layer) => layer.type === "symbol")?.id);
+          setMapReady(true);
+        }}
         onMove={(event) => {
           const next = Math.round(event.viewState.zoom * 4) / 4;
           setZoom((current) => (current === next ? current : next));
+          applyRaise();
         }}
-        onMoveEnd={() => setSettled((n) => n + 1)}
+        onMoveStart={handleMoveStart}
+        onMoveEnd={handleMoveEnd}
         onDragStart={cancelSettle}
         onWheel={cancelSettle}
         onTouchStart={cancelSettle}
         onMouseMove={handleMouseMove}
-        onMouseOut={() => setHover(null)}
+        onMouseOut={handleMouseOut}
         onClick={handleClick}
       >
         {home && mode === "recommend" && (
-          <Marker longitude={home[0]} latitude={home[1]} anchor="center" style={{ zIndex: 2 }}>
+          <Marker longitude={home[0]} latitude={home[1]} anchor="center" style={{ zIndex: Z_PIN }}>
             <span
               className="flex size-6 items-center justify-center border border-blueprint bg-surface text-blueprint shadow-float"
               title="Home pin"
@@ -410,7 +609,7 @@ export default function CityMapCanvas({
         )}
 
         {inspectPoint && mode === "inspect_point" && (
-          <Marker longitude={inspectPoint[0]} latitude={inspectPoint[1]} anchor="center" style={{ zIndex: 2 }}>
+          <Marker longitude={inspectPoint[0]} latitude={inspectPoint[1]} anchor="center" style={{ zIndex: Z_PIN }}>
             <span className="flex size-7 items-center justify-center rounded-full border border-strong bg-signal text-ink shadow-float">
               <Crosshair aria-hidden size={15} strokeWidth={1.75} />
             </span>
@@ -418,7 +617,7 @@ export default function CityMapCanvas({
         )}
 
         {showRankMarkers &&
-          recommendations.map((item) => {
+          recommendations.map((item, index) => {
             const active = selected?.id === item.id;
             const hot = hoveredRecId === item.id;
             return (
@@ -427,26 +626,37 @@ export default function CityMapCanvas({
                 longitude={item.centroid[0]}
                 latitude={item.centroid[1]}
                 anchor="center"
-                style={{ zIndex: active ? 4 : 2 }}
+                style={{ zIndex: active ? Z_RANK_ACTIVE : hot ? Z_RANK_HOT : rankZ(index) }}
               >
-                <button
-                  type="button"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    selectRecommendation(item);
-                  }}
-                  onMouseEnter={() => setHoveredRec(item.id)}
-                  onMouseLeave={() => setHoveredRec(null)}
-                  aria-label={`Open recommendation ${item.rank}: ${item.business_name} in ${item.area_name}`}
-                  className={cx(
-                    "flex size-6 items-center justify-center border font-mono text-[11px] font-semibold shadow-float",
-                    "transition-transform duration-200 ease-bp hover:scale-110",
-                    active || hot ? "border-strong bg-signal text-ink" : "border-surface bg-ink text-surface",
-                    active && "scale-110",
-                  )}
+                {/* Two wrappers, two jobs: the outer one is lifted onto the column top in 3D, the
+                    inner one plays the entrance. Neither fights the button's own hover scale. */}
+                <span
+                  className="block"
+                  data-raise={raiseOf(item.h3_index)}
+                  data-lng={item.centroid[0]}
+                  data-lat={item.centroid[1]}
                 >
-                  {item.rank}
-                </button>
+                  <span className="bp-pop block" style={{ animationDelay: `${index * RANK_STAGGER_MS}ms` }}>
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        selectRecommendation(item);
+                      }}
+                      onMouseEnter={() => setHoveredRec(item.id)}
+                      onMouseLeave={() => setHoveredRec(null)}
+                      aria-label={`View recommendation ${item.rank}: ${item.business_name} in ${item.area_name}`}
+                      className={cx(
+                        "flex size-6 items-center justify-center border font-mono text-[11px] font-semibold shadow-float",
+                        "transition-transform duration-200 ease-bp hover:scale-110",
+                        active || hot ? "border-strong bg-signal text-ink" : "border-surface bg-ink text-surface",
+                        active && "scale-110",
+                      )}
+                    >
+                      {item.rank}
+                    </button>
+                  </span>
+                </span>
               </Marker>
             );
           })}
@@ -460,67 +670,71 @@ export default function CityMapCanvas({
             existing={calloutItem.scores.existing_count}
             gap={calloutItem.scores.gap}
             note={calloutItem.area_name}
-            side={calloutSide}
+            side={calloutPlacement.side}
+            rise={calloutPlacement.rise}
+            hidden={moving}
+            raise={calloutRaise}
           />
         )}
       </BlueprintMap>
 
-      <MapHud layerLabel={layerLabel} loading={layerLoading} hover={hover} defaultOpen={!compact} />
-      {!compact && <MapLegend visible={Boolean(activeLayer)} />}
+      <MapHud
+        layerLabel={layerLabel}
+        loading={layerLoading}
+        pointer={pointer}
+        defaultOpen={!compact}
+        legendView={compact && legendVisible ? legendView : null}
+        onLayoutChange={bumpSettled}
+      />
+      {!compact && <MapLegend visible={legendVisible} view={legendView} />}
+
+      {showEmptyPrompt && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-8 z-10 flex justify-center px-4">
+          <div className="pointer-events-auto flex max-w-[440px] items-center gap-3 border border-strong bg-surface/95 px-3.5 py-2.5 shadow-float backdrop-blur-[2px]">
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] font-semibold text-ink">Ready to explore {cityMeta().label}</p>
+              <p className="text-[12px] leading-snug text-ink-2">
+                Set your budget on the left, or try Mr. A&apos;s Rp50M example to light up the map.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                applyMrAPreset();
+                void run();
+              }}
+            >
+              <Play aria-hidden size={12} strokeWidth={1.75} />
+              Try example
+            </Button>
+          </div>
+        </div>
+      )}
 
       {layerError && (
         <div className="absolute left-1/2 top-3 z-10 -translate-x-1/2 border border-avoid/50 bg-surface px-3 py-1.5 text-[12.5px] text-avoid shadow-float">
-          Could not load the map layer. The ranked list is unaffected.
+          Could not load the map overlay. Your ranked list is unaffected.
         </div>
       )}
 
       {pinMode && (
-        <div className="absolute left-1/2 top-3 z-10 -translate-x-1/2 border border-blueprint bg-surface px-3 py-1.5 font-mono text-[11.5px] text-blueprint shadow-float">
-          Click the map to drop your home pin
+        <div className="absolute left-1/2 top-3 z-10 -translate-x-1/2 border border-blueprint bg-surface px-3 py-1.5 text-[12.5px] font-medium text-blueprint shadow-float">
+          Click anywhere on the map to pin your home
         </div>
       )}
 
       {mode === "inspect_point" && !inspectPoint && !pinMode && (
-        <div className="absolute left-1/2 top-3 z-10 -translate-x-1/2 border border-strong bg-surface px-3 py-1.5 font-mono text-[11.5px] text-ink shadow-float">
-          Click any point to inspect it
+        <div className="absolute left-1/2 top-3 z-10 -translate-x-1/2 border border-strong bg-surface px-3 py-1.5 text-[12.5px] font-medium text-ink shadow-float">
+          Click any spot on the map to see what fits there
         </div>
       )}
 
-      {hover && (crosshair || hover.cell || hover.anchor) && (
-        <div
-          className="pointer-events-none absolute z-20 border border-strong bg-surface px-2 py-1.5 font-mono text-[11px] leading-tight shadow-float"
-          style={
-            hover.flip
-              ? { right: `calc(100% - ${hover.x - 14}px)`, top: hover.y + 14 }
-              : { left: hover.x + 14, top: hover.y + 14 }
-          }
-        >
-          {hover.anchor ? (
-            <>
-              <p className="text-blueprint">ANCHOR · {hover.anchor.type.toUpperCase()}</p>
-              <p className="max-w-[220px] font-sans text-[12px] text-ink">{hover.anchor.name}</p>
-            </>
-          ) : crosshair ? (
-            <>
-              <p className="text-ink-3">LAT / LNG</p>
-              <p className="text-ink">{formatCoord(hover.lat, hover.lng, 5)}</p>
-              <p className="mt-1 text-ink-3">H3</p>
-              <p className="text-ink">{hover.h3}</p>
-            </>
-          ) : hover.cell ? (
-            <>
-              <p className="font-sans text-[12px] font-medium text-ink">{hover.cell.area_name}</p>
-              <p className="mt-0.5 text-ink">
-                FEAS {hover.cell.feasibility} · GAP {formatSigned(hover.cell.gap)}
-              </p>
-              <p className="text-ink-2">
-                EXP {formatDecimal(hover.cell.expected_count)} / EXIST {hover.cell.existing_count}
-              </p>
-              {!hover.cell.eligible && <p className="mt-0.5 text-ink-3">below feasibility threshold</p>}
-            </>
-          ) : null}
-        </div>
-      )}
+      <MapTooltip
+        store={pointer}
+        suspended={moving}
+        aim={pinMode ? "pin" : mode === "inspect_point" ? "check" : null}
+      />
     </div>
   );
 }

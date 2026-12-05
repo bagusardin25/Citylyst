@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 function subscribeTo(query: string) {
   return (onChange: () => void) => {
@@ -32,6 +32,32 @@ export function useMounted(): boolean {
     () => true,
     () => false,
   );
+}
+
+/**
+ * Keeps a value mounted long enough to fade both ways. `shown` turns true a frame
+ * after the value arrives (so there is a hidden state to fade in from) and false as
+ * soon as it leaves; the value itself lingers for `ms` so the fade-out has something to draw.
+ * `target` must be referentially stable between renders.
+ */
+export function useFade<T>(target: T | null, ms: number): { value: T | null; shown: boolean } {
+  const [state, setState] = useState<{ value: T | null; shown: boolean }>({ value: null, shown: false });
+
+  useEffect(() => {
+    if (target) {
+      // Swapping one value for another keeps whatever visibility is already on screen.
+      setState((current) => ({ value: target, shown: current.value ? current.shown : false }));
+      let frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => setState({ value: target, shown: true }));
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    setState((current) => (current.shown ? { ...current, shown: false } : current));
+    const timer = setTimeout(() => setState({ value: null, shown: false }), ms);
+    return () => clearTimeout(timer);
+  }, [target, ms]);
+
+  return state;
 }
 
 /** Desktop three-column layout kicks in at 1024px. */

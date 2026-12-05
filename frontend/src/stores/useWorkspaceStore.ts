@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { Basemap } from "@/components/map/BlueprintMap";
 import { ApiError, api } from "@/lib/api/client";
 import { cityMeta, currentCity } from "@/lib/city";
 import { playSfx, setSfxEnabled } from "@/lib/sound/sfx";
@@ -41,9 +42,13 @@ interface WorkspaceState {
   mode: AppMode;
   view3d: boolean;
   sfxEnabled: boolean;
+  /** The coloured hexagon layer; turned off to read the street map underneath. */
+  showCells: boolean;
   showCompetitors: boolean;
   showAnchors: boolean;
   showPeers: boolean;
+  /** What is drawn under the data layers: the street atlas or aerial imagery. */
+  basemap: Basemap;
 
   // Composer
   queryText: string;
@@ -67,6 +72,8 @@ interface WorkspaceState {
 
   // Map + selection
   heatmapBusinessId: string | null;
+  /** Bumped when a search brings a different hexagon layer to the map, so it sweeps in. */
+  cellRevealNonce: number;
   selected: RecommendationItem | null;
   selecting: boolean;
   hoveredRecId: string | null;
@@ -78,7 +85,8 @@ interface WorkspaceState {
   setMode: (mode: AppMode) => void;
   toggle3d: () => void;
   toggleSfx: () => void;
-  setLayer: (layer: "showCompetitors" | "showAnchors" | "showPeers", value: boolean) => void;
+  setLayer: (layer: "showCells" | "showCompetitors" | "showAnchors" | "showPeers", value: boolean) => void;
+  setBasemap: (basemap: Basemap) => void;
 
   setQueryText: (text: string) => void;
   setBudget: (idr: number) => void;
@@ -130,7 +138,13 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     if (action.type === "fly_to" && action.target) {
       get().flyTo(action.target, action.zoom ?? cityMeta().zoom);
     } else if (action.type === "highlight_cells") {
-      if (action.business_id) set({ heatmapBusinessId: action.business_id });
+      // Re-running a search for the layer already on the map leaves it alone: nothing new arrives.
+      if (action.business_id && action.business_id !== get().heatmapBusinessId) {
+        set((state) => ({
+          heatmapBusinessId: action.business_id,
+          cellRevealNonce: state.cellRevealNonce + 1,
+        }));
+      }
     } else if (action.type === "show_peers" && action.target && action.h3_cells) {
       set({ peerFlash: { origin: action.target, cells: action.h3_cells } });
     }
@@ -207,9 +221,11 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     mode: "recommend",
     view3d: false,
     sfxEnabled: false,
+    showCells: true,
     showCompetitors: true,
     showAnchors: true,
     showPeers: false,
+    basemap: "map",
 
     queryText: "",
     budgetIdr: 50_000_000,
@@ -229,6 +245,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     openStepId: null,
 
     heatmapBusinessId: null,
+    cellRevealNonce: 0,
     selected: null,
     selecting: false,
     hoveredRecId: null,
@@ -267,6 +284,11 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       playSfx("tick");
     },
     setLayer: (layer, value) => set({ [layer]: value } as Pick<WorkspaceState, typeof layer>),
+    setBasemap: (basemap) => {
+      if (basemap === get().basemap) return;
+      playSfx("tick");
+      set({ basemap });
+    },
 
     setQueryText: (queryText) => set({ queryText }),
     setBudget: (budgetIdr) => set({ budgetIdr }),
@@ -380,7 +402,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
           if (businessOverride) get().flyTo(item.centroid, 14.4, 15);
         }
       } catch {
-        set({ notice: "Could not load that hexagon. Try again." });
+        set({ notice: "Could not load that neighborhood. Try again." });
       } finally {
         set({ selecting: false });
       }
