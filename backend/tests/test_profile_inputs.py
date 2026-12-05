@@ -142,3 +142,22 @@ def test_home_pin_never_reaches_the_llm(region):
 def test_profile_targets_are_validated():
     body = {"h3_index": "x", "business_id": "laundry", "budget_idr": 1, "profile": {"payback_months": 2}}
     assert TestClient(app).post("/cities/surabaya/dossier", json=body).status_code == 422
+
+
+def test_fit_says_what_it_was_judged_on():
+    bt = {
+        "id": "laundry",
+        "capital_idr": {"min": 10, "max": 20},
+        "skill": None,
+        "time_need": "full_time",
+        "risk_class": "low",
+        "assets_required": [],
+    }
+    # No profile: a good fit only means the start-up capital fits, and the result says so.
+    budget_only = engine.user_fit(bt, UserProfile(), 100)
+    assert budget_only["level"] == "good_fit" and budget_only["basis"] == "budget"
+    assert any("Add your profile" in r for r in budget_only["reasons"])
+    for profile in (UserProfile(time="full_time"), UserProfile(risk="low"), UserProfile(assets=["owns_motorbike"])):
+        judged = engine.user_fit(bt, profile, 100)
+        assert judged["basis"] == "profile"
+        assert not any("Add your profile" in r for r in judged["reasons"])

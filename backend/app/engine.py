@@ -226,9 +226,14 @@ def user_fit(bt: dict, profile: UserProfile, budget_idr: float) -> dict:
         elif diff > 0:
             reasons.append("Slightly riskier than your stated tolerance.")
 
-    if not profile.time and not profile.risk and not profile.skills:
+    profile_given = bool(profile.time or profile.risk or profile.skills or profile.assets)
+    if not profile_given:
         reasons.append("Add your profile for a personal fit check.")
-    return {"level": ("good_fit", "conditional_fit", "low_fit")[tier], "reasons": reasons}
+    return {
+        "level": ("good_fit", "conditional_fit", "low_fit")[tier],
+        "reasons": reasons,
+        "basis": "profile" if profile_given else "budget",
+    }
 
 
 def count_in_catchment(region: RegionData, cls: str, cell: str, k: int) -> int:

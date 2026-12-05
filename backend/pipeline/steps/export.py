@@ -217,7 +217,8 @@ def _readiness(
     region: Region, holdout: dict, coverage: list[dict], scores: pd.DataFrame, spatial_cv: dict | None = None
 ) -> dict:
     scoped = [r for r in coverage if r["in_hackathon_scope"]]
-    ready_types = [r["business_id"] for r in scoped if r["status"] == "ready"]
+    # Display names: the reasons are shown to people as they are (the limited-data banner).
+    ready_types = [r.get("name") or r["business_id"] for r in scoped if r["status"] == "ready"]
     metrics = {
         "lift_vs_population": holdout["headline"]["lift_vs_population"],
         # Reported, not yet a rule: the stricter spatial block CV lift (see methodology.spatial_cv).
