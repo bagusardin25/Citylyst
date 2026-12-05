@@ -34,6 +34,7 @@ export function HexCallout({
   note,
   side = "right",
   rise = "up",
+  shift = 0,
   hidden = false,
   raise,
 }: {
@@ -45,6 +46,8 @@ export function HexCallout({
   note?: string;
   side?: "left" | "right";
   rise?: "up" | "down";
+  /** Pixels the card slides back toward the hexagon when the full leader run does not fit. */
+  shift?: number;
   hidden?: boolean;
   /** The cell's column elevation. With it, the 3D map lifts the call-out onto the column top. */
   raise?: number;
@@ -100,9 +103,13 @@ export function HexCallout({
               down ? "bottom-0" : "top-0",
               revealed ? "bp-fade-up" : "opacity-0",
             )}
-            style={{ ...(left ? { right: LEADER_W } : { left: LEADER_W }), animationDelay: `${CARD_DELAY_MS}ms` }}
+            style={{
+              ...(left ? { right: LEADER_W - shift } : { left: LEADER_W - shift }),
+              animationDelay: `${CARD_DELAY_MS}ms`,
+            }}
           >
-            <p className="mono-label truncate text-signal-text">{title}</p>
+            {/* Two lines rather than an ellipsis: "#1 · TOKO KELONTONG (GROCERY)" loses the word that explains it. */}
+            <p className="mono-label line-clamp-2 break-words text-signal-text">{title}</p>
             <p className="mt-0.5 font-mono text-[11.5px] leading-tight text-ink">
               {existing} here · ~{formatDecimal(expected)} typical
             </p>

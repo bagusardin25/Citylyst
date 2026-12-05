@@ -4,6 +4,7 @@ import {
   CALLOUT_H,
   CALLOUT_W,
   DEFAULT_CALLOUT_PLACEMENT,
+  EDGE_GAP,
   LEADER_W,
   cardBox,
   chooseCalloutPlacement,
@@ -110,5 +111,39 @@ describe("the card's rectangle", () => {
     const down = cardBox(anchor, { side: "right", rise: "down" });
     assert.equal(anchor.y - up.top, down.bottom - anchor.y);
     assert.equal(anchor.y - up.bottom, down.top - anchor.y);
+  });
+});
+
+describe("on a phone, where no corner has room for the whole leader line", () => {
+  // 375 px wide, the results sheet covering the lower half.
+  const phone: Box = { left: 0, top: 0, right: 375, bottom: 330 };
+
+  test("the card slides back toward the hexagon and stays whole on the map", () => {
+    for (let x = 0; x <= phone.right; x += 15) {
+      const anchor = { x, y: 220 };
+      const chosen = chooseCalloutPlacement(anchor, phone, []);
+      const card = cardBox(anchor, chosen);
+      assert.ok(card.left >= phone.left && card.right <= phone.right, `at x ${x} the card spans ${card.left}–${card.right}`);
+      assert.ok((chosen.shift ?? 0) <= LEADER_W, `at x ${x} the card slid past the hexagon`);
+    }
+  });
+
+  test("mid-screen, the slide is just what the edge needs", () => {
+    const anchor = { x: 187, y: 220 };
+    const chosen = chooseCalloutPlacement(anchor, phone, []);
+    const card = cardBox(anchor, chosen);
+    assert.ok((chosen.shift ?? 0) > 0);
+    // It stops a few pixels short of the edge rather than touching it.
+    assert.ok(card.right === phone.right - EDGE_GAP || card.left === phone.left + EDGE_GAP, `${card.left}–${card.right}`);
+  });
+
+  test("with room for the whole line, the card does not slide", () => {
+    for (const [x, y] of [
+      [400, 300],
+      [700, 300],
+      [400, 40],
+    ]) {
+      assert.equal(chooseCalloutPlacement({ x, y }, map, []).shift ?? 0, 0, `at ${x},${y}`);
+    }
   });
 });

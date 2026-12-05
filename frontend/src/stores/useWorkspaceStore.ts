@@ -22,6 +22,8 @@ export interface CameraCommand {
   zoom: number;
   /** Extra bearing applied on top of the current 2D/3D pose. */
   bearing?: number;
+  /** Places to frame: the map works out centre and zoom from its own size (see fitView). */
+  fit?: LngLat[];
   nonce: number;
 }
 
@@ -111,6 +113,8 @@ interface WorkspaceState {
   selectCell: (h3Index: string, businessOverride?: string) => Promise<void>;
   setHoveredRec: (id: string | null) => void;
   flyTo: (center: LngLat, zoom: number, bearing?: number) => void;
+  /** Fly to where every one of these places is in view. */
+  frameResults: (points: LngLat[]) => void;
   resetCamera: () => void;
   openCompare: (a: RecommendationItem, b: RecommendationItem) => void;
   closeCompare: () => void;
@@ -194,6 +198,9 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
               peerFlash: null,
               heatmapBusinessId: result.heatmap_business_id ?? get().heatmapBusinessId,
             });
+            // Frame the leads so their markers can be told apart: left at the opening zoom, leads in
+            // one town of a large regency (Lumajang) pile up. A checked spot already has the camera on it.
+            if (request.mode !== "inspect_point") get().frameResults(result.recommendations.map((r) => r.centroid));
             playSfx("ready");
           } else {
             set({ runStatus: "error", runError: event.data.message });
@@ -271,6 +278,10 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         compare: null,
         inspectPoint: null,
         showPeers: false,
+        // The map shows what the new form is about: the business already picked for Find a spot,
+        // otherwise nothing until a run brings its own layer. A layer left from the last mode
+        // ("Barbershop · room to open" over an empty Recommend form) reads as part of the new one.
+        heatmapBusinessId: mode === "find_location" ? get().findBusinessId : null,
       });
     },
     toggle3d: () => {
@@ -409,6 +420,9 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     },
     setHoveredRec: (hoveredRecId) => set({ hoveredRecId }),
     flyTo: (center, zoom, bearing) => set({ camera: { center, zoom, bearing, nonce: ++cameraNonce } }),
+    frameResults: (points) => {
+      if (points.length > 0) set({ camera: { center: points[0], zoom: cityMeta().zoom, fit: points, nonce: ++cameraNonce } });
+    },
     resetCamera: () => get().flyTo(cityMeta().center, cityMeta().zoom),
     openCompare: (a, b) => set({ compare: [a, b] }),
     closeCompare: () => set({ compare: null }),

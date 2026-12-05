@@ -13,6 +13,7 @@ import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { AnchorPoint, BusinessType, HexCell, LngLat, PoiPoint } from "@/types/citylyst";
 import { BlueprintMap } from "./BlueprintMap";
 import { DEFAULT_CALLOUT_PLACEMENT, chooseCalloutPlacement, type CalloutPlacement } from "./calloutPlacement";
+import { fitView } from "./fitView";
 import { CALLOUT_Z, HexCallout } from "./HexCallout";
 import { MapHud, MapLegend, type LegendView } from "./MapHud";
 import { columnOpacityFor, edgeOpacityFor, elevationScaleFor, fillOpacityFor, flightDurationMs } from "./mapMath";
@@ -43,6 +44,10 @@ import {
 /** The tilt and turn between the flat map and the 3D view. */
 const POSE_MS = 900;
 const PITCH_3D = 50;
+/* Framing results (fitView): close enough to tell the markers apart, never so close the area is lost. */
+const FIT_MAX_ZOOM = 13.6;
+const FIT_PADDING = 96;
+const FIT_PADDING_COMPACT = 44;
 const BEARING_3D = -14;
 const PEER_FADE_MS = 300;
 /** Rank markers arrive one after another, best first. */
@@ -196,13 +201,26 @@ export default function CityMapCanvas({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !camera) return;
+    // The sheet rests at 52dvh, so that much of the map's lower edge is covered.
+    const coveredBottom = compact ? Math.round(window.innerHeight * 0.52) : 0;
+    const container = map.getContainer();
+    const framed = camera.fit
+      ? fitView(camera.fit, {
+          width: container.clientWidth,
+          height: container.clientHeight,
+          coveredBottom,
+          // Room for the markers themselves and the panels floating over the map.
+          padding: compact ? FIT_PADDING_COMPACT : FIT_PADDING,
+          maxZoom: FIT_MAX_ZOOM,
+          minZoom: cityMeta().zoom - 1.5,
+        })
+      : null;
     const pose = {
-      center: camera.center,
-      zoom: compact ? camera.zoom - 0.6 : camera.zoom,
+      center: framed ? framed.center : camera.center,
+      zoom: framed ? framed.zoom : compact ? camera.zoom - 0.6 : camera.zoom,
       pitch: view3d ? PITCH_3D : 0,
       bearing: (view3d ? BEARING_3D : 0) + (view3d ? (camera.bearing ?? 0) : 0),
-      // The sheet rests at 52dvh, so that much of the map's lower edge is covered.
-      padding: { top: 0, left: 0, right: 0, bottom: compact ? Math.round(window.innerHeight * 0.52) : 0 },
+      padding: { top: 0, left: 0, right: 0, bottom: coveredBottom },
     };
     if (settleTimer.current) clearTimeout(settleTimer.current);
     // A flight carries its own tilt and turn, so it takes over from a pending 2D/3D correction.
@@ -557,7 +575,11 @@ export default function CityMapCanvas({
       { left: 0, top: 0, right: frame.width, bottom: frame.height - sheet },
       obstacles,
     );
-    setCalloutPlacement((current) => (current.side === next.side && current.rise === next.rise ? current : next));
+    setCalloutPlacement((current) =>
+      current.side === next.side && current.rise === next.rise && (current.shift ?? 0) === (next.shift ?? 0)
+        ? current
+        : next,
+    );
   }, [calloutItem, calloutRaise, columnScale, compact, mapReady, settled]);
 
   const layerLabel = activeBusiness
@@ -672,6 +694,7 @@ export default function CityMapCanvas({
             note={calloutItem.area_name}
             side={calloutPlacement.side}
             rise={calloutPlacement.rise}
+            shift={calloutPlacement.shift}
             hidden={moving}
             raise={calloutRaise}
           />
