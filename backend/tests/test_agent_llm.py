@@ -12,7 +12,7 @@ import openai
 import pytest
 
 from app.agent import llm as llm_module
-from app.agent import orchestrator, verifier
+from app.agent import orchestrator, prompts, verifier
 from app.agent.llm import LLM, Completion, LLMUnavailable, Provider, ToolCall
 from app.schemas import AgentRunRequest, UserProfile
 from app.store import get_regions
@@ -62,6 +62,9 @@ class FakeLLM:
     def __init__(self, *script):
         self.script = list(script)
         self.calls: list[dict] = []
+
+    def for_run(self):
+        return self
 
     async def complete(self, messages, tools=None, tool_choice=None, deadline=None) -> Completion:
         self.calls.append({"messages": [dict(m) for m in messages], "tool_choice": tool_choice})
@@ -188,6 +191,65 @@ def test_persistent_invented_numbers_fall_back_to_template(region):
     assert syn["origin"] == "template"
 
 
+# --------------------------------------------------------------------------------------- language
+def _indonesian_narrative(messages) -> str:
+    data = _data(messages)
+    similar = next(s for s in data["steps"] if s["tool"] == "get_similar_areas")
+    raw = similar["raw_output"]
+    return (
+        f"Lead terkuat ada di {raw['area_name']}: area serupa rata-rata punya {raw['peer_avg_existing']} dan "
+        f"{raw['existing_count']} yang beroperasi di sini [{similar['step']}]. Zonasi tidak bisa dicek."
+    )
+
+
+INDONESIAN_QUERY = "Saya punya modal 50 juta, usaha apa yang cocok dibuka di sini?"
+
+
+@pytest.mark.parametrize(
+    ("text", "language"),
+    [
+        # Indonesian names and "Rp50 juta" in an English paragraph must not tip it over.
+        (
+            "The strongest lead is a kiloan laundry in Pakis, near Pasar Pakis and Rumah Sakit Dr. Soetomo: no "
+            "laundry is mapped within 500 m, while 8 of 12 similar areas have more. It fits your Rp50 juta budget.",
+            "English",
+        ),
+        (
+            "Lead terkuat adalah laundry kiloan di Pakis: tidak ada laundry yang terpetakan dalam 500 m, sementara "
+            "8 dari 12 area serupa memiliki lebih banyak pasokan. Modal Rp50 juta cukup untuk usaha ini.",
+            "Indonesian",
+        ),
+    ],
+)
+def test_narrative_language_is_read_from_its_function_words(text, language):
+    assert prompts.text_language(text) == language
+
+
+def test_wrong_language_triggers_one_retry(region):
+    fake = FakeLLM(_indonesian_narrative, _good_narrative)
+    syn = _run(region, fake)[-1]["data"]["synthesis"]
+    assert syn["origin"] == "llm" and syn["text"].startswith("The strongest lead")
+    assert "in English" in fake.calls[1]["messages"][-1]["content"]
+
+
+def test_persistent_wrong_language_falls_back_to_template(region):
+    syn = _run(region, FakeLLM(_indonesian_narrative, _indonesian_narrative))[-1]["data"]["synthesis"]
+    assert syn["origin"] == "template"
+
+
+def test_indonesian_query_keeps_an_indonesian_narrative(region):
+    fake = FakeLLM(_indonesian_narrative)
+    syn = _run(region, fake, query_text=INDONESIAN_QUERY)[-1]["data"]["synthesis"]
+    assert syn["origin"] == "llm" and len(fake.calls) == 1
+
+
+def test_english_narrative_for_an_indonesian_query_is_asked_again(region):
+    fake = FakeLLM(_good_narrative, _indonesian_narrative)
+    syn = _run(region, fake, query_text=INDONESIAN_QUERY)[-1]["data"]["synthesis"]
+    assert syn["origin"] == "llm" and syn["text"].startswith("Lead terkuat")
+    assert "in Indonesian" in fake.calls[1]["messages"][-1]["content"]
+
+
 def test_provider_outage_keeps_template(region):
     syn = _run(region, FakeLLM(lambda m: LLMUnavailable("down")))[-1]["data"]["synthesis"]
     assert syn["origin"] == "template"
@@ -281,6 +343,106 @@ def test_slow_provider_times_out_to_the_fallback():
     slow_provider.timeout_s = 2.1
     comp = asyncio.run(LLM([slow_provider, _provider("backup", working)]).complete([{"role": "user", "content": "x"}]))
     assert comp.provider == "backup"
+
+
+# ---------------------------------------------------------------------------- sharing the runs
+def _answering(name):
+    async def create(**_):
+        message = SimpleNamespace(content=name, tool_calls=None)
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=None)
+
+    return create
+
+
+def _shared_chain(share, primary=None):
+    sharer = _provider("sharer", _answering("sharer"))
+    sharer.share = share
+    first = _provider("primary", primary or _answering("primary"))
+    return LLM([first, sharer, _provider("backup", _answering("backup"))])
+
+
+def _leaders(chain, runs):
+    ask = [{"role": "user", "content": "hi"}]
+    return [asyncio.run(chain.for_run().complete(ask)).provider for _ in range(runs)]
+
+
+@pytest.mark.parametrize(
+    ("share", "leaders"),
+    [
+        (0.5, ["primary", "sharer", "primary", "sharer", "primary", "sharer"]),
+        (0.0, ["primary"] * 6),  # a pure backup never leads
+        (1.0, ["sharer"] * 6),
+        (0.25, ["primary", "primary", "primary", "sharer", "primary", "primary"]),
+    ],
+)
+def test_sharing_provider_leads_its_share_of_runs(share, leaders):
+    assert _leaders(_shared_chain(share), 6) == leaders
+
+
+def test_a_run_keeps_its_leader_for_every_call():
+    chain = _shared_chain(0.5)
+    ask = [{"role": "user", "content": "hi"}]
+    for leader in ("primary", "sharer"):
+        run = chain.for_run()
+        answered = [asyncio.run(run.complete(ask)).provider for _ in range(3)]
+        assert answered == [leader] * 3
+
+
+def test_the_two_leaders_back_each_other_up_before_the_last_resort():
+    async def broken(**_):
+        raise openai.APIConnectionError(request=httpx2.Request("POST", "https://example.invalid"))
+
+    ask = [{"role": "user", "content": "hi"}]
+    primary_down = _shared_chain(0.5, primary=broken)
+    assert asyncio.run(primary_down.for_run().complete(ask)).provider == "sharer"
+
+    sharer_down = _shared_chain(1.0)
+    sharer_down.providers[1].client.chat.completions.create = broken
+    assert asyncio.run(sharer_down.for_run().complete(ask)).provider == "primary"
+
+
+def test_the_label_stays_the_configured_chain_whoever_leads():
+    chain = _shared_chain(0.5)
+    label = chain.label
+    assert label == "primary:primary-model → sharer:sharer-model (leads 50% of runs) → backup:backup-model"
+    for _ in range(2):
+        chain.for_run()
+    assert chain.label == label  # the narrative cache is keyed on it
+
+
+# ------------------------------------------------------------------------------ provider settings
+def _settings(**values):
+    return llm_module.Settings(_env_file=None, agent_llm_enabled=True, **values)
+
+
+def test_deepseek_is_reached_at_its_own_address_with_thinking_off():
+    s = _settings(deepseek_api_key="test-key")
+    p = llm_module._provider(s, "deepseek", "some-model", s.llm_secondary_reasoning_effort, 0.5)
+    assert str(p.client.base_url).rstrip("/") == "https://api.deepseek.com"
+    assert p.share == 0.5
+    # With thinking on, DeepSeek refuses a tool conversation that leaves its reasoning text out.
+    assert p.extra == {"reasoning_effort": "none", "max_tokens": 1500}
+
+
+@pytest.mark.parametrize("missing", ["deepseek_api_key", "llm_secondary_model"])
+def test_chain_is_unchanged_until_deepseek_has_a_key_and_a_model(monkeypatch, missing):
+    values = {
+        "openai_api_key": "a",
+        "llm_primary_model": "m1",
+        "deepseek_api_key": "b",
+        "llm_secondary_model": "m2",
+        "openrouter_api_key": "c",
+        "llm_fallback_model": "m3",
+    }
+    monkeypatch.setattr(llm_module, "get_settings", lambda: _settings(**values))
+    llm_module.get_llm.cache_clear()
+    try:
+        assert llm_module.get_llm().label == "openai:m1 → deepseek:m2 (leads 50% of runs) → openrouter:m3"
+        monkeypatch.setattr(llm_module, "get_settings", lambda: _settings(**{**values, missing: ""}))
+        llm_module.get_llm.cache_clear()
+        assert llm_module.get_llm().label == "openai:m1 → openrouter:m3"
+    finally:
+        llm_module.get_llm.cache_clear()
 
 
 def test_context_markers_are_removed(region):

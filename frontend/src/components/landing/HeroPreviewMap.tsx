@@ -101,9 +101,17 @@ export default function HeroPreviewMap() {
   const layers = useMemo(
     () =>
       cells
-        ? [gapHexLayer({ cells, businessId: PREVIEW_BUSINESS, extruded: true, elevationScale: lift * 30 })]
+        ? [
+            gapHexLayer({
+              cells,
+              businessId: PREVIEW_BUSINESS,
+              extruded: true,
+              elevationScale: lift * 30,
+              motion: { animate: !reducedMotion, lifting: true },
+            }),
+          ]
         : [],
-    [cells, lift],
+    [cells, lift, reducedMotion],
   );
 
   return (
@@ -132,28 +140,28 @@ export default function HeroPreviewMap() {
         )}
       </BlueprintMap>
 
-      <div className="pointer-events-none absolute left-3 top-3 border border-hairline bg-surface/95 px-2 py-1.5">
-        <p className="mono-label text-ink-3">Fig. 1 · H3 res-9 · {cityMeta(cityId).label}</p>
-        <p className="font-mono text-[11.5px] text-ink">Opportunity gap · Laundry</p>
-        <p className="font-mono text-[10.5px] text-ink-3">height = feasibility · colour = gap</p>
+      <div className="pointer-events-none absolute left-3 top-3 border border-hairline bg-surface/95 px-2.5 py-1.5">
+        <p className="mono-label text-ink-3">{cityMeta(cityId).label} · 3D neighborhood map</p>
+        <p className="text-[12px] font-medium text-ink">Laundry — room to open</p>
+        <p className="text-[11px] text-ink-3">Taller = stronger demand · Orange = more room</p>
       </div>
 
       <div className="absolute bottom-3 left-3">
         {IS_FIXTURE ? (
-          <FixtureBadge label="Dev fixture · illustrative data" />
+          <FixtureBadge label="Sample preview data" />
         ) : (
-          <span className="mono-label border border-strong bg-surface px-1.5 py-0.5 text-ink">Live pilot data</span>
+          <span className="mono-label border border-strong bg-surface px-1.5 py-0.5 text-ink">Live city data</span>
         )}
       </div>
 
       {(!cells || !ready) && !failed && (
         <p className="mono-label bp-pulse absolute right-3 top-3 border border-hairline bg-surface px-1.5 py-1 text-ink-3">
-          Loading layer…
+          Loading map…
         </p>
       )}
       {failed && (
         <p className="absolute right-3 top-3 border border-avoid/50 bg-surface px-2 py-1 text-[12px] text-avoid">
-          Preview layer failed to load
+          Preview map could not load
         </p>
       )}
     </div>

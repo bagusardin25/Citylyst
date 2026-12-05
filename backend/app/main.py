@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncIterator
 from typing import get_args
 
@@ -29,12 +30,30 @@ from pipeline.vocabulary import load_vocabulary, normalized_business_types
 
 settings = get_settings()
 
+
+def _log_to_console() -> None:
+    """Print the app's own log lines next to uvicorn's: one line per agent run saying which LLM
+    provider answered, how many tokens it took and whether the narrative was accepted.
+
+    uvicorn sets up only its own loggers, so without a handler here everything below WARNING is dropped.
+    """
+    logger = logging.getLogger("citylyst")
+    if logger.handlers:  # a reload or a second import
+        return
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(levelname)s:     %(message)s"))
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+
+
+_log_to_console()
+
 app = FastAPI(
     title="Citylyst API",
     version="0.3.0",
     description="Spatial scoring engine and agent for Citylyst. Numbers come from the offline pipeline; "
-    "the agent narrates them with an LLM (OpenAI, OpenRouter fallback) whose numbers are checked against the "
-    "tool outputs, or with template text when no LLM is available.",
+    "the agent narrates them with an LLM (OpenAI and DeepSeek in turn, OpenRouter as fallback) whose numbers "
+    "are checked against the tool outputs, or with template text when no LLM is available.",
 )
 app.add_middleware(
     CORSMiddleware,

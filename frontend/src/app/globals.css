@@ -235,10 +235,40 @@ input[type="range"].bp-range:disabled {
   animation: bp-draw 700ms var(--ease-bp) both;
 }
 
+/* One-shot entrances. Both end on `transform: none`, so they leave hover transforms alone. */
+@keyframes bp-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.bp-fade-up {
+  animation: bp-fade-up 200ms var(--ease-bp) both;
+}
+
+@keyframes bp-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.bp-pop {
+  animation: bp-pop 220ms var(--ease-bp) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
+    animation-delay: 0s !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

@@ -1,3 +1,5 @@
+const IS_FIXTURE = process.env.NEXT_PUBLIC_DATA_MODE !== "live";
+
 /**
  * "Exploded blueprint": the four data layers stacked over one H3 cell, feeding
  * the similar-area model, which yields the two separate scores.
@@ -5,10 +7,20 @@
  */
 
 const LAYERS: { label: string; note: string; y: number; glyph: "grid" | "pop" | "anchor" | "poi" }[] = [
-  { label: "EXISTING BUSINESSES", note: "Overture · Foursquare OS · OSM, de-duplicated", y: 34, glyph: "poi" },
-  { label: "DEMAND ANCHORS", note: "campuses, stations, markets, hospitals", y: 98, glyph: "anchor" },
-  { label: "POPULATION GRID", note: "WorldPop, calibrated to BPS totals", y: 162, glyph: "pop" },
-  { label: "H3 GRID · RES 9", note: "≈175 m hexagons, ≈3,200 per city", y: 226, glyph: "grid" },
+  {
+    label: "EXISTING SHOPS",
+    note: IS_FIXTURE ? "Overture · Foursquare OS · OSM, merged" : "Overture · OpenStreetMap, de-duplicated",
+    y: 34,
+    glyph: "poi",
+  },
+  { label: "CROWD PULLERS", note: "campuses, stations, markets, hospitals", y: 98, glyph: "anchor" },
+  {
+    label: "POPULATION MAP",
+    note: IS_FIXTURE ? "WorldPop, calibrated to BPS totals" : "Meta HRSL 30 m, calibrated to BPS totals",
+    y: 162,
+    glyph: "pop",
+  },
+  { label: "NEIGHBORHOOD GRID", note: "~175 m H3 cells, ~3,100+ per city", y: 226, glyph: "grid" },
 ];
 
 function Plane({ y, glyph }: { y: number; glyph: (typeof LAYERS)[number]["glyph"] }) {

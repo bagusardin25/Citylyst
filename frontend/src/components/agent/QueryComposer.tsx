@@ -12,6 +12,7 @@ import { ProfileIntake, profileSummary } from "./ProfileIntake";
 
 const BUDGET_MIN = 5;
 const BUDGET_MAX = 250;
+const BUDGET_PRESETS = [25, 50, 100];
 
 function rangeFill(value: number, min: number, max: number): React.CSSProperties {
   return { ["--fill" as string]: `${((value - min) / (max - min)) * 100}%` };
@@ -26,7 +27,7 @@ function BudgetField() {
     <div>
       <div className="flex items-baseline justify-between">
         <label htmlFor={id} className="mono-label text-ink-3">
-          Budget (start-up capital)
+          Starting budget
         </label>
         <span className="font-mono text-[11px] text-ink-3">{formatUsdApprox(budgetIdr)}</span>
       </div>
@@ -51,7 +52,7 @@ function BudgetField() {
         </div>
         <input
           type="range"
-          aria-label="Budget in million rupiah"
+          aria-label="Starting budget in million rupiah"
           min={BUDGET_MIN}
           max={BUDGET_MAX}
           step={5}
@@ -60,6 +61,26 @@ function BudgetField() {
           className="bp-range"
           style={rangeFill(Math.min(BUDGET_MAX, Math.max(BUDGET_MIN, millions)), BUDGET_MIN, BUDGET_MAX)}
         />
+      </div>
+      <div className="mt-1.5 flex items-center gap-1.5">
+        {BUDGET_PRESETS.map((preset) => {
+          const active = Math.round(millions) === preset;
+          return (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => setBudget(preset * 1e6)}
+              className={cx(
+                "rounded-bp border px-2 py-0.5 font-mono text-[11px] transition-colors duration-200 ease-bp",
+                active
+                  ? "border-strong bg-ink text-surface"
+                  : "border-hairline bg-surface text-ink-2 hover:border-strong hover:text-ink",
+              )}
+            >
+              Rp{preset}M
+            </button>
+          );
+        })}
       </div>
     </div>
   );
@@ -77,7 +98,7 @@ function HomeField() {
 
   return (
     <div>
-      <MonoLabel as="p">Near home (optional)</MonoLabel>
+      <MonoLabel as="p">Stay close to home (optional)</MonoLabel>
       <div className="mt-1 flex items-center gap-2">
         <Button
           size="sm"
@@ -87,7 +108,7 @@ function HomeField() {
           className={cx(pinMode && "border-blueprint text-blueprint")}
         >
           <MapPin aria-hidden size={13} strokeWidth={1.5} />
-          {pinMode ? "Click the map…" : home ? "Move pin" : "Pin home on map"}
+          {pinMode ? "Tap anywhere on map…" : home ? "Move home pin" : "Pin home on map"}
         </Button>
         {home && (
           <>
@@ -108,7 +129,7 @@ function HomeField() {
       <div className={cx("mt-2", !home && "opacity-60")}>
         <div className="flex items-baseline justify-between">
           <label htmlFor={id} className="text-[12px] text-ink-2">
-            Max distance from home
+            Max travel distance
           </label>
           <span className="font-mono text-[12px] text-ink">{maxDistanceKm} km</span>
         </div>
@@ -124,7 +145,7 @@ function HomeField() {
           className="bp-range"
           style={rangeFill(maxDistanceKm, 1, 10)}
         />
-        {!home && <p className="text-[11.5px] text-ink-3">Drop a home pin to limit results by distance.</p>}
+        {!home && <p className="text-[11.5px] text-ink-3">Drop a home pin to search only nearby neighborhoods.</p>}
       </div>
     </div>
   );
@@ -142,8 +163,10 @@ function ProfileDisclosure() {
         aria-expanded={open}
         className="flex min-h-8 w-full items-center gap-2 text-left"
       >
-        <span className="mono-label text-ink">Quick profile</span>
-        <span className="min-w-0 flex-1 truncate text-[12px] text-ink-3">{summary || "optional"}</span>
+        <span className="mono-label text-ink">Personalize results</span>
+        <span className="min-w-0 flex-1 truncate text-[12px] text-ink-3">
+          {summary || "optional — skills, time & risk"}
+        </span>
         <ChevronDown
           aria-hidden
           size={14}
@@ -168,7 +191,7 @@ function RunButton({ label, disabled }: { label: string; disabled?: boolean }) {
     return (
       <Button variant="secondary" className="w-full" onClick={cancelRun}>
         <Square aria-hidden size={12} strokeWidth={1.75} />
-        Stop run
+        Stop search
       </Button>
     );
   }
@@ -258,7 +281,7 @@ function RecommendForm({ city }: { city: CityProfile | null }) {
       <ProfileDisclosure />
 
       <div className="space-y-2 pt-0.5">
-        <RunButton label="Run analysis" disabled={budgetIdr <= 0} />
+        <RunButton label="Find opportunities" disabled={budgetIdr <= 0} />
         <Chip
           pressed={false}
           className="w-full justify-center"
@@ -268,7 +291,7 @@ function RecommendForm({ city }: { city: CityProfile | null }) {
             void useWorkspaceStore.getState().run();
           }}
         >
-          Try the {MR_A_PRESET.label} scenario
+          Try {MR_A_PRESET.label} example
         </Chip>
       </div>
     </div>
@@ -287,12 +310,12 @@ function InspectForm({ city }: { city: CityProfile | null }) {
   return (
     <div className="space-y-3">
       <p className="text-[13px] leading-snug text-ink-2">
-        Have a shop-house, garage or empty lot? <span className="font-medium text-ink">Click that point on the map</span>{" "}
-        and the agent ranks which business types fit it best.
+        Have a shop-house, garage, or empty lot? <span className="font-medium text-ink">Click that spot on the map</span>{" "}
+        to see which businesses fit it best.
       </p>
       <div>
         <label htmlFor={id} className="mono-label text-ink-3">
-          Jump to area
+          Jump to neighborhood
         </label>
         <select
           id={id}
@@ -304,7 +327,7 @@ function InspectForm({ city }: { city: CityProfile | null }) {
           className="mt-1 block h-9 w-full rounded-bp border border-hairline bg-surface px-2 text-[13px] text-ink focus:border-strong"
         >
           <option value="" disabled>
-            Choose a district…
+            Choose a neighborhood…
           </option>
           {areas.map((area) => (
             <option key={area.name} value={area.name}>
@@ -318,7 +341,7 @@ function InspectForm({ city }: { city: CityProfile | null }) {
       {inspectPoint && (
         <Button variant="secondary" className="w-full" onClick={() => void inspectAt(inspectPoint)}>
           <Play aria-hidden size={13} strokeWidth={1.75} />
-          Re-inspect this point
+          Check this spot again
         </Button>
       )}
     </div>
@@ -334,11 +357,12 @@ function FindForm({ businessTypes }: { businessTypes: BusinessType[] }) {
   return (
     <div className="space-y-3">
       <p className="text-[13px] leading-snug text-ink-2">
-        Already know what you want to open? Pick it and the map switches to that business&apos;s gap layer.
+        Already know what you want to open? Pick a business to see where demand is strong and room is still open.
       </p>
       <div role="group" aria-label="Business type" className="grid grid-cols-2 gap-1.5">
         {businessTypes.map((b) => {
           const active = b.id === findBusinessId;
+          const styleHint = b.competition_pattern === "clustered" ? "thrives in hubs" : "less rivalry better";
           return (
             <button
               key={b.id}
@@ -353,7 +377,7 @@ function FindForm({ businessTypes }: { businessTypes: BusinessType[] }) {
             >
               <span className="block text-[12.5px] font-medium leading-tight">{b.short_name}</span>
               <span className={cx("block font-mono text-[10px]", active ? "text-surface/70" : "text-ink-3")}>
-                from {formatIdr(b.capital_min_idr).replace("IDR ", "")} · {b.competition_pattern}
+                from {formatIdr(b.capital_min_idr).replace("IDR ", "")} · {styleHint}
               </span>
             </button>
           );
@@ -387,21 +411,21 @@ export function QueryComposer({
   }, [mode, runStatus]);
 
   const title =
-    mode === "recommend" ? "What should I open?" : mode === "inspect_point" ? "I have a spot here" : "Where to open it?";
+    mode === "recommend" ? "What should I open?" : mode === "inspect_point" ? "I have a spot here" : "Where should I open?";
 
   if (mode === "recommend" && collapsed && lastRequest) {
     const profile = profileSummary(lastRequest.profile);
     return (
-      <section aria-label="Query" className="border-b border-hairline px-3.5 py-3">
+      <section aria-label="Your search" className="border-b border-hairline px-3.5 py-3">
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
-            <MonoLabel as="p">Query</MonoLabel>
+            <MonoLabel as="p">Your search</MonoLabel>
             <p className="mt-0.5 font-mono text-[12.5px] leading-snug text-ink">
               {formatIdr(lastRequest.budget_idr)}{" "}
               <span className="text-ink-3">({formatUsdApprox(lastRequest.budget_idr)})</span> ·{" "}
               {cityMeta(lastRequest.city).label}
               {lastRequest.home
-                ? ` · ${homeLabel ?? "home pin"}, ≤ ${lastRequest.max_distance_km} km`
+                ? ` · ${homeLabel ?? "near home"}, within ${lastRequest.max_distance_km} km`
                 : ""}
             </p>
             {profile && <p className="mt-0.5 truncate text-[12px] text-ink-3">{profile}</p>}
@@ -416,10 +440,9 @@ export function QueryComposer({
   }
 
   return (
-    <section aria-label="Query" className="border-b border-hairline px-3.5 py-3.5">
+    <section aria-label="Your search" className="border-b border-hairline px-3.5 py-3.5">
       <div className="mb-2.5 flex items-center justify-between gap-2">
         <h2 className="text-[15px] font-semibold tracking-tight">{title}</h2>
-        <MonoLabel>{mode === "recommend" ? "Mode M1" : mode === "inspect_point" ? "Mode M3" : "Mode M2"}</MonoLabel>
       </div>
       {mode === "recommend" && <RecommendForm city={city} />}
       {mode === "inspect_point" && <InspectForm city={city} />}

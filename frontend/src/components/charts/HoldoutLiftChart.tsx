@@ -185,8 +185,8 @@ export function HoldoutLiftChart({
       )}
       <p className="mt-1 text-[12px] text-ink-3">
         {report.holdout_share_pct !== undefined
-          ? `Y axis: share of the hidden ${report.holdout_share_pct}% of businesses that fall inside the top-K% areas (Recall@K). Higher is better.`
-          : "Y axis: share of the businesses in held-out blocks that fall inside the top-K% of those blocks' areas (Recall@K). Higher is better."}
+          ? `Vertical axis: percentage of the hidden ${report.holdout_share_pct}% of real shops found inside our top-ranked areas (Recall@K). Higher is better.`
+          : "Vertical axis: percentage of real shops in held-out neighborhoods found inside our top-ranked areas (Recall@K). Higher is better."}
       </p>
     </div>
   );

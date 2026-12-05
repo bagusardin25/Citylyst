@@ -94,6 +94,9 @@ class Confidence(BaseModel):
 class UserFit(BaseModel):
     level: UserFitLevel
     reasons: list[str]
+    # What the level was judged on: "budget" when the person gave no profile (time, risk, skills, assets),
+    # so a good fit only means the start-up capital fits; "profile" otherwise.
+    basis: Literal["budget", "profile"] = "profile"
 
 
 class PeerCell(BaseModel):

@@ -78,7 +78,7 @@ export function PeerComparisonChart({
           </g>
         ))}
         <text x={W - PAD_R} y={H - 2} textAnchor="end" fontSize="9" fontFamily="var(--font-mono)" fill="var(--ink-muted)">
-          existing {businessLabel} in catchment →
+          nearby {businessLabel} shops →
         </text>
 
         {/* middle half of the peers (interquartile range) */}
@@ -103,7 +103,7 @@ export function PeerComparisonChart({
           fontFamily="var(--font-mono)"
           fill="var(--ink-primary)"
         >
-          PEER AVG {formatDecimal(comparable.peer_avg_existing)}
+          TYPICAL {formatDecimal(comparable.peer_avg_existing)}
         </text>
 
         {/* peers */}
@@ -151,14 +151,14 @@ export function PeerComparisonChart({
           stroke="var(--bg-surface)"
           strokeWidth="3"
         >
-          THIS AREA {existing}
+          HERE: {existing}
         </text>
       </svg>
 
       <figcaption className="mt-1 flex min-h-[18px] flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-ink-2">
         {hovered ? (
           <span className="font-mono text-ink">
-            {hovered.peer.area_name} · {hovered.peer.existing} existing
+            {hovered.peer.area_name} · {hovered.peer.existing} nearby
           </span>
         ) : (
           <>
@@ -168,7 +168,7 @@ export function PeerComparisonChart({
             </span>
             <span className="flex items-center gap-1">
               <span aria-hidden className="h-0 w-3 border-t-[1.5px] border-dashed border-blueprint" />
-              their average
+              typical average
             </span>
             {spread && (
               <span className="flex items-center gap-1">
@@ -178,7 +178,7 @@ export function PeerComparisonChart({
             )}
             <span className="flex items-center gap-1">
               <span aria-hidden className="size-2 rotate-45 border border-strong bg-signal" />
-              this area
+              this spot
             </span>
           </>
         )}

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { Basemap } from "@/components/map/BlueprintMap";
 import { ApiError, api } from "@/lib/api/client";
 import { cityMeta, currentCity } from "@/lib/city";
 import { playSfx, setSfxEnabled } from "@/lib/sound/sfx";
@@ -21,6 +22,8 @@ export interface CameraCommand {
   zoom: number;
   /** Extra bearing applied on top of the current 2D/3D pose. */
   bearing?: number;
+  /** Places to frame: the map works out centre and zoom from its own size (see fitView). */
+  fit?: LngLat[];
   nonce: number;
 }
 
@@ -41,9 +44,13 @@ interface WorkspaceState {
   mode: AppMode;
   view3d: boolean;
   sfxEnabled: boolean;
+  /** The coloured hexagon layer; turned off to read the street map underneath. */
+  showCells: boolean;
   showCompetitors: boolean;
   showAnchors: boolean;
   showPeers: boolean;
+  /** What is drawn under the data layers: the street atlas or aerial imagery. */
+  basemap: Basemap;
 
   // Composer
   queryText: string;
@@ -67,6 +74,8 @@ interface WorkspaceState {
 
   // Map + selection
   heatmapBusinessId: string | null;
+  /** Bumped when a search brings a different hexagon layer to the map, so it sweeps in. */
+  cellRevealNonce: number;
   selected: RecommendationItem | null;
   selecting: boolean;
   hoveredRecId: string | null;
@@ -78,7 +87,8 @@ interface WorkspaceState {
   setMode: (mode: AppMode) => void;
   toggle3d: () => void;
   toggleSfx: () => void;
-  setLayer: (layer: "showCompetitors" | "showAnchors" | "showPeers", value: boolean) => void;
+  setLayer: (layer: "showCells" | "showCompetitors" | "showAnchors" | "showPeers", value: boolean) => void;
+  setBasemap: (basemap: Basemap) => void;
 
   setQueryText: (text: string) => void;
   setBudget: (idr: number) => void;
@@ -103,6 +113,8 @@ interface WorkspaceState {
   selectCell: (h3Index: string, businessOverride?: string) => Promise<void>;
   setHoveredRec: (id: string | null) => void;
   flyTo: (center: LngLat, zoom: number, bearing?: number) => void;
+  /** Fly to where every one of these places is in view. */
+  frameResults: (points: LngLat[]) => void;
   resetCamera: () => void;
   openCompare: (a: RecommendationItem, b: RecommendationItem) => void;
   closeCompare: () => void;
@@ -130,7 +142,13 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     if (action.type === "fly_to" && action.target) {
       get().flyTo(action.target, action.zoom ?? cityMeta().zoom);
     } else if (action.type === "highlight_cells") {
-      if (action.business_id) set({ heatmapBusinessId: action.business_id });
+      // Re-running a search for the layer already on the map leaves it alone: nothing new arrives.
+      if (action.business_id && action.business_id !== get().heatmapBusinessId) {
+        set((state) => ({
+          heatmapBusinessId: action.business_id,
+          cellRevealNonce: state.cellRevealNonce + 1,
+        }));
+      }
     } else if (action.type === "show_peers" && action.target && action.h3_cells) {
       set({ peerFlash: { origin: action.target, cells: action.h3_cells } });
     }
@@ -180,6 +198,9 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
               peerFlash: null,
               heatmapBusinessId: result.heatmap_business_id ?? get().heatmapBusinessId,
             });
+            // Frame the leads so their markers can be told apart: left at the opening zoom, leads in
+            // one town of a large regency (Lumajang) pile up. A checked spot already has the camera on it.
+            if (request.mode !== "inspect_point") get().frameResults(result.recommendations.map((r) => r.centroid));
             playSfx("ready");
           } else {
             set({ runStatus: "error", runError: event.data.message });
@@ -207,9 +228,11 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     mode: "recommend",
     view3d: false,
     sfxEnabled: false,
+    showCells: true,
     showCompetitors: true,
     showAnchors: true,
     showPeers: false,
+    basemap: "map",
 
     queryText: "",
     budgetIdr: 50_000_000,
@@ -229,6 +252,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     openStepId: null,
 
     heatmapBusinessId: null,
+    cellRevealNonce: 0,
     selected: null,
     selecting: false,
     hoveredRecId: null,
@@ -254,6 +278,10 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         compare: null,
         inspectPoint: null,
         showPeers: false,
+        // The map shows what the new form is about: the business already picked for Find a spot,
+        // otherwise nothing until a run brings its own layer. A layer left from the last mode
+        // ("Barbershop · room to open" over an empty Recommend form) reads as part of the new one.
+        heatmapBusinessId: mode === "find_location" ? get().findBusinessId : null,
       });
     },
     toggle3d: () => {
@@ -267,6 +295,11 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       playSfx("tick");
     },
     setLayer: (layer, value) => set({ [layer]: value } as Pick<WorkspaceState, typeof layer>),
+    setBasemap: (basemap) => {
+      if (basemap === get().basemap) return;
+      playSfx("tick");
+      set({ basemap });
+    },
 
     setQueryText: (queryText) => set({ queryText }),
     setBudget: (budgetIdr) => set({ budgetIdr }),
@@ -380,13 +413,16 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
           if (businessOverride) get().flyTo(item.centroid, 14.4, 15);
         }
       } catch {
-        set({ notice: "Could not load that hexagon. Try again." });
+        set({ notice: "Could not load that neighborhood. Try again." });
       } finally {
         set({ selecting: false });
       }
     },
     setHoveredRec: (hoveredRecId) => set({ hoveredRecId }),
     flyTo: (center, zoom, bearing) => set({ camera: { center, zoom, bearing, nonce: ++cameraNonce } }),
+    frameResults: (points) => {
+      if (points.length > 0) set({ camera: { center: points[0], zoom: cityMeta().zoom, fit: points, nonce: ++cameraNonce } });
+    },
     resetCamera: () => get().flyTo(cityMeta().center, cityMeta().zoom),
     openCompare: (a, b) => set({ compare: [a, b] }),
     closeCompare: () => set({ compare: null }),

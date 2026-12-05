@@ -14,8 +14,8 @@ export const metadata: Metadata = {
 };
 
 const SECTIONS = [
-  { id: "scores", label: "Scores" },
-  { id: "holdout", label: "Holdout validation" },
+  { id: "scores", label: "How scores work" },
+  { id: "holdout", label: "Accuracy tests" },
   { id: "data", label: "Data & licences" },
   { id: "responsible-ai", label: "Responsible AI" },
 ];
@@ -109,14 +109,13 @@ export default function MethodologyPage() {
       <main>
         <header className="bp-grid border-b border-hairline">
           <div className="mx-auto max-w-[1180px] px-4 py-10 sm:px-6 lg:py-14">
-            <MonoLabel>Methodology · validation · responsible AI</MonoLabel>
+            <MonoLabel>How it works · accuracy · responsible AI</MonoLabel>
             <h1 className="mt-4 max-w-[18ch] text-[clamp(2.2rem,4.6vw,3.6rem)] font-bold leading-[1.0] tracking-[-0.035em]">
-              How the scores are made, and how we know they mean something.
+              How the scores are made, and how we test them.
             </h1>
             <p className="mt-5 max-w-[64ch] text-[16.5px] leading-relaxed text-ink-2">
-              Citylyst separates two jobs. Deterministic code turns open spatial data into scores. A language model
-              plans the steps, calls those tools and explains the result. This page documents the first part and
-              the limits of both.
+              Citylyst splits the work cleanly: transparent data models turn open city maps into numbers, while AI
+              helps summarize the findings in plain language — without inventing a single figure.
             </p>
             <nav aria-label="On this page" className="mt-6 flex flex-wrap gap-1.5">
               {SECTIONS.map((section, i) => (
@@ -160,17 +159,17 @@ Gap(h, b)         = Expected(h, b) − Existing(h, b)`}
             </pre>
             <dl className="grid content-start gap-4">
               <div className="border-l-2 border-ink pl-3">
-                <dt className="text-[15px] font-semibold">Feasibility</dt>
+                <dt className="text-[15px] font-semibold">Local demand (Feasibility)</dt>
                 <dd className="mt-1 text-[14px] leading-relaxed text-ink-2">
-                  Does this area have the traits of places where this business usually survives? Driven by residents
-                  in reach, the customer segment that matters for the business, and nearby demand anchors.
+                  Does this neighborhood look like places where this business usually thrives? Driven by nearby
+                  residents, customer age groups, roads, buildings, and nearby crowd pullers.
                 </dd>
               </div>
               <div className="border-l-2 border-signal pl-3">
-                <dt className="text-[15px] font-semibold">Opportunity gap</dt>
+                <dt className="text-[15px] font-semibold">Room to open (Opportunity gap)</dt>
                 <dd className="mt-1 text-[14px] leading-relaxed text-ink-2">
-                  Is supply still short compared with similar areas? Positive means fewer businesses than expected;
-                  negative means the area is saturated.
+                  Is local supply still short compared with similar neighborhoods? Positive means fewer shops than
+                  typical; negative means the area is already crowded.
                 </dd>
               </div>
             </dl>
@@ -257,7 +256,7 @@ Gap(h, b)         = Expected(h, b) − Existing(h, b)`}
             id="data"
             kicker="03 · Data & licences"
             title="Open sources only, attributed in full."
-            lede="Existing businesses come from three open datasets that are merged and de-duplicated. Google Places is deliberately not used: its terms restrict storing results and combining them with non-Google maps."
+            lede="Existing businesses come from openly licensed datasets that are merged and de-duplicated. Google Places is deliberately not used because its terms restrict storing results and combining them with non-Google maps."
           />
           <div className="mt-6 space-y-8">
             <CoverageTable />

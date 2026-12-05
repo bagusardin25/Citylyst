@@ -1,7 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertTriangle, Check, ChevronRight, RotateCcw, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, RotateCcw, ShieldCheck, X } from "lucide-react";
 import { Button, MonoLabel, cx } from "@/components/blueprint/primitives";
 import { IS_FIXTURE } from "@/lib/api/client";
 import { formatDuration } from "@/lib/format";
@@ -9,6 +10,27 @@ import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { AgentStepEvent } from "@/types/citylyst";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
+
+const TOOL_TITLES: Record<string, { step: string; short: string }> = {
+  get_city_profile: { step: "Checked city overview", short: "City overview" },
+  score_locations: { step: "Scored matching neighborhoods", short: "Location scores" },
+  get_similar_areas: { step: "Compared similar neighborhoods", short: "Similar areas" },
+  get_competitors: { step: "Checked nearby competitors", short: "Competitors" },
+  get_saturated: { step: "Flagged overcrowded options", short: "Crowded areas" },
+  check_permit: { step: "Checked permits & zoning", short: "Permits" },
+  required_customers: { step: "Calculated daily customers needed", short: "Break-even" },
+  get_demand: { step: "Checked nearby residents & trends", short: "Local demand" },
+  get_anchors: { step: "Checked nearby crowd pullers", short: "Crowd pullers" },
+  compare: { step: "Compared two locations", short: "Comparison" },
+};
+
+function friendlyStepTitle(step: AgentStepEvent): string {
+  return TOOL_TITLES[step.tool]?.step ?? step.label;
+}
+
+function friendlyCitationLabel(rawLabel: string): string {
+  return TOOL_TITLES[rawLabel]?.short ?? rawLabel.replace(/_/g, " ");
+}
 
 function StatusGlyph({ status }: { status: AgentStepEvent["status"] }) {
   if (status === "done") {
@@ -55,23 +77,23 @@ function StepRow({ step, last }: { step: AgentStepEvent; last: boolean }) {
         disabled={!hasPayload}
         aria-expanded={hasPayload ? open : undefined}
         aria-controls={hasPayload ? panelId : undefined}
-        title={hasPayload ? "Show the raw tool output" : undefined}
+        title={hasPayload ? "Inspect the raw data behind this step" : undefined}
         className="group block w-full pb-2 text-left disabled:cursor-default"
       >
         <span className="flex items-baseline gap-1.5">
           <span className="font-mono text-[10.5px] text-ink-3">{String(step.index).padStart(2, "0")}</span>
           <span
             className={cx(
-              "min-w-0 flex-1 font-mono text-[11.5px] leading-snug text-ink",
+              "min-w-0 flex-1 text-[12.5px] font-medium leading-snug text-ink",
               open ? "break-words" : "truncate",
             )}
           >
-            {step.label}
+            {friendlyStepTitle(step)}
           </span>
           {step.duration_ms !== undefined && (
             <span
               className="shrink-0 font-mono text-[10.5px] text-ink-3"
-              title={IS_FIXTURE ? "Simulated latency (fixture mode)" : "Tool latency"}
+              title={IS_FIXTURE ? "Simulated timing (sample mode)" : "Step duration"}
             >
               {formatDuration(step.duration_ms)}
             </span>
@@ -94,7 +116,7 @@ function StepRow({ step, last }: { step: AgentStepEvent; last: boolean }) {
             !open && "truncate",
           )}
         >
-          {step.status === "running" ? "Running…" : (step.summary ?? "")}
+          {step.status === "running" ? "Checking…" : (step.summary ?? "")}
         </span>
       </button>
       <AnimatePresence initial={false}>
@@ -108,8 +130,8 @@ function StepRow({ step, last }: { step: AgentStepEvent; last: boolean }) {
             className="overflow-hidden"
           >
             <div className="mb-3 border border-hairline bg-subtle">
-              <p className="mono-label border-b border-hairline px-2 py-1 text-ink-3">
-                Raw tool output · {step.tool}
+              <p className="mono-label truncate border-b border-hairline px-2 py-1 text-ink-3" title={step.label}>
+                Data audit · {step.label}
               </p>
               <pre
                 tabIndex={0}
@@ -126,48 +148,93 @@ function StepRow({ step, last }: { step: AgentStepEvent; last: boolean }) {
 }
 
 /**
- * The instrument log. Each row is one real tool call; opening it shows the raw
- * payload, which is the audit trail behind every number in the results.
+ * Live audit log of every check behind the numbers. Expands automatically
+ * while running, folds into a neat summary strip once done so results sit
+ * immediately in view, and re-opens whenever a citation is clicked.
  */
 export function AgentTimeline() {
   const steps = useWorkspaceStore((s) => s.steps);
   const runStatus = useWorkspaceStore((s) => s.runStatus);
   const runError = useWorkspaceStore((s) => s.runError);
+  const openStepId = useWorkspaceStore((s) => s.openStepId);
   const retry = useWorkspaceStore((s) => s.retry);
+  const [expanded, setExpanded] = useState(true);
+
+  useEffect(() => {
+    if (runStatus === "running" || runStatus === "error") {
+      setExpanded(true);
+    } else if (runStatus === "done" && !openStepId) {
+      setExpanded(false);
+    }
+  }, [runStatus, openStepId]);
+
+  useEffect(() => {
+    if (!openStepId) return;
+    setExpanded(true);
+    const frame = requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        document.getElementById(`step-${openStepId}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [openStepId]);
 
   const totalMs = steps.reduce((sum, step) => sum + (step.duration_ms ?? 0), 0);
+  const canToggle = steps.length > 0 && runStatus === "done";
   const status =
     runStatus === "running"
-      ? "Running"
+      ? "Checking data…"
       : runStatus === "error"
         ? "Stopped"
         : steps.length > 0
-          ? `${steps.length} tool calls · ${formatDuration(totalMs)}`
-          : "Idle";
+          ? `${steps.length} checks · ${formatDuration(totalMs)}`
+          : "Ready";
 
   return (
-    <section aria-label="Agent timeline" className="border-b border-hairline px-3.5 pb-1.5 pt-3">
-      <div className="mb-2 flex items-center gap-2">
-        <h2 className="mono-label text-ink">Agent timeline</h2>
-        <span aria-hidden className="h-px flex-1 bg-hairline" />
-        <span
-          className={cx("mono-label", runStatus === "running" ? "text-signal-text" : "text-ink-3")}
-          role="status"
-          aria-live="polite"
+    <section aria-label="How we checked this" className="border-b border-hairline px-3.5 py-2.5">
+      {canToggle ? (
+        <button
+          type="button"
+          onClick={() => setExpanded((value) => !value)}
+          aria-expanded={expanded}
+          className="flex w-full items-center gap-2 text-left"
         >
-          {status}
-        </span>
-      </div>
+          <ShieldCheck aria-hidden size={14} strokeWidth={1.75} className="shrink-0 text-fit" />
+          <span className="min-w-0 flex-1 text-[12.5px] font-medium text-ink">
+            {steps.length} data checks verified
+            <span className="ml-1.5 font-mono text-[11px] font-normal text-ink-3">{formatDuration(totalMs)}</span>
+          </span>
+          <span className="mono-label text-blueprint">{expanded ? "Hide" : "Inspect"}</span>
+          <ChevronDown
+            aria-hidden
+            size={13}
+            strokeWidth={1.75}
+            className={cx("shrink-0 text-ink-3 transition-transform duration-200 ease-bp", expanded && "rotate-180")}
+          />
+        </button>
+      ) : (
+        <div className="flex items-center gap-2">
+          <h2 className="mono-label text-ink">How we check</h2>
+          <span aria-hidden className="h-px flex-1 bg-hairline" />
+          <span
+            className={cx("mono-label", runStatus === "running" ? "text-signal-text" : "text-ink-3")}
+            role="status"
+            aria-live="polite"
+          >
+            {status}
+          </span>
+        </div>
+      )}
 
       {steps.length === 0 && runStatus !== "error" && (
-        <p className="pb-2 text-[12.5px] leading-snug text-ink-3">
-          Tool calls stream here as the agent works. Every number in the results traces back to one of them —
-          open a row to read its raw output.
+        <p className="mt-1.5 text-[12.5px] leading-snug text-ink-3">
+          Each step appears here as we check residents, competitors, and permits. Tap any completed step to inspect the
+          raw data.
         </p>
       )}
 
-      {steps.length > 0 && (
-        <ol>
+      {steps.length > 0 && expanded && (
+        <ol className="mt-2.5">
           {steps.map((step, i) => (
             <StepRow key={step.step_id} step={step} last={i === steps.length - 1} />
           ))}
@@ -175,10 +242,10 @@ export function AgentTimeline() {
       )}
 
       {runStatus === "error" && (
-        <div role="alert" className="mb-2 mt-1 border border-avoid/40 bg-surface p-2.5">
+        <div role="alert" className="mt-2 border border-avoid/40 bg-surface p-2.5">
           <p className="flex items-start gap-1.5 text-[13px] font-medium text-avoid">
             <AlertTriangle aria-hidden size={15} strokeWidth={1.5} className="mt-px shrink-0" />
-            The analysis could not finish
+            We could not finish checking this area
           </p>
           <p className="mt-1 text-[12.5px] leading-snug text-ink-2">
             {runError} Your inputs and the map are unchanged.
@@ -194,9 +261,8 @@ export function AgentTimeline() {
 }
 
 /**
- * The agent's narrative, kept apart from the structured results. Citation pills
- * jump to the tool call each sentence is grounded in; numbers the server could
- * not match to tool output are flagged rather than silently shown.
+ * Plain-English summary of the run, placed right above the ranked cards so
+ * users immediately get the answer. Citation buttons open the exact data step.
  */
 export function AgentSynthesis() {
   const result = useWorkspaceStore((s) => s.result);
@@ -206,37 +272,50 @@ export function AgentSynthesis() {
   if (!synthesis || runStatus !== "done") return null;
 
   return (
-    <section aria-label="Agent synthesis" className="px-3.5 pb-4">
+    <section aria-label="AI Summary" className="border-b border-hairline px-3.5 py-3">
       <motion.div
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.28, ease: EASE, delay: 0.25 }}
-        className="border border-hairline bg-canvas p-2.5"
+        transition={{ duration: 0.28, ease: EASE }}
+        className="border border-hairline bg-canvas p-3"
       >
         <div className="flex items-center justify-between gap-2">
-          <MonoLabel tone="ink">Agent synthesis</MonoLabel>
-          <MonoLabel>{synthesis.origin === "template" ? "Template · no LLM" : "LLM · numbers verified"}</MonoLabel>
+          <MonoLabel tone="ink">Summary</MonoLabel>
+          <span
+            className="mono-label inline-flex items-center gap-1 text-fit"
+            title={
+              synthesis.origin === "template"
+                ? "Generated directly from structured city data"
+                : "Every figure in this summary was checked automatically against our data tools"
+            }
+          >
+            <ShieldCheck aria-hidden size={12} strokeWidth={2} />
+            {synthesis.origin === "template" ? "Direct from data" : "Numbers verified"}
+          </span>
         </div>
         <p className="mt-1.5 text-[13px] leading-relaxed text-ink-2">{synthesis.text}</p>
         {synthesis.flagged_numbers.length > 0 && (
           <p className="mt-1.5 flex items-start gap-1.5 text-[12px] text-avoid">
             <AlertTriangle aria-hidden size={13} strokeWidth={1.5} className="mt-px shrink-0" />
-            Numbers not found in tool output: {synthesis.flagged_numbers.join(", ")}
+            Figures not matched to our data: {synthesis.flagged_numbers.join(", ")}
           </p>
         )}
-        <div className="mt-2 flex flex-wrap items-center gap-1">
-          <span className="text-[11.5px] text-ink-3">Grounded in:</span>
-          {synthesis.citations.map((citation) => (
-            <button
-              key={citation.step_id}
-              type="button"
-              onClick={() => focusStep(citation.step_id)}
-              className="min-h-6 rounded-bp border border-hairline bg-surface px-1.5 py-0.5 font-mono text-[10.5px] text-blueprint hover:border-blueprint"
-            >
-              {citation.label}
-            </button>
-          ))}
-        </div>
+        {synthesis.citations.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1">
+            <span className="text-[11.5px] text-ink-3">Check data:</span>
+            {synthesis.citations.map((citation) => (
+              <button
+                key={citation.step_id}
+                type="button"
+                onClick={() => focusStep(citation.step_id)}
+                title={`Inspect ${citation.label}`}
+                className="min-h-6 rounded-bp border border-hairline bg-surface px-1.5 py-0.5 text-[11px] font-medium text-blueprint hover:border-blueprint"
+              >
+                {friendlyCitationLabel(citation.label)}
+              </button>
+            ))}
+          </div>
+        )}
       </motion.div>
     </section>
   );
