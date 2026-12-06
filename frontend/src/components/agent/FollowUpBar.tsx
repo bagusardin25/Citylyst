@@ -1,38 +1,56 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { ArrowUp, X } from "lucide-react";
+import { ArrowUp, MessageSquare, X } from "lucide-react";
 import { cx } from "@/components/blueprint/primitives";
-import { IS_FIXTURE } from "@/lib/api/client";
+import { hasFieldChanges, spotStorageKey } from "@/lib/calibration";
+import { currentCity } from "@/lib/city";
 import { formatIdr } from "@/lib/format";
-import { asksAboutCalculatorInput, parseBudgetChange, parseComparePair } from "@/lib/query";
+import { useIsDesktop } from "@/lib/hooks";
+import { parseBudgetChange, parseComparePair } from "@/lib/query";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
+import { DiscussionThread } from "./DiscussionThread";
 
 /**
- * What-if and compare follow-ups. Budget changes and comparisons are resolved
- * from structured data; anything else goes to the live agent (and says so
- * honestly when only the fixture is available).
+ * Grounded multi-turn advisor bar.
+ * Short "Compare #1 vs #2" opens the side-by-side table, budget changes re-run
+ * with the new capital, and all rich follow-ups stream into the verified
+ * multi-turn DiscussionThread with live tool calls and map choreography.
  */
 export function FollowUpBar() {
   const result = useWorkspaceStore((s) => s.result);
   const runStatus = useWorkspaceStore((s) => s.runStatus);
-  const mode = useWorkspaceStore((s) => s.mode);
+  const selected = useWorkspaceStore((s) => s.selected);
   const notice = useWorkspaceStore((s) => s.notice);
   const setNotice = useWorkspaceStore((s) => s.setNotice);
   const setBudget = useWorkspaceStore((s) => s.setBudget);
   const run = useWorkspaceStore((s) => s.run);
   const openCompare = useWorkspaceStore((s) => s.openCompare);
+
+  const discussionOpen = useWorkspaceStore((s) => s.discussionOpen);
+  const setDiscussionOpen = useWorkspaceStore((s) => s.setDiscussionOpen);
+  const discussionStatus = useWorkspaceStore((s) => s.discussionStatus);
+  const discussionMessages = useWorkspaceStore((s) => s.discussionMessages);
+  const discussionSuggestions = useWorkspaceStore((s) => s.discussionSuggestions);
+  const sendDiscussion = useWorkspaceStore((s) => s.sendDiscussion);
+
+  const spotKey = selected ? spotStorageKey(currentCity(), selected.id) : null;
+  const hasField = useWorkspaceStore((s) => (spotKey ? hasFieldChanges(s.fieldFindings[spotKey]) : false));
+
   const [text, setText] = useState("");
+  const isDesktop = useIsDesktop();
 
   const recs = result?.recommendations ?? [];
   const ready = runStatus === "done" && Boolean(result);
-  const busy = runStatus === "running";
+  const busy = runStatus === "running" || discussionStatus === "streaming";
 
   function submit(raw: string) {
     const value = raw.trim();
-    if (!value || !ready) return;
+    if (!value || !ready || busy) return;
 
-    const pair = parseComparePair(value);
+    // Compact "Compare #1 vs #2" opens the visual table; richer comparison questions go to the advisor.
+    const wordCount = value.split(/\s+/).length;
+    const pair = wordCount <= 5 ? parseComparePair(value) : null;
     if (pair) {
       const [a, b] = [recs[pair[0]], recs[pair[1]]];
       if (a && b) {
@@ -49,25 +67,14 @@ export function FollowUpBar() {
     if (budget) {
       setBudget(budget);
       setText("");
-      // After run(): starting a run clears the notice (synchronously, before its first await).
       void run({ budget_idr: budget });
       setNotice(`Budget changed to ${formatIdr(budget)}.`);
       return;
     }
 
-    const sliderTip = asksAboutCalculatorInput(value)
-      ? "To try your own rent, price or margin, open a result and use the sliders under Daily customers needed."
-      : null;
-    if (IS_FIXTURE) {
-      setNotice(
-        sliderTip ??
-          "Free-form questions need the live advisor. In sample mode, try changing your budget or typing “compare #1 vs #2”.",
-      );
-      return;
-    }
     setText("");
-    void run({ query_text: value });
-    setNotice(sliderTip);
+    setNotice(null);
+    void sendDiscussion(value);
   }
 
   function handleSubmit(event: FormEvent) {
@@ -75,13 +82,24 @@ export function FollowUpBar() {
     submit(text);
   }
 
-  const suggestions = [
-    mode !== "find_location" ? "What if my budget is Rp75M?" : null,
-    recs.length >= 2 ? "Compare #1 vs #2" : null,
-  ].filter((s): s is string => Boolean(s));
+  const defaultSuggestions: string[] = selected
+    ? [
+        hasField
+          ? "Re-evaluate with my field findings"
+          : "Stress-test: +2 unmapped rivals & rent +30%",
+        "Other businesses at this spot?",
+      ]
+    : [
+        recs.length >= 2 ? "Compare risks of #1 vs #2" : "Other businesses at spot #1?",
+        "Why wasn't Rungkut in the top 5?",
+      ];
+
+  const suggestions = (discussionSuggestions.length > 0 ? discussionSuggestions : defaultSuggestions).slice(0, 2);
 
   return (
     <div className="relative z-20 shrink-0 border-t border-hairline bg-surface">
+      <DiscussionThread />
+
       {notice && (
         <div role="status" className="flex items-start gap-2 border-b border-hairline bg-canvas px-3 py-1.5 sm:px-4">
           <p className="min-w-0 flex-1 text-[12.5px] text-ink-2">{notice}</p>
@@ -95,33 +113,60 @@ export function FollowUpBar() {
           </button>
         </div>
       )}
+
       <form onSubmit={handleSubmit} className="flex items-center gap-2 px-3 py-2 sm:px-4">
-        <label htmlFor="follow-up" className="mono-label hidden shrink-0 text-ink-3 md:block">
-          Ask follow-up
-        </label>
+        {discussionMessages.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => setDiscussionOpen(!discussionOpen)}
+            aria-expanded={discussionOpen}
+            className={cx(
+              "mono-label inline-flex h-8 shrink-0 items-center gap-1.5 rounded-bp border px-2 transition-colors",
+              discussionOpen
+                ? "border-strong bg-ink text-surface"
+                : "border-strong bg-signal-soft text-ink hover:bg-signal",
+            )}
+          >
+            <MessageSquare aria-hidden size={12} strokeWidth={1.75} />
+            <span>Chat ({discussionMessages.length})</span>
+          </button>
+        ) : (
+          <label htmlFor="follow-up" className="mono-label hidden shrink-0 text-ink-3 md:block">
+            Ask advisor
+          </label>
+        )}
+
         <div className="flex h-9 min-w-0 flex-1 items-center rounded-bp border border-hairline bg-surface focus-within:border-strong focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-blueprint">
           <input
             id="follow-up"
             type="text"
             value={text}
-            disabled={!ready}
+            disabled={!ready || busy}
             onChange={(event) => setText(event.target.value)}
             placeholder={
-              busy
-                ? "Checking local data…"
-                : ready
-                  ? "Try “What if my budget is Rp75M?” or “Compare #1 vs #2”"
-                  : "Run a search first to ask follow-up questions here"
+              discussionStatus === "streaming"
+                ? "Checking tools & verifying numbers…"
+                : runStatus === "running"
+                  ? "Checking local data…"
+                  : ready
+                    ? isDesktop
+                      ? selected
+                        ? `Ask about ${selected.area_name}: “Other businesses here?” or “What if rent is Rp5M?”`
+                        : "Ask anything: “Why wasn't Rungkut in top 5?”, “Compare risks #1 vs #2”, or “Budget Rp75M”"
+                      : "Ask about a spot, what-if rent, or area…"
+                    : isDesktop
+                      ? "Run a search first to discuss results with the advisor"
+                      : "Run a search first, then ask here"
             }
             className="h-full min-w-0 flex-1 bg-transparent px-2.5 text-[13.5px] text-ink outline-none placeholder:text-ink-3 disabled:cursor-not-allowed"
           />
           <button
             type="submit"
-            disabled={!ready || !text.trim()}
-            aria-label="Send follow-up"
+            disabled={!ready || busy || !text.trim()}
+            aria-label="Send message to advisor"
             className={cx(
               "mr-1 flex size-7 shrink-0 items-center justify-center rounded-bp border transition-colors duration-200 ease-bp",
-              ready && text.trim()
+              ready && !busy && text.trim()
                 ? "border-strong bg-signal text-ink hover:bg-signal-dark hover:text-surface"
                 : "border-hairline text-ink-3",
             )}
@@ -129,14 +174,16 @@ export function FollowUpBar() {
             <ArrowUp aria-hidden size={14} strokeWidth={1.75} />
           </button>
         </div>
-        {ready && (
+
+        {ready && !busy && (
           <div className="hidden shrink-0 items-center gap-1.5 lg:flex">
             {suggestions.map((suggestion) => (
               <button
                 key={suggestion}
                 type="button"
                 onClick={() => submit(suggestion)}
-                className="h-8 rounded-bp border border-hairline bg-surface px-2.5 text-[12.5px] text-ink-2 transition-colors duration-200 ease-bp hover:border-strong hover:text-ink"
+                className="h-8 max-w-[230px] truncate rounded-bp border border-hairline bg-surface px-2.5 text-[12px] text-ink-2 transition-colors duration-200 ease-bp hover:border-strong hover:text-ink"
+                title={suggestion}
               >
                 {suggestion}
               </button>

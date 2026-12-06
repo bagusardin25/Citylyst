@@ -22,6 +22,9 @@ const TOOL_TITLES: Record<string, { step: string; short: string }> = {
   get_demand: { step: "Checked nearby residents & trends", short: "Local demand" },
   get_anchors: { step: "Checked nearby crowd pullers", short: "Crowd pullers" },
   compare: { step: "Compared two locations", short: "Comparison" },
+  inspect_area_by_name: { step: "Checked named neighborhood", short: "Area lookup" },
+  alternatives_at_cell: { step: "Ranked alternative businesses here", short: "Alternatives" },
+  simulate_what_if: { step: "Simulated field / what-if scenario", short: "What-if math" },
 };
 
 function friendlyStepTitle(step: AgentStepEvent): string {
