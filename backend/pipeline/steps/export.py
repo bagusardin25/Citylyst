@@ -348,7 +348,10 @@ def run(region: Region) -> None:
             for kind in ANCHOR_LABELS
         }
         sub_counts = {
-            sub: ff.get(f"sub_{sub}__k{k}", pd.Series(0.0, index=ff.index)).to_numpy()
+            sub: ff.get(
+                f"sub_{sub}__k{k}",
+                ff.get(f"biz_{sub}__k{k}", pd.Series(0.0, index=ff.index)),
+            ).to_numpy()
             for sub in bt.get("substitutes") or []
         }
 

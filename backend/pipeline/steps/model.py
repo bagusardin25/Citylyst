@@ -22,7 +22,7 @@ from scipy.spatial import cKDTree
 from sklearn.linear_model import PoissonRegressor
 
 from pipeline.config import METRIC_CRS, WGS84, Region, interim_dir, load_business_types
-from pipeline.spatial import RES9_SPACING_M, disk_matrix, ring_for_radius
+from pipeline.spatial import RES9_SPACING_M, disk_matrix, disk_size, ring_for_radius
 from pipeline.steps.features import ANCHOR_RING
 
 K_VALUES = [5, 10, 15, 20, 25, 30, 40, 50]
@@ -58,14 +58,15 @@ def _design(f: pd.DataFrame, k: int, bt: dict) -> tuple[pd.DataFrame, dict[str, 
             "log_mean_footprint": np.log1p(col("footprint_m2") / n_bld.clip(lower=1.0)),
             "log_arterial_road": np.log1p(col("arterial_road_m")),
             "log_local_road": np.log1p(col("local_road_m")),
-            "industrial_share": col("industrial_cell") / 19.0 if k == 2 else col("industrial_cell") / 7.0,
+            "industrial_share": col("industrial_cell") / float(disk_size(k)),
             "log_other_business": np.log1p(other_biz),
         }
     )
     for kind in ANCHOR_TYPES:
         x[f"log_anchor_{kind}"] = np.log1p(col(f"anchor_{kind}", ANCHOR_RING))
     for sub in bt.get("substitutes") or []:
-        x[f"log_sub_{sub}"] = np.log1p(col(f"sub_{sub}"))
+        layer = f"sub_{sub}" if f"sub_{sub}__k{k}" in f else f"biz_{sub}"
+        x[f"log_sub_{sub}"] = np.log1p(col(layer))
     return x, {}
 
 
@@ -78,12 +79,20 @@ def _fit_glm(x: np.ndarray, y: np.ndarray) -> PoissonRegressor:
 def _peers(z: np.ndarray, xy: np.ndarray, targets: np.ndarray, pool: np.ndarray, exclude_m: float) -> np.ndarray:
     """For each target row, the PEER_COUNT most similar pool rows that are not spatial neighbours."""
     tree = cKDTree(z[pool])
-    _, nn = tree.query(z[targets], k=min(len(pool), PEER_COUNT * 6))
+    k_init = min(len(pool), PEER_COUNT * 16)
+    _, nn = tree.query(z[targets], k=k_init)
+    if k_init == 1:
+        nn = nn[:, None]
     out = np.full((len(targets), PEER_COUNT), -1, dtype=int)
-    for r, (t, cand) in enumerate(zip(targets, nn, strict=True)):
-        cand = pool[cand]
+    for r, (t, cand_idx) in enumerate(zip(targets, nn, strict=True)):
+        cand = pool[cand_idx]
         far = np.hypot(*(xy[cand] - xy[t]).T) > exclude_m
         chosen = cand[far][:PEER_COUNT]
+        if len(chosen) < PEER_COUNT and k_init < len(pool):
+            far_pool = pool[np.hypot(*(xy[pool] - xy[t]).T) > exclude_m]
+            if len(far_pool) > 0:
+                dists = np.linalg.norm(z[far_pool] - z[t], axis=1)
+                chosen = far_pool[np.argsort(dists)[:PEER_COUNT]]
         out[r, : len(chosen)] = chosen
     return out
 

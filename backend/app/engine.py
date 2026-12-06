@@ -49,8 +49,13 @@ SUBSTITUTE_LABELS = {
     ),
     "fastfood_chain": ("fast-food chain", "fast-food chains", "pull the same lunch crowd"),
     "drugstore": ("drugstore", "drugstores (toko obat)", "sell over-the-counter medicine more cheaply"),
+    "building_supply_chain": (
+        "home-improvement chain",
+        "home-improvement chains (Mitra10, Depo Bangunan …)",
+        "compete on selection and bulk pricing",
+    ),
 }
-STUDENT_DRIVEN = {"laundry", "coffee_shop", "print_copy", "barbershop", "eatery"}
+STUDENT_DRIVEN = {"laundry", "coffee_shop", "print_copy", "barbershop", "eatery", "tutoring", "digital_printing"}
 ASSET_LABELS = {"owns_space": "premises", "owns_motorbike": "a motorbike", "owns_car": "a car"}
 # Same anchor types and ring as the features, so tool counts match the "within 1 km" numbers in `top_factors`.
 ANCHOR_TYPES = (
@@ -1325,7 +1330,19 @@ def search_places(region: RegionData, query: str = "", limit: int = 8) -> list[d
 
 
 # ------------------------------------------------------------------ Service Desert (Gurun Layanan)
-ESSENTIAL_DESERT_TYPES = ("pharmacy", "grocery", "laundry", "workshop", "bakery", "barbershop", "print_copy")
+ESSENTIAL_DESERT_TYPES = (
+    "pharmacy",
+    "grocery",
+    "laundry",
+    "moto_repair",
+    "bakery",
+    "barbershop",
+    "print_copy",
+    "phone_counter",
+    "beauty_salon",
+    "vehicle_wash",
+    "tutoring",
+)
 DESERT_MIN_RESIDENTS = 1200
 
 
