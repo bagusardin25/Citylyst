@@ -12,8 +12,10 @@ import {
   loadBlueprintSnapshot,
   mergeBreakEvenInputs,
 } from "@/lib/calibration";
+import { computeFinancialStress } from "@/lib/financialStress";
 import { formatDecimal, formatDistance, formatIdr, formatInt, formatPct, formatSigned } from "@/lib/format";
 import { effectiveBasis, rankedGap } from "@/lib/ranking";
+import { ShareSpotButton } from "./ShareSpotButton";
 import type { BlueprintSnapshot } from "@/types/citylyst";
 
 const RISK_COPY = {
@@ -66,7 +68,7 @@ export function BlueprintDocument() {
     );
   }
 
-  const { item, calibration, fieldContext, fieldFindings, breakEvenOverrides, discussionTakeaways } = snapshot;
+  const { item, calibration, fieldContext, fieldFindings, breakEvenOverrides, capitalAllocation, discussionTakeaways } = snapshot;
   const basis = effectiveBasis(item, snapshot.rankingBasis);
   const rawGap = rankedGap(item, basis);
   const effectiveBe = mergeBreakEvenInputs(
@@ -75,6 +77,7 @@ export function BlueprintDocument() {
     fieldFindings?.actual_monthly_rent_idr,
   );
   const beRes = requiredCustomers(effectiveBe);
+  const stress = computeFinancialStress(effectiveBe, item.business_id, capitalAllocation);
   const perDay = Math.ceil(beRes.perDay);
   const hasResidents = effectiveBe.catchment_population > 0;
   const roadmap = buildLaunchRoadmap(item, perDay, calibration);
@@ -101,10 +104,13 @@ export function BlueprintDocument() {
           <p className="hidden text-[12px] text-ink-3 sm:block">
             2-page A4 layout · Choose “Save as PDF” in the print dialog
           </p>
-          <Button size="sm" variant="primary" onClick={() => window.print()} className="ml-auto">
-            <Printer aria-hidden size={13} strokeWidth={1.75} />
-            Print / Save as PDF
-          </Button>
+          <div className="ml-auto flex items-center gap-2">
+            <ShareSpotButton item={item} cityId={snapshot.city} />
+            <Button size="sm" variant="primary" onClick={() => window.print()}>
+              <Printer aria-hidden size={13} strokeWidth={1.75} />
+              Print / Save as PDF
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -274,6 +280,57 @@ export function BlueprintDocument() {
                   ))}
                 </tbody>
               </table>
+            </div>
+
+            {/* 3-Scenario Stress Test & Capital Split strip */}
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div className="border border-hairline bg-canvas p-2.5 text-[11.5px]">
+                <p className="mono-label text-[9.5px] text-ink-3">3-scenario stress test</p>
+                <ul className="mt-1.5 space-y-1">
+                  {stress.scenarios.map((sc) => (
+                    <li key={sc.id} className="flex items-baseline justify-between gap-2">
+                      <span className="text-ink-2">{sc.label}</span>
+                      <span className="font-mono font-semibold text-ink">
+                        {sc.customersPerDay}/day
+                        {sc.deltaPerDay > 0 ? ` (+${sc.deltaPerDay})` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1.5 border-t border-hairline pt-1 text-[10.5px] text-ink-3">
+                  3-mo slow-start reserve: <span className="font-mono text-ink">{formatIdr(stress.rampShortfall3MoIdr)}</span>
+                </p>
+              </div>
+              <div className="border border-hairline bg-canvas p-2.5 text-[11.5px]">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="mono-label text-[9.5px] text-ink-3">Capital split (assumption)</p>
+                  <span className="mono-label text-[9.5px] font-semibold uppercase text-ink">
+                    {stress.allocation.status} · {stress.allocation.runwayMonths} mo
+                  </span>
+                </div>
+                <ul className="mt-1.5 space-y-1 font-mono text-[11px]">
+                  <li className="flex justify-between">
+                    <span className="font-sans text-ink-2">Lease deposit &amp; prep</span>
+                    <span>{formatIdr(stress.allocation.leaseDepositIdr)}</span>
+                  </li>
+                  <li className="flex justify-between">
+                    <span className="font-sans text-ink-2">Equipment &amp; fit-out</span>
+                    <span>{formatIdr(stress.allocation.equipmentFitoutIdr)}</span>
+                  </li>
+                  <li className="flex justify-between">
+                    <span className="font-sans text-ink-2">Initial stock &amp; permits</span>
+                    <span>{formatIdr(stress.allocation.initialStockIdr)}</span>
+                  </li>
+                  <li className="flex justify-between border-t border-hairline pt-1 font-semibold">
+                    <span className="font-sans text-ink">Working-capital buffer</span>
+                    <span>
+                      {stress.allocation.workingCapitalIdr < 0
+                        ? `−${formatIdr(Math.abs(stress.allocation.workingCapitalIdr))}`
+                        : formatIdr(stress.allocation.workingCapitalIdr)}
+                    </span>
+                  </li>
+                </ul>
+              </div>
             </div>
           </section>
 

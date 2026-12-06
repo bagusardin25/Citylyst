@@ -454,6 +454,12 @@ export interface BreakEvenOverrides {
   owner_income_idr?: number | null;
 }
 
+export interface CapitalAllocationOverrides {
+  lease_deposit_idr?: number;
+  equipment_fitout_idr?: number;
+  initial_stock_idr?: number;
+}
+
 export interface CalibrateRequest {
   h3_index: string;
   business_id: string;
@@ -575,6 +581,7 @@ export interface BlueprintSnapshot {
   item: RecommendationItem;
   rankingBasis?: RankingBasis;
   breakEvenOverrides?: BreakEvenOverrides;
+  capitalAllocation?: CapitalAllocationOverrides;
   fieldContext?: SpotFieldContext | null;
   fieldFindings?: FieldFindings | null;
   calibration?: CalibrationResult | null;

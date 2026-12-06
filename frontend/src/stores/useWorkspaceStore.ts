@@ -3,6 +3,7 @@ import type { Basemap } from "@/components/map/BlueprintMap";
 import { ApiError, api } from "@/lib/api/client";
 import { EMPTY_FIELD_FINDINGS, spotStorageKey } from "@/lib/calibration";
 import { cityMeta, currentCity } from "@/lib/city";
+import { expandFieldFindings, type ShareSpotPayload } from "@/lib/shareSpot";
 import { playSfx, setSfxEnabled } from "@/lib/sound/sfx";
 import type {
   AgentDiscussRequest,
@@ -13,6 +14,7 @@ import type {
   Asset,
   BreakEvenOverrides,
   CalibrationResult,
+  CapitalAllocationOverrides,
   DiscussionMessage,
   FieldFindings,
   LngLat,
@@ -94,8 +96,9 @@ interface WorkspaceState {
   camera: CameraCommand | null;
   compare: [RecommendationItem, RecommendationItem] | null;
 
-  // Per-spot persistence: break-even sliders, field verification, shortlist
+  // Per-spot persistence: break-even sliders, capital allocation, field verification, shortlist
   breakEvenOverrides: Record<string, BreakEvenOverrides>;
+  capitalAllocations: Record<string, CapitalAllocationOverrides>;
   fieldContexts: Record<string, SpotFieldContext>;
   fieldFindings: Record<string, FieldFindings>;
   calibrationResults: Record<string, CalibrationResult>;
@@ -158,6 +161,9 @@ interface WorkspaceState {
   hydrateLocalWorkspace: () => void;
   setBreakEvenOverride: (spotKey: string, patch: Partial<BreakEvenOverrides>) => void;
   resetBreakEvenOverrides: (spotKey: string) => void;
+  setCapitalAllocation: (spotKey: string, patch: Partial<CapitalAllocationOverrides>) => void;
+  resetCapitalAllocation: (spotKey: string) => void;
+  openSharedSpot: (payload: ShareSpotPayload) => Promise<void>;
   setFieldContext: (spotKey: string, ctx: SpotFieldContext) => void;
   updateFieldFindings: (spotKey: string, patch: Partial<FieldFindings>) => void;
   resetFieldFindings: (spotKey: string) => void;
@@ -181,23 +187,27 @@ const PERSIST_KEY = "citylyst.workspace.v1";
 
 interface PersistedWorkspace {
   breakEvenOverrides: Record<string, BreakEvenOverrides>;
+  capitalAllocations: Record<string, CapitalAllocationOverrides>;
   fieldFindings: Record<string, FieldFindings>;
   shortlist: ShortlistEntry[];
 }
 
 function loadPersisted(): PersistedWorkspace {
-  if (typeof window === "undefined") return { breakEvenOverrides: {}, fieldFindings: {}, shortlist: [] };
+  if (typeof window === "undefined") {
+    return { breakEvenOverrides: {}, capitalAllocations: {}, fieldFindings: {}, shortlist: [] };
+  }
   try {
     const raw = window.localStorage.getItem(PERSIST_KEY);
-    if (!raw) return { breakEvenOverrides: {}, fieldFindings: {}, shortlist: [] };
+    if (!raw) return { breakEvenOverrides: {}, capitalAllocations: {}, fieldFindings: {}, shortlist: [] };
     const parsed = JSON.parse(raw) as Partial<PersistedWorkspace>;
     return {
       breakEvenOverrides: parsed.breakEvenOverrides ?? {},
+      capitalAllocations: parsed.capitalAllocations ?? {},
       fieldFindings: parsed.fieldFindings ?? {},
       shortlist: Array.isArray(parsed.shortlist) ? parsed.shortlist : [],
     };
   } catch {
-    return { breakEvenOverrides: {}, fieldFindings: {}, shortlist: [] };
+    return { breakEvenOverrides: {}, capitalAllocations: {}, fieldFindings: {}, shortlist: [] };
   }
 }
 
@@ -247,6 +257,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     const s = get();
     savePersisted({
       breakEvenOverrides: s.breakEvenOverrides,
+      capitalAllocations: s.capitalAllocations,
       fieldFindings: s.fieldFindings,
       shortlist: s.shortlist,
     });
@@ -370,6 +381,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     compare: null,
 
     breakEvenOverrides: {},
+    capitalAllocations: {},
     fieldContexts: {},
     fieldFindings: {},
     calibrationResults: {},
@@ -600,6 +612,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       const persisted = loadPersisted();
       set({
         breakEvenOverrides: persisted.breakEvenOverrides,
+        capitalAllocations: persisted.capitalAllocations,
         fieldFindings: persisted.fieldFindings,
         shortlist: persisted.shortlist,
       });
@@ -622,6 +635,65 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         return { breakEvenOverrides: next };
       });
       persistCurrent();
+    },
+
+    setCapitalAllocation: (spotKey, patch) => {
+      set((state) => ({
+        capitalAllocations: {
+          ...state.capitalAllocations,
+          [spotKey]: { ...(state.capitalAllocations[spotKey] ?? {}), ...patch },
+        },
+      }));
+      persistCurrent();
+    },
+
+    resetCapitalAllocation: (spotKey) => {
+      set((state) => {
+        const next = { ...state.capitalAllocations };
+        delete next[spotKey];
+        return { capitalAllocations: next };
+      });
+      persistCurrent();
+    },
+
+    openSharedSpot: async (payload) => {
+      const city = currentCity();
+      set({ budgetIdr: payload.cap, heatmapBusinessId: payload.b, selecting: true });
+      try {
+        const item = await api.dossier({
+          h3_index: payload.h,
+          business_id: payload.b,
+          budget_idr: payload.cap,
+          profile: get().profile,
+        });
+        if (!item) {
+          set({ notice: "That shared spot could not be found in this city." });
+          return;
+        }
+        const spotKey = spotStorageKey(city, item.id);
+        const expandedField = expandFieldFindings(payload.ff);
+        set((state) => ({
+          selected: item,
+          inspectorTab: expandedField ? "verify" : "dossier",
+          heatmapBusinessId: item.business_id,
+          breakEvenOverrides: payload.ov
+            ? { ...state.breakEvenOverrides, [spotKey]: payload.ov }
+            : state.breakEvenOverrides,
+          capitalAllocations: payload.alloc
+            ? { ...state.capitalAllocations, [spotKey]: payload.alloc }
+            : state.capitalAllocations,
+          fieldFindings: expandedField
+            ? { ...state.fieldFindings, [spotKey]: expandedField }
+            : state.fieldFindings,
+          notice: `Opened shared analysis for ${item.business_name} in ${item.area_name}${expandedField ? " (includes sender's field verification)" : ""}.`,
+        }));
+        persistCurrent();
+        get().flyTo(item.centroid, 14.4, 15);
+      } catch {
+        set({ notice: "Could not load the shared spot link. Try again." });
+      } finally {
+        set({ selecting: false });
+      }
     },
 
     setFieldContext: (spotKey, ctx) =>

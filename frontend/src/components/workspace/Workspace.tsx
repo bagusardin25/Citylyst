@@ -17,6 +17,7 @@ import { ShortlistModal } from "@/components/results/ShortlistModal";
 import { cityMeta } from "@/lib/city";
 import { api } from "@/lib/api/client";
 import { useIsDesktop, useMounted, usePrefersReducedMotion } from "@/lib/hooks";
+import { decodeSharePayload } from "@/lib/shareSpot";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { BusinessType, CityProfile } from "@/types/citylyst";
 
@@ -203,11 +204,23 @@ export function Workspace() {
     };
   }, []);
 
-  // One-click entry from the landing page: /explore?preset=mr-a runs Mr. A's scenario.
+  // One-click entry from landing page or shared snapshot links (?share=..., ?preset=mr-a, ?mode=...).
   useEffect(() => {
     if (presetHandled.current) return;
     presetHandled.current = true;
     const store = useWorkspaceStore.getState();
+    const shareToken = searchParams.get("share");
+    if (shareToken) {
+      const payload = decodeSharePayload(shareToken);
+      const cityParam = searchParams.get("city");
+      router.replace(cityParam ? `/explore?city=${encodeURIComponent(cityParam)}` : "/explore", { scroll: false });
+      if (payload) {
+        void store.openSharedSpot(payload);
+      } else {
+        store.setNotice("That shared link looks incomplete or expired.");
+      }
+      return;
+    }
     const mode = searchParams.get("mode");
     if (mode === "inspect" || mode === "find" || mode === "desert") {
       store.setMode(mode === "inspect" ? "inspect_point" : mode === "desert" ? "service_desert" : "find_location");

@@ -26,6 +26,7 @@ import type { RecommendationItem } from "@/types/citylyst";
 import { BreakEvenCalc } from "./BreakEvenCalc";
 import { FieldCalibrationPanel } from "./FieldCalibrationPanel";
 import { PermitCard } from "./PermitCard";
+import { ShareSpotButton } from "./ShareSpotButton";
 
 const PATTERN_COPY = {
   dispersed: {
@@ -135,6 +136,7 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
               <Bookmark aria-hidden size={11} strokeWidth={2} fill={isSaved ? "currentColor" : "none"} />
               {isSaved ? "Saved" : "Save"}
             </button>
+            <ShareSpotButton item={item} />
             <button
               type="button"
               disabled={exporting}
@@ -369,6 +371,7 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
               defaults={item.break_even_defaults}
               catchmentRadiusM={item.catchment_radius_m}
               spotKey={spotKey}
+              businessId={item.business_id}
             />
           </div>
         </section>
