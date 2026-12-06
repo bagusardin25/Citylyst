@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 from app import engine
 from app.engine import fmt_idr, fmt_signed, required_customers_per_day
-from app.schemas import UserProfile
+from app.schemas import BreakEvenOverrides, FieldFindings, UserProfile
 from app.store import RegionData
 
 
@@ -368,3 +368,257 @@ def follow_up(region: RegionData, name: str, args: dict, budget_idr: float, prof
         item(bid, a), item(bid, b)
         return compare(region, bid, a, b, budget_idr, profile, home)
     raise ToolError(f"Unknown tool {name!r}.")
+
+
+# ------------------------------------------------------------------------- Discussion-specific tools
+def inspect_area_by_name(
+    region: RegionData,
+    area_name: str,
+    business_id: str | None,
+    budget_idr: float,
+    profile: UserProfile,
+    home=None,
+    max_distance_km: float | None = None,
+) -> Step:
+    def compute() -> dict:
+        out = engine.inspect_area_by_name(
+            region, area_name, business_id, budget_idr, profile, home=home, max_distance_km=max_distance_km
+        )
+        if not out.get("found"):
+            return {
+                "summary": f"No scored area matching '{area_name}' in {region.city['name']}",
+                "raw_output": out,
+            }
+        return {
+            "summary": (
+                f"{out['area_name']} ({out['business_name']}): feasibility {out['feasibility']}/100 · "
+                f"gap {fmt_signed(out['ranked_gap'])} "
+                f"({out['existing_count']} existing vs {out['expected_count']:.1f} expected)"
+            ),
+            "raw_output": out,
+            "map_action": {
+                "type": "fly_to",
+                "target": out["centroid"],
+                "zoom": 14.2,
+                "h3_cells": [out["h3_index"]],
+                "business_id": out["business_id"],
+            },
+        }
+
+    scope = f", {business_id}" if business_id else ""
+    return Step("inspect_area_by_name", f"inspect_area_by_name({area_name}{scope})", compute)
+
+
+def alternatives_at_cell(region: RegionData, cell_id: str, budget_idr: float, profile: UserProfile, home=None) -> Step:
+    def compute() -> dict:
+        out = engine.alternatives_at_cell(region, cell_id, budget_idr, profile, home=home)
+        if out is None or not out["alternatives"]:
+            return {"summary": f"No alternatives scored at {short(cell_id)}", "raw_output": {"h3_index": cell_id}}
+        top = out["alternatives"][0]
+        positive = [a for a in out["alternatives"] if a["ranked_gap"] > engine.MIN_GAP]
+        return {
+            "summary": (
+                f"{len(positive)} open business options at {out['area_name']} · "
+                f"top: {top['business_name']} ({fmt_signed(top['ranked_gap'])})"
+            ),
+            "raw_output": out,
+            "map_action": {
+                "type": "highlight_cells",
+                "h3_cells": [cell_id],
+                "business_id": top["business_id"],
+            },
+        }
+
+    return Step("alternatives_at_cell", f"alternatives_at_cell(cell={short(cell_id)})", compute)
+
+
+def simulate_what_if(
+    region: RegionData,
+    business_id: str,
+    cell_id: str,
+    budget_idr: float,
+    profile: UserProfile,
+    home=None,
+    extra_competitors: int = 0,
+    closed_competitors: int = 0,
+    monthly_rent_idr: float | None = None,
+    avg_ticket_idr: float | None = None,
+    gross_margin_pct: float | None = None,
+    payback_months: float | None = None,
+    owner_income_idr: float | None = None,
+    zoning_check: str = "unchecked",
+    language: str = "en",
+) -> Step:
+    def compute() -> dict:
+        closed_ids = [f"sim-closed-{i}" for i in range(max(0, int(closed_competitors)))]
+        findings = FieldFindings(
+            extra_unmapped_competitors=max(0, min(50, int(extra_competitors))),
+            closed_competitor_ids=closed_ids,
+            actual_monthly_rent_idr=monthly_rent_idr,
+            zoning_check=zoning_check if zoning_check in ("unchecked", "allowed", "restricted") else "unchecked",
+        )
+        overrides = BreakEvenOverrides(
+            monthly_rent_idr=monthly_rent_idr,
+            avg_ticket_idr=avg_ticket_idr,
+            gross_margin_pct=gross_margin_pct,
+            payback_months=payback_months,
+            owner_income_idr=owner_income_idr,
+        )
+        out = engine.calibrate_spot(
+            region,
+            business_id,
+            cell_id,
+            budget_idr,
+            profile,
+            findings,
+            overrides=overrides,
+            home=home,
+            language=language,
+        )
+        if out is None:
+            return {"summary": "Could not simulate this spot", "raw_output": {"h3_index": cell_id}}
+        return {
+            "summary": (
+                f"{out['verdict'].upper()} · adjusted gap {fmt_signed(out['adjusted_ranked_gap'])} "
+                f"({out['adjusted_existing']} active rivals) · {out['adjusted_customers_per_day']} customers/day"
+            ),
+            "raw_output": out,
+        }
+
+    parts = [business_id, short(cell_id)]
+    if extra_competitors:
+        parts.append(f"+{extra_competitors} rivals")
+    if monthly_rent_idr is not None:
+        parts.append(f"rent={fmt_idr(monthly_rent_idr).replace('IDR ', '')}")
+    return Step("simulate_what_if", f"simulate_what_if({', '.join(parts)})", compute)
+
+
+def discuss_tool_schemas(region: RegionData) -> list[dict]:
+    """Full tool registry for grounded multi-turn discussions."""
+    base = follow_up_schemas(region)
+    business_opt = {
+        "type": "string",
+        "enum": sorted(region.business_types),
+        "description": "Optional business type id.",
+    }
+    business_req = {
+        "type": "string",
+        "enum": sorted(region.business_types),
+        "description": "Business type id.",
+    }
+    extra = [
+        {
+            "type": "function",
+            "function": {
+                "name": "inspect_area_by_name",
+                "description": "Look up a named neighborhood/kecamatan/kelurahan (e.g. Rungkut, Gubeng, Lowokwaru) "
+                "to check its scores and explain why it did or did not appear in the recommendations.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "area_name": {"type": "string", "description": "Neighborhood or district name to look up."},
+                        "business_id": business_opt,
+                    },
+                    "required": ["area_name"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "alternatives_at_cell",
+                "description": (
+                    "Rank all scored business types at one H3 cell to answer 'what other business fits here?'"
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {"h3_index": _CELL},
+                    "required": ["h3_index"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "simulate_what_if",
+                "description": (
+                    "Recompute supply gap, daily customers needed, and Go/Caution/Reconsider verdict "
+                    "under field findings or what-if assumptions "
+                    "(extra unmapped competitors, custom rent, ticket, margin, zoning)."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "business_id": business_req,
+                        "h3_index": _CELL,
+                        "extra_competitors": {"type": "integer", "minimum": 0, "maximum": 50},
+                        "closed_competitors": {"type": "integer", "minimum": 0, "maximum": 50},
+                        "monthly_rent_idr": {"type": "number", "minimum": 0},
+                        "avg_ticket_idr": {"type": "number", "minimum": 1000},
+                        "gross_margin_pct": {"type": "number", "minimum": 1, "maximum": 100},
+                        "payback_months": {"type": "number", "minimum": 1, "maximum": 120},
+                        "owner_income_idr": {"type": "number", "minimum": 0},
+                        "zoning_check": {"type": "string", "enum": ["unchecked", "allowed", "restricted"]},
+                    },
+                    "required": ["business_id", "h3_index"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+    ]
+    return base + extra
+
+
+def discuss_tool(
+    region: RegionData,
+    name: str,
+    args: dict,
+    budget_idr: float,
+    profile: UserProfile,
+    home=None,
+    max_distance_km: float | None = None,
+    language: str = "en",
+) -> Step:
+    """Resolve any discussion tool call into a deterministic Step."""
+    if name == "inspect_area_by_name":
+        area = str(args.get("area_name") or "").strip()
+        if not area:
+            raise ToolError("area_name must be a non-empty string.")
+        bid = args.get("business_id")
+        if bid is not None and bid not in region.business_types:
+            raise ToolError(f"business_id={bid!r} is unknown.")
+        return inspect_area_by_name(region, area, bid, budget_idr, profile, home=home, max_distance_km=max_distance_km)
+    if name == "alternatives_at_cell":
+        frame_any = next(iter(region.scores.values()))
+        c = args.get("h3_index")
+        if not isinstance(c, str) or c not in frame_any.index:
+            raise ToolError(f"h3_index={c!r} is not a scored cell in {region.city['name']}.")
+        return alternatives_at_cell(region, c, budget_idr, profile, home=home)
+    if name == "simulate_what_if":
+        frame_any = next(iter(region.scores.values()))
+        bid = args.get("business_id")
+        c = args.get("h3_index")
+        if bid not in region.business_types:
+            raise ToolError(f"business_id={bid!r} is unknown.")
+        if not isinstance(c, str) or c not in frame_any.index:
+            raise ToolError(f"h3_index={c!r} is not a scored cell in {region.city['name']}.")
+        return simulate_what_if(
+            region,
+            bid,
+            c,
+            budget_idr,
+            profile,
+            home=home,
+            extra_competitors=int(args.get("extra_competitors") or 0),
+            closed_competitors=int(args.get("closed_competitors") or 0),
+            monthly_rent_idr=args.get("monthly_rent_idr"),
+            avg_ticket_idr=args.get("avg_ticket_idr"),
+            gross_margin_pct=args.get("gross_margin_pct"),
+            payback_months=args.get("payback_months"),
+            owner_income_idr=args.get("owner_income_idr"),
+            zoning_check=str(args.get("zoning_check") or "unchecked"),
+            language=language,
+        )
+    return follow_up(region, name, args, budget_idr, profile, home=home)
