@@ -211,6 +211,7 @@ class AgentRunRequest(BaseModel):
     business_id: str | None = None
     point: LngLat | None = None
     profile: UserProfile = UserProfile()
+    locale: Literal["en", "id"] | None = None
 
 
 class DossierRequest(BaseModel):
@@ -453,6 +454,7 @@ class AgentDiscussRequest(BaseModel):
     history: list[DiscussionTurn] = []
     recommendations: list[DiscussionRecommendationRef] = []
     selected: DiscussionSelectedSpot | None = None
+    locale: Literal["en", "id"] | None = None
 
 
 # ------------------------------------------------------------------ Location search & cross-city benchmark

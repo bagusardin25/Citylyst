@@ -628,7 +628,7 @@ async def stream_discussion(
     region: RegionData, req: AgentDiscussRequest, client_key: str | None = None
 ) -> AsyncIterator[dict]:
     run = DiscussRun(region, req)
-    language = prompts.narrative_language(req.message)
+    language = prompts.narrative_language(req.message, req.locale)
     lang_code = "id" if language == "Indonesian" else "en"
     suggestions = _suggested_prompts(region, req, language)
     llm = get_llm()
