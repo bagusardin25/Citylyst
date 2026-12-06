@@ -225,6 +225,21 @@ def test_narrative_language_is_read_from_its_function_words(text, language):
     assert prompts.text_language(text) == language
 
 
+@pytest.mark.parametrize(
+    ("query", "language"),
+    [
+        # Follow-ups from the bar are short; this one used to be answered in English.
+        ("kalau sewa 3 juta per bulan masih untung?", "Indonesian"),
+        ("mana yang lebih aman?", "Indonesian"),
+        ("Is #1 still worth it if rent is Rp3M a month?", "English"),
+        ("Which one is safer for a first-time owner?", "English"),
+        ("What if my budget is 50 juta?", "English"),
+    ],
+)
+def test_short_follow_ups_keep_their_language(query, language):
+    assert prompts.narrative_language(query) == language
+
+
 def test_wrong_language_triggers_one_retry(region):
     fake = FakeLLM(_indonesian_narrative, _good_narrative)
     syn = _run(region, fake)[-1]["data"]["synthesis"]

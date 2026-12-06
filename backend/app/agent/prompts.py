@@ -7,7 +7,7 @@ import re
 
 from app.agent.run import Run
 
-PROMPT_VERSION = "2026-12-05.3"
+PROMPT_VERSION = "2026-12-06.1"
 
 SYSTEM = """You are Citylyst's spatial analyst. You help someone in Indonesia decide where to open a small \
 business, using only the outputs of deterministic tools. The core tools have already run; their outputs are \
@@ -59,7 +59,10 @@ LANGUAGE = "Write the narrative in {language}."
 # Common Indonesian function words and money/business terms; two or more hits mark the query as Indonesian.
 _INDONESIAN = re.compile(
     r"(?<![a-z])(saya|aku|yang|dan|di|ke|dari|untuk|dengan|apa|usaha|buka|bisnis|punya|modal|juta|ribu|dekat|sekitar|"
-    r"rumah|ingin|mau|bagus|cocok|sebaiknya|kena|pesangon|tempat|lokasi|berapa|tidak|bisa|ada)(?![a-z])",
+    r"rumah|ingin|mau|bagus|cocok|sebaiknya|kena|pesangon|tempat|lokasi|berapa|tidak|bisa|ada|"
+    # Short follow-ups ("kalau sewa 3 juta per bulan masih untung?") carry few of the words above.
+    r"kalau|kalo|jika|apakah|gimana|bagaimana|mana|masih|lebih|sewa|bulan|untung|rugi|aman|ramai|sepi|toko|warung)"
+    r"(?![a-z])",
     re.IGNORECASE,
 )
 

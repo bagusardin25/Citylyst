@@ -221,7 +221,9 @@ export function SourceTag({ source, asOf }: { source: "assumption" | string; asO
   return (
     <span
       className={cx(
-        "mono-label inline-flex items-center rounded-bp border px-1.5 py-0.5 whitespace-nowrap",
+        // Shrinks with an ellipsis where room is short (the full source stays in the title), instead of
+        // squeezing the label beside it: "Nearby residents" was cut to "Ne…" next to the HRSL source on a phone.
+        "mono-label inline-flex min-w-0 max-w-full items-center rounded-bp border px-1.5 py-0.5 whitespace-nowrap",
         isAssumption
           ? "border-dashed border-warn/70 text-warn-text"
           : "border-hairline bg-subtle text-ink-3",
@@ -236,7 +238,9 @@ export function SourceTag({ source, asOf }: { source: "assumption" | string; asO
               : `Source: ${source}`
       }
     >
-      {isAssumption ? "Assumption" : isYours ? "You" : isUnset ? "Not set" : `Src: ${source}${asOf ? ` · ${asOf}` : ""}`}
+      <span className="truncate">
+        {isAssumption ? "Assumption" : isYours ? "You" : isUnset ? "Not set" : `Src: ${source}${asOf ? ` · ${asOf}` : ""}`}
+      </span>
     </span>
   );
 }
