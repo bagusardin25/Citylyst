@@ -23,6 +23,7 @@ export async function prepareBlueprintUrl(
   const city = opts?.city ?? currentCity();
   const spotKey = spotStorageKey(city, item.id);
   const overrides = store.breakEvenOverrides[spotKey];
+  const capitalAllocation = store.capitalAllocations[spotKey];
   const findings = store.fieldFindings[spotKey];
   const basis = opts?.rankingBasis ?? store.result?.ranking?.basis;
 
@@ -69,6 +70,7 @@ export async function prepareBlueprintUrl(
     item,
     rankingBasis: basis,
     breakEvenOverrides: overrides,
+    capitalAllocation,
     fieldContext,
     fieldFindings: findings ?? null,
     calibration,

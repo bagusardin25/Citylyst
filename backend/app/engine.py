@@ -49,8 +49,13 @@ SUBSTITUTE_LABELS = {
     ),
     "fastfood_chain": ("fast-food chain", "fast-food chains", "pull the same lunch crowd"),
     "drugstore": ("drugstore", "drugstores (toko obat)", "sell over-the-counter medicine more cheaply"),
+    "building_supply_chain": (
+        "home-improvement chain",
+        "home-improvement chains (Mitra10, Depo Bangunan …)",
+        "compete on selection and bulk pricing",
+    ),
 }
-STUDENT_DRIVEN = {"laundry", "coffee_shop", "print_copy", "barbershop", "eatery"}
+STUDENT_DRIVEN = {"laundry", "coffee_shop", "print_copy", "barbershop", "eatery", "tutoring", "digital_printing"}
 ASSET_LABELS = {"owns_space": "premises", "owns_motorbike": "a motorbike", "owns_car": "a car"}
 # Same anchor types and ring as the features, so tool counts match the "within 1 km" numbers in `top_factors`.
 ANCHOR_TYPES = (
@@ -1194,4 +1199,294 @@ def alternatives_at_cell(
         "centroid": centroid,
         "ranking_basis": basis,
         "alternatives": rows,
+    }
+
+
+# ------------------------------------------------------------------ Smart local place search
+ANCHOR_KIND_LABEL = {
+    "campus": "Campus",
+    "station": "Transit station",
+    "hospital": "Hospital",
+    "market": "Market",
+    "mall": "Mall",
+    "office": "Office / hub",
+    "school": "School",
+    "puskesmas": "Puskesmas",
+    "clinic": "Clinic",
+    "hotel": "Hotel",
+    "attraction": "Landmark",
+}
+
+_SEARCH_CACHE: dict[str, list[dict]] = {}
+
+
+def _place_index(region: RegionData) -> list[dict]:
+    """Build a cached search index of districts, kelurahan, kecamatan, and landmarks for one city."""
+    cached = _SEARCH_CACHE.get(region.id)
+    if cached is not None:
+        return cached
+
+    entries: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    res = region.city["h3_resolution"]
+
+    def add(entry_id: str, name: str, kind: str, subtitle: str, lon: float, lat: float, boost: float) -> None:
+        clean = str(name or "").strip()
+        if not clean or clean.lower() == "unnamed":
+            return
+        dedupe_key = (clean.lower(), kind)
+        if dedupe_key in seen:
+            return
+        seen.add(dedupe_key)
+        entries.append(
+            {
+                "id": entry_id,
+                "name": clean,
+                "kind": kind,
+                "subtitle": subtitle,
+                "position": (round(float(lon), 6), round(float(lat), 6)),
+                "h3_index": h3.latlng_to_cell(float(lat), float(lon), res),
+                "_norm": clean.lower(),
+                "_boost": boost,
+            }
+        )
+
+    # 1. City area_names (curated districts)
+    for idx, area in enumerate(region.city.get("area_names", [])):
+        pos = area["position"]
+        add(f"area:{idx}", area["name"], "area", f"District · {region.city['name']}", pos[0], pos[1], 12.0)
+
+    # 2. Kecamatan & kelurahan centroids from cells frame
+    any_frame = next(iter(region.scores.values()))
+    joined = any_frame[["lat", "lon", "area_name"]].join(
+        region.cells[[c for c in ("kecamatan", "kelurahan") if c in region.cells.columns]], how="left"
+    )
+    if "kecamatan" in joined.columns:
+        for kec, grp in joined.dropna(subset=["kecamatan"]).groupby("kecamatan"):
+            add(
+                f"kec:{kec}",
+                str(kec),
+                "kecamatan",
+                f"Kecamatan · {region.city['name']}",
+                float(grp["lon"].mean()),
+                float(grp["lat"].mean()),
+                10.0,
+            )
+    if "kelurahan" in joined.columns:
+        for kel, grp in joined.dropna(subset=["kelurahan"]).groupby("kelurahan"):
+            has_kec = "kecamatan" in grp.columns and pd.notna(grp["kecamatan"].iloc[0])
+            kec_label = str(grp["kecamatan"].iloc[0]) if has_kec else region.city["name"]
+            add(
+                f"kel:{kel}",
+                str(kel),
+                "kelurahan",
+                f"Kelurahan · {kec_label}",
+                float(grp["lon"].mean()),
+                float(grp["lat"].mean()),
+                8.0,
+            )
+
+    # 3. Anchors (campuses, stations, hospitals, markets, malls, offices, etc.)
+    for a in region.anchors.sort_values("weight", ascending=False).itertuples(index=False):
+        name = a.name if isinstance(a.name, str) else ""
+        if not name or name.lower() == "unnamed":
+            continue
+        kind = str(a.anchor_type)
+        label = ANCHOR_KIND_LABEL.get(kind, kind.replace("_", " ").title())
+        boost = 11.0 if bool(getattr(a, "on_map", False)) else 6.0
+        add(f"anchor:{a.anchor_id}", name, kind, label, float(a.lon), float(a.lat), boost + min(float(a.weight), 5.0))
+
+    _SEARCH_CACHE[region.id] = entries
+    return entries
+
+
+def search_places(region: RegionData, query: str = "", limit: int = 8) -> list[dict]:
+    """Instant local autocomplete across districts, kelurahan/kecamatan, campuses, markets, and transit hubs."""
+    index = _place_index(region)
+    q = query.strip().lower()
+    if not q:
+        featured = sorted(index, key=lambda e: (-e["_boost"], e["name"]))[:limit]
+        return [{k: v for k, v in e.items() if not k.startswith("_")} for e in featured]
+
+    tokens = [t for t in q.split() if t]
+    scored: list[tuple[float, dict]] = []
+    for e in index:
+        norm = e["_norm"]
+        sub = e["subtitle"].lower()
+        if norm == q:
+            score = 100.0 + e["_boost"]
+        elif norm.startswith(q):
+            score = 80.0 + e["_boost"]
+        elif q in norm:
+            score = 60.0 + e["_boost"]
+        elif all(t in norm or t in sub for t in tokens):
+            score = 40.0 + e["_boost"]
+        else:
+            continue
+        scored.append((score, e))
+
+    scored.sort(key=lambda pair: (-pair[0], len(pair[1]["name"]), pair[1]["name"]))
+    return [{k: v for k, v in e.items() if not k.startswith("_")} for _, e in scored[:limit]]
+
+
+# ------------------------------------------------------------------ Service Desert (Gurun Layanan)
+ESSENTIAL_DESERT_TYPES = (
+    "pharmacy",
+    "grocery",
+    "laundry",
+    "moto_repair",
+    "bakery",
+    "barbershop",
+    "print_copy",
+    "phone_counter",
+    "beauty_salon",
+    "vehicle_wash",
+    "tutoring",
+)
+DESERT_MIN_RESIDENTS = 1200
+
+
+def nearest_provider_distance_m(region: RegionData, business_id: str, cell: str) -> int | None:
+    """Distance in metres from `cell` to the closest mapped business of `business_id` anywhere in the city."""
+    poi = region.poi[region.poi["business_id"] == business_id]
+    if poi.empty:
+        return None
+    lat, lon = h3.cell_to_latlng(cell)
+    best_km = min(haversine_km(lat, lon, float(p.lat), float(p.lon)) for p in poi.itertuples(index=False))
+    return round(best_km * 1000)
+
+
+def service_desert_cells(
+    region: RegionData,
+    business_id: str,
+    limit: int = 5,
+    min_sep_km: float = 1.2,
+    within: Callable[[float, float], bool] | None = None,
+    min_residents: int = DESERT_MIN_RESIDENTS,
+) -> list[str]:
+    """Populated neighborhoods with ZERO mapped providers inside catchment and meaningful expected demand."""
+    frame = region.scores.get(business_id)
+    if frame is None:
+        return []
+    cand = frame[(frame["existing_count"] == 0) & (frame["expected_count"] >= 0.5)]
+    if within:
+        cand = cand[[within(lat, lng) for lat, lng in zip(cand["lat"], cand["lon"], strict=True)]]
+    dense = cand[cand["catchment_residents"] >= min_residents]
+    cand = dense if not dense.empty else cand[cand["catchment_residents"] > 0]
+    if cand.empty:
+        return []
+
+    ranked = cand.assign(_desert_score=cand["catchment_residents"] * cand["expected_count"]).sort_values(
+        "_desert_score", ascending=False
+    )
+    picked: list[tuple[str, float, float]] = []
+    for cell, r in ranked.iterrows():
+        if len(picked) >= limit:
+            break
+        if any(haversine_km(r["lat"], r["lon"], la, ln) < min_sep_km for _, la, ln in picked):
+            continue
+        picked.append((cell, r["lat"], r["lon"]))
+    return [c for c, _, _ in picked]
+
+
+# ------------------------------------------------------------------ Cross-city benchmark
+def compare_cities(
+    regions: dict[str, RegionData],
+    business_id: str | None,
+    budget_idr: float,
+    profile: UserProfile,
+    city_ids: list[str] | None = None,
+) -> dict:
+    """Compare opportunities across all built cities using identical budget, profile, and ranking basis."""
+    basis = ranking_basis(profile)
+    selected_ids = [cid for cid in (city_ids or list(regions)) if cid in regions]
+    rows: list[dict] = []
+
+    for cid in selected_ids:
+        region = regions[cid]
+        types = region.business_types
+        if business_id:
+            scoped = [business_id] if business_id in types else []
+        else:
+            scoped = [bid for bid, bt in types.items() if budget_idr <= 0 or bt["capital_idr"]["min"] <= budget_idr]
+
+        open_cells = 0
+        desert_cells = 0
+        best_item: dict | None = None
+        best_key = (99, 1e9)
+
+        for bid in scoped:
+            cand = candidates(region, bid, basis)
+            open_cells += len(cand)
+            frame = region.scores[bid]
+            desert_mask = (
+                (frame["existing_count"] == 0)
+                & (frame["catchment_residents"] >= DESERT_MIN_RESIDENTS)
+                & (frame["expected_count"] >= 0.5)
+            )
+            desert_cells += int(desert_mask.sum())
+            picks = top_cells(region, bid, limit=1, min_sep_km=1.2, basis=basis)
+            if picks:
+                item = build_item(region, bid, picks[0], budget_idr, profile)
+                if item:
+                    sort_key = (
+                        (0, -ranked_gap(item, basis))
+                        if business_id
+                        else (FIT_ORDER[item["user_fit"]["level"]], -relative_gap(item, basis))
+                    )
+                    if sort_key < best_key:
+                        best_key = sort_key
+                        best_item = item
+
+        lead = None
+        if best_item:
+            per_day = math.ceil(required_customers_per_day(best_item["break_even_defaults"]))
+            lead = {
+                "business_id": best_item["business_id"],
+                "business_name": best_item["business_name"],
+                "area_name": best_item["area_name"],
+                "h3_index": best_item["h3_index"],
+                "feasibility": best_item["scores"]["feasibility"],
+                "expected_count": best_item["scores"]["expected_count"],
+                "existing_count": best_item["scores"]["existing_count"],
+                "gap": best_item["scores"]["gap"],
+                "ranked_gap": round(ranked_gap(best_item, basis), 2),
+                "required_customers_per_day": per_day,
+            }
+
+        rows.append(
+            {
+                "city_id": region.id,
+                "city_name": region.city["name"],
+                "readiness": region.readiness["status"],
+                "population": int(region.city["population"]),
+                "cell_count": int(region.city["cell_count"]),
+                "open_cells": int(open_cells),
+                "desert_cells": int(desert_cells),
+                "top_lead": lead,
+            }
+        )
+
+    rows.sort(
+        key=lambda r: (
+            0 if r["readiness"] == "ready" else 1,
+            -(r["top_lead"]["ranked_gap"] if r["top_lead"] else -999.0),
+        )
+    )
+    limited = [r["city_name"] for r in rows if r["readiness"] != "ready"]
+    limited_clause = (
+        f" Regions marked limited_data ({', '.join(limited)}) should be read as leads to verify on site."
+        if limited
+        else ""
+    )
+    note = (
+        "Each city's Expected count is learned within that city alone, "
+        f"so gaps compare relative headroom inside each market.{limited_clause}"
+    )
+    return {
+        "budget_idr": float(budget_idr),
+        "business_id": business_id,
+        "ranking_basis": basis,
+        "cities": rows,
+        "note": note,
     }

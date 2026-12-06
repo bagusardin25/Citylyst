@@ -4,10 +4,11 @@ import { useState, type FormEvent } from "react";
 import { ArrowUp, MessageSquare, X } from "lucide-react";
 import { cx } from "@/components/blueprint/primitives";
 import { hasFieldChanges, spotStorageKey } from "@/lib/calibration";
-import { currentCity } from "@/lib/city";
+import { CITY_SWITCHING, currentCity } from "@/lib/city";
 import { formatIdr } from "@/lib/format";
 import { useIsDesktop } from "@/lib/hooks";
 import { parseBudgetChange, parseComparePair } from "@/lib/query";
+import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import { DiscussionThread } from "./DiscussionThread";
 
@@ -39,6 +40,7 @@ export function FollowUpBar() {
 
   const [text, setText] = useState("");
   const isDesktop = useIsDesktop();
+  const { locale, t, bi } = useI18n();
 
   const recs = result?.recommendations ?? [];
   const ready = runStatus === "done" && Boolean(result);
@@ -85,13 +87,19 @@ export function FollowUpBar() {
   const defaultSuggestions: string[] = selected
     ? [
         hasField
-          ? "Re-evaluate with my field findings"
-          : "Stress-test: +2 unmapped rivals & rent +30%",
-        "Other businesses at this spot?",
+          ? bi("Re-evaluate with my field findings", "Evaluasi ulang dengan hasil surveiku")
+          : bi("Stress-test: +2 unmapped rivals & rent +30%", "Uji skenario: +2 pesaing rumahan & sewa +30%"),
+        bi("Other businesses at this spot?", "Usaha lain yang cocok di titik ini?"),
       ]
     : [
-        recs.length >= 2 ? "Compare risks of #1 vs #2" : "Other businesses at spot #1?",
-        "Why wasn't Rungkut in the top 5?",
+        CITY_SWITCHING
+          ? currentCity() === "malang"
+            ? bi("Compare Malang vs Surabaya", "Bandingkan Malang vs Surabaya")
+            : bi("Compare Surabaya vs Malang", "Bandingkan Surabaya vs Malang")
+          : recs.length >= 2
+            ? bi("Compare risks of #1 vs #2", "Bandingkan risiko #1 vs #2")
+            : bi("Other businesses at spot #1?", "Usaha lain di titik #1?"),
+        bi("Why wasn't Rungkut in the top 5?", "Kenapa Rungkut nggak masuk top 5?"),
       ];
 
   const suggestions = (discussionSuggestions.length > 0 ? discussionSuggestions : defaultSuggestions).slice(0, 2);
@@ -106,7 +114,7 @@ export function FollowUpBar() {
           <button
             type="button"
             onClick={() => setNotice(null)}
-            aria-label="Dismiss message"
+            aria-label={bi("Dismiss message", "Tutup pesan")}
             className="flex size-6 shrink-0 items-center justify-center rounded-bp text-ink-3 hover:bg-subtle hover:text-ink"
           >
             <X aria-hidden size={13} strokeWidth={1.5} />
@@ -128,11 +136,11 @@ export function FollowUpBar() {
             )}
           >
             <MessageSquare aria-hidden size={12} strokeWidth={1.75} />
-            <span>Chat ({discussionMessages.length})</span>
+            <span>{bi("Chat", "Diskusi")} ({discussionMessages.length})</span>
           </button>
         ) : (
           <label htmlFor="follow-up" className="mono-label hidden shrink-0 text-ink-3 md:block">
-            Ask advisor
+            {bi("Ask advisor", "Tanya AI")}
           </label>
         )}
 
@@ -145,25 +153,31 @@ export function FollowUpBar() {
             onChange={(event) => setText(event.target.value)}
             placeholder={
               discussionStatus === "streaming"
-                ? "Checking tools & verifying numbers…"
+                ? bi("Checking tools & verifying numbers…", "Mengecek data & memverifikasi angka…")
                 : runStatus === "running"
-                  ? "Checking local data…"
+                  ? t("advisor.thinking")
                   : ready
                     ? isDesktop
                       ? selected
-                        ? `Ask about ${selected.area_name}: “Other businesses here?” or “What if rent is Rp5M?”`
-                        : "Ask anything: “Why wasn't Rungkut in top 5?”, “Compare risks #1 vs #2”, or “Budget Rp75M”"
-                      : "Ask about a spot, what-if rent, or area…"
+                        ? bi(
+                            `Ask about ${selected.area_name}: “Other businesses here?” or “What if rent is Rp5M?”`,
+                            `Tanya soal ${selected.area_name}: “Usaha lain di sini?” atau “Kalau sewa Rp5 juta?”`,
+                          )
+                        : t("advisor.placeholder")
+                      : bi("Ask about a spot, what-if rent, or area…", "Tanya lokasi, skenario sewa, atau area…")
                     : isDesktop
-                      ? "Run a search first to discuss results with the advisor"
-                      : "Run a search first, then ask here"
+                      ? bi(
+                          "Run a search first to discuss results with the advisor",
+                          "Jalankan pencarian dulu untuk berdiskusi dengan penasihat AI",
+                        )
+                      : bi("Run a search first, then ask here", "Jalankan pencarian dulu, lalu tanya di sini")
             }
             className="h-full min-w-0 flex-1 bg-transparent px-2.5 text-[13.5px] text-ink outline-none placeholder:text-ink-3 disabled:cursor-not-allowed"
           />
           <button
             type="submit"
             disabled={!ready || busy || !text.trim()}
-            aria-label="Send message to advisor"
+            aria-label={bi("Send message to advisor", "Kirim pertanyaan ke penasihat AI")}
             className={cx(
               "mr-1 flex size-7 shrink-0 items-center justify-center rounded-bp border transition-colors duration-200 ease-bp",
               ready && !busy && text.trim()
@@ -176,7 +190,7 @@ export function FollowUpBar() {
         </div>
 
         {ready && !busy && (
-          <div className="hidden shrink-0 items-center gap-1.5 lg:flex">
+          <div className="hidden shrink-0 items-center gap-1.5 lg:flex" data-locale={locale}>
             {suggestions.map((suggestion) => (
               <button
                 key={suggestion}

@@ -274,6 +274,8 @@ business_types:
     name: Phone counter & repair (konter HP)
     short_name: Phone counter
     sector: perdagangan
+    kbli: { code: "47414", title: "Perdagangan Eceran Alat Telekomunikasi", status: draft }
+    permit_risk: low
     demand_scale: neighborhood
     catchment_m: { initial: 800, learned: null }
     pattern: { initial: clustered, learned: null }
@@ -281,15 +283,20 @@ business_types:
     drivers: [age_15_35, main_road, residents]
     anchors: [market, school, campus]
     substitutes: []
+    capital_idr: { min: 20000000, max: 75000000, source: assumption }
+    money: { avg_ticket_idr: 55000, gross_margin_pct: 28, monthly_rent_idr: 3000000, other_monthly_costs_idr: 2000000, source: assumption }
     time_need: full_time
     risk_class: medium
     skill: { id: service, label: service / repair }
+    in_hackathon_scope: true
 
   - id: beauty_salon
     <<: *defaults
     name: Beauty salon (salon kecantikan)
     short_name: Beauty salon
     sector: jasa
+    kbli: { code: "96112", title: "Aktivitas Salon Kecantikan", status: draft }
+    permit_risk: low
     demand_scale: neighborhood
     catchment_m: { initial: 800, learned: null }
     pattern: { initial: dispersed, learned: null }
@@ -297,9 +304,12 @@ business_types:
     drivers: [female_20_50, night_lights, residents]
     anchors: [office, mall]
     substitutes: []
+    capital_idr: { min: 25000000, max: 90000000, source: assumption }
+    money: { avg_ticket_idr: 65000, gross_margin_pct: 55, monthly_rent_idr: 3500000, other_monthly_costs_idr: 3000000, source: assumption }
     time_need: full_time
     risk_class: medium
     skill: { id: beauty, label: beauty / hair }
+    in_hackathon_scope: true
 
   - id: tailor
     <<: *defaults
@@ -319,9 +329,11 @@ business_types:
 
   - id: vehicle_wash
     <<: *defaults
-    name: Motorbike & car wash
+    name: Motorbike & car wash (cuci kendaraan)
     short_name: Vehicle wash
     sector: jasa
+    kbli: { code: "45202", title: "Pencucian dan Salon Kendaraan Bermotor", status: draft }
+    permit_risk: low
     demand_scale: neighborhood
     catchment_m: { initial: 800, learned: null }
     pattern: { initial: dispersed, learned: null }
@@ -329,16 +341,21 @@ business_types:
     drivers: [motorbike_ownership, car_ownership, main_road, night_lights]
     anchors: []
     substitutes: []
+    capital_idr: { min: 20000000, max: 65000000, source: assumption }
+    money: { avg_ticket_idr: 25000, gross_margin_pct: 55, monthly_rent_idr: 3000000, other_monthly_costs_idr: 2500000, source: assumption }
     time_need: full_time
     risk_class: low
     special_requirements:
-      - Needs space and a reliable water supply; wastewater rules apply.
+      - Needs space and a reliable water supply; wastewater and oil-trap drainage rules apply.
+    in_hackathon_scope: true
 
   - id: tutoring
     <<: *defaults
     name: Tutoring centre (bimbel, les)
     short_name: Tutoring
     sector: jasa
+    kbli: { code: "85495", title: "Pendidikan Bimbingan Belajar dan Konseling Swasta", status: draft }
+    permit_risk: low
     demand_scale: neighborhood
     catchment_m: { initial: 1000, learned: null }
     pattern: { initial: dispersed, learned: null }
@@ -346,9 +363,14 @@ business_types:
     drivers: [age_6_18, students_school, night_lights]
     anchors: [school]
     substitutes: []
+    capital_idr: { min: 20000000, max: 70000000, source: assumption }
+    money: { avg_ticket_idr: 45000, gross_margin_pct: 65, monthly_rent_idr: 3000000, other_monthly_costs_idr: 3000000, source: assumption }
     time_need: part_time
     risk_class: low
     skill: { id: teaching, label: teaching }
+    special_requirements:
+      - Register as a non-formal learning centre (LKP) with the local education office if issuing certificates.
+    in_hackathon_scope: true
 
   - id: daycare
     <<: *defaults
@@ -390,6 +412,8 @@ business_types:
     name: Pet shop & grooming
     short_name: Pet shop
     sector: perdagangan
+    kbli: { code: "47763", title: "Perdagangan Eceran Hewan Piaraan dan Makanan Hewan", status: draft }
+    permit_risk: low
     demand_scale: neighborhood
     catchment_m: { initial: 1500, learned: null }
     pattern: { initial: dispersed, learned: null }
@@ -397,8 +421,11 @@ business_types:
     drivers: [night_lights, residents, large_dwellings]
     anchors: []
     substitutes: []
+    capital_idr: { min: 35000000, max: 120000000, source: assumption }
+    money: { avg_ticket_idr: 65000, gross_margin_pct: 32, monthly_rent_idr: 3500000, other_monthly_costs_idr: 2500000, source: assumption }
     time_need: full_time
     risk_class: medium
+    in_hackathon_scope: true
 
   - id: gym
     <<: *defaults
@@ -1546,15 +1573,20 @@ business_types:
     name: Building-materials store (toko bangunan)
     short_name: Building supply
     sector: perdagangan
+    kbli: { code: "47529", title: "Perdagangan Eceran Berbagai Macam Material Bangunan", status: draft }
+    permit_risk: low
     demand_scale: district
-    catchment_m: { initial: 2500, learned: null }
+    catchment_m: { initial: 1500, learned: null }
     pattern: { initial: dispersed, learned: null }
     segment_label: households building or renovating
     drivers: [building_growth, new_housing, truck_access_road]
     anchors: []
     substitutes: [building_supply_chain]
+    capital_idr: { min: 120000000, max: 400000000, source: assumption }
+    money: { avg_ticket_idr: 180000, gross_margin_pct: 18, monthly_rent_idr: 6000000, other_monthly_costs_idr: 5500000, source: assumption }
     time_need: full_time
     risk_class: medium
+    in_hackathon_scope: true
 
   - id: car_workshop
     <<: *defaults
@@ -1993,19 +2025,24 @@ business_types:
 
   - id: digital_printing
     <<: *defaults
-    name: Digital printing, banner & screen-printing shop (percetakan & sablon)
+    name: Digital printing (percetakan)
     short_name: Digital printing
     sector: jasa
+    kbli: { code: "18111", title: "Industri Pencetakan Umum", status: draft }
+    permit_risk: medium_low
     demand_scale: district
-    catchment_m: { initial: 2500, learned: null }
+    catchment_m: { initial: 1500, learned: null }
     pattern: { initial: clustered, learned: null }
     segment_label: MSMEs, event organisers, students and offices
     drivers: [msme_density, students_university, office_workers, main_road]
     anchors: [campus, office, market]
     substitutes: [print_copy]
+    capital_idr: { min: 60000000, max: 200000000, source: assumption }
+    money: { avg_ticket_idr: 85000, gross_margin_pct: 42, monthly_rent_idr: 4000000, other_monthly_costs_idr: 4500000, source: assumption }
     time_need: full_time
     risk_class: medium
     skill: { id: admin, label: admin / office }
+    in_hackathon_scope: true
 
   - id: computer_shop
     <<: *defaults

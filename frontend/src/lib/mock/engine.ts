@@ -29,6 +29,7 @@ import type {
   CalibrationResult,
   CellLayerResponse,
   CityProfile,
+  CompareCitiesResponse,
   ConfidenceLevel,
   DataCoverageRow,
   FieldAnchorGroup,
@@ -39,6 +40,7 @@ import type {
   PoiPoint,
   RecommendationItem,
   SaturatedItem,
+  SearchPlaceResult,
   SpotFieldContext,
   SurveyChecklistItem,
   UserFitLevel,
@@ -1118,6 +1120,133 @@ export async function* mockAgentStream(
     return;
   }
 
+  /* ---------------------------------------------------- M4: service desert */
+  if (req.mode === "service_desert") {
+    yield* cityStep();
+    const home = req.home;
+    const maxKm = req.max_distance_km ?? 3;
+    const within = home
+      ? (i: number) => distKm(grid.lat[i], grid.lng[i], home[1], home[0]) <= maxKm
+      : undefined;
+    const essentials = BUSINESSES.filter((b) => b.pattern === "dispersed");
+    const scoped = req.business_id
+      ? BUSINESSES.filter((b) => b.id === req.business_id)
+      : essentials.filter((b) => b.capital_min_idr <= req.budget_idr);
+    const activeScoped = scoped.length > 0 ? scoped : essentials;
+
+    const pool: RecommendationItem[] = [];
+    for (const b of activeScoped) {
+      const layer = grid.layers[b.id];
+      const candidates: number[] = [];
+      for (let i = 0; i < grid.n; i++) {
+        if (within && !within(i)) continue;
+        if (layer.existing[i] === 0 && layer.expected[i] >= 0.5 && layer.popCatch[i] >= 1000) {
+          candidates.push(i);
+        }
+      }
+      candidates.sort((a, c) => layer.popCatch[c] * layer.expected[c] - layer.popCatch[a] * layer.expected[a]);
+      const picked: number[] = [];
+      for (const i of candidates) {
+        if (picked.length >= (req.business_id ? 5 : 2)) break;
+        if (picked.some((p) => distKm(grid.lat[i], grid.lng[i], grid.lat[p], grid.lng[p]) < 1.2)) continue;
+        picked.push(i);
+      }
+      for (const i of picked) {
+        const item = buildItem(grid, i, b, { rank: 0, profile: req.profile, budgetIdr: req.budget_idr });
+        item.risks = [
+          `Service desert lead: ${formatInt(item.break_even_defaults.catchment_population)} residents within ${b.catchment_radius_m} m with 0 mapped ${b.short_name.toLowerCase()} providers. Walk the area to verify informal shops.`,
+          ...item.risks,
+        ];
+        pool.push(item);
+      }
+    }
+    pool.sort(
+      (a, c) =>
+        FIT_ORDER[a.user_fit.level] - FIT_ORDER[c.user_fit.level] ||
+        c.break_even_defaults.catchment_population * c.scores.expected_count -
+          a.break_even_defaults.catchment_population * a.scores.expected_count,
+    );
+    const recommendations = pool.slice(0, 5).map((r, k) => ({ ...r, rank: k + 1 }));
+    const scoreStep = yield* step(
+      "score_locations",
+      `score_locations(service_desert, ${req.business_id ?? "essential services"})`,
+      () => ({
+        summary:
+          recommendations.length > 0
+            ? `${recommendations.length} populated service-desert zones found · top: ${recommendations[0].area_name} (${formatInt(recommendations[0].break_even_defaults.catchment_population)} residents, 0 mapped)`
+            : "No populated zero-supply desert matched your filters",
+        raw_output: {
+          mode: "service_desert",
+          business_id: req.business_id ?? "essential dispersed services",
+          top: recommendations.map((r) => ({
+            rank: r.rank,
+            business: r.business_id,
+            area: r.area_name,
+            underserved_residents: r.break_even_defaults.catchment_population,
+            existing: 0,
+            expected: r.scores.expected_count,
+          })),
+        },
+        map_action:
+          recommendations.length > 0
+            ? {
+                type: "highlight_cells",
+                h3_cells: recommendations.map((r) => r.h3_index),
+                business_id: recommendations[0].business_id,
+              }
+            : undefined,
+      }),
+      640,
+    );
+    if (recommendations.length === 0) {
+      yield {
+        type: "result",
+        data: {
+          ...baseResult,
+          heatmap_business_id: req.business_id ?? null,
+          recommendations: [],
+          avoid: [],
+          synthesis: null,
+          empty: {
+            reason: "No populated zero-supply service desert matched your filters.",
+            suggestions: ["Try 'All essential services' or widen your distance from home."],
+          },
+        },
+      };
+      return;
+    }
+    const top = recommendations[0];
+    const similar = yield* similarStep(top);
+    const permit = yield* permitStep(top);
+    const breakEven = yield* breakEvenStep(top);
+    const perDay = requiredCustomersPerDay(top.break_even_defaults);
+    yield {
+      type: "result",
+      data: {
+        ...baseResult,
+        heatmap_business_id: top.business_id,
+        recommendations,
+        avoid: [],
+        synthesis: templateSynthesis([
+          {
+            text: `The most underserved zone is ${top.area_name} for ${top.business_name.toLowerCase()}: ${formatInt(top.break_even_defaults.catchment_population)} residents live within ${top.catchment_radius_m} m with 0 mapped providers, while similar areas average ${formatDecimal(top.comparable_areas.peer_avg_existing)}.`,
+            step: scoreStep,
+          },
+          {
+            text: `To pay back ${formatIdr(top.break_even_defaults.initial_capital_idr)} in ${top.break_even_defaults.payback_months} months it needs about ${Math.ceil(perDay)} customers a day under default assumptions.`,
+            step: breakEven,
+          },
+          {
+            text: `Walk the area to check informal shops and verify RDTR zoning on GISTARU.`,
+            step: permit,
+          },
+        ]),
+      },
+    };
+    void similar;
+    return;
+  }
+
   /* ---------------------------------------------------- M1 / M2: city-wide */
   yield* cityStep();
 
@@ -1430,6 +1559,117 @@ export async function mockCalibrate(req: CalibrateRequest): Promise<CalibrationR
   return computeCalibration(item, req.findings, req.break_even_overrides);
 }
 
+/* ----------------------------------------------------- mock search & compare cities */
+export async function mockSearchPlaces(query: string, limit = 8): Promise<SearchPlaceResult[]> {
+  const entries: (SearchPlaceResult & { _boost: number })[] = [
+    ...AREAS.map((a, idx) => ({
+      id: `area:${idx}`,
+      name: a.name,
+      kind: "area",
+      subtitle: `District · ${CITY_NAME}`,
+      position: [a.lng, a.lat] as LngLat,
+      h3_index: latLngToCell(a.lat, a.lng, H3_RESOLUTION),
+      _boost: 10,
+    })),
+    ...ANCHORS.map((a) => ({
+      id: `anchor:${a.id}`,
+      name: a.name,
+      kind: a.type,
+      subtitle: `${ANCHOR_TYPE_LABEL[a.type]} · ${CITY_NAME}`,
+      position: [a.lng, a.lat] as LngLat,
+      h3_index: latLngToCell(a.lat, a.lng, H3_RESOLUTION),
+      _boost: 11,
+    })),
+  ];
+
+  const stripBoost = (e: SearchPlaceResult & { _boost: number }): SearchPlaceResult => ({
+    id: e.id,
+    name: e.name,
+    kind: e.kind,
+    subtitle: e.subtitle,
+    position: e.position,
+    h3_index: e.h3_index,
+  });
+
+  const q = query.trim().toLowerCase();
+  if (!q) {
+    return entries.slice(0, limit).map(stripBoost);
+  }
+  const tokens = q.split(/\s+/).filter(Boolean);
+  return entries
+    .map((e) => {
+      const norm = e.name.toLowerCase();
+      const sub = e.subtitle.toLowerCase();
+      let score = 0;
+      if (norm === q) score = 100 + e._boost;
+      else if (norm.startsWith(q)) score = 80 + e._boost;
+      else if (norm.includes(q)) score = 60 + e._boost;
+      else if (tokens.every((t) => norm.includes(t) || sub.includes(t))) score = 40 + e._boost;
+      return { score, entry: e };
+    })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || a.entry.name.length - b.entry.name.length)
+    .slice(0, limit)
+    .map((x) => stripBoost(x.entry));
+}
+
+export async function mockCompareCities(params: {
+  business_id?: string | null;
+  budget_idr: number;
+  profile: UserProfile;
+}): Promise<CompareCitiesResponse> {
+  const grid = await getGrid();
+  const scoped = params.business_id
+    ? BUSINESSES.filter((b) => b.id === params.business_id)
+    : BUSINESSES.filter((b) => b.capital_min_idr <= params.budget_idr);
+  let openCells = 0;
+  let desertCells = 0;
+  let topItem: RecommendationItem | null = null;
+  for (const b of scoped) {
+    const layer = grid.layers[b.id];
+    for (let i = 0; i < grid.n; i++) {
+      if (layer.percentile[i] >= FEASIBILITY_THRESHOLD_PCT && layer.gap[i] > 0.25) openCells += 1;
+      if (layer.existing[i] === 0 && layer.popCatch[i] >= 1200 && layer.expected[i] >= 0.5) desertCells += 1;
+    }
+    const picks = topCellsForBusiness(grid, b, { limit: 1, minSepKm: 1.2 });
+    if (picks.length > 0) {
+      const it = buildItem(grid, picks[0], b, { rank: 1, profile: params.profile, budgetIdr: params.budget_idr });
+      if (!topItem || it.scores.gap > topItem.scores.gap) topItem = it;
+    }
+  }
+  return {
+    budget_idr: params.budget_idr,
+    business_id: params.business_id ?? null,
+    ranking_basis: "mean",
+    cities: [
+      {
+        city_id: CITY_ID,
+        city_name: CITY_NAME,
+        readiness: "ready",
+        population: grid.population,
+        cell_count: grid.n,
+        open_cells: openCells,
+        desert_cells: desertCells,
+        top_lead: topItem
+          ? {
+              business_id: topItem.business_id,
+              business_name: topItem.business_name,
+              area_name: topItem.area_name,
+              h3_index: topItem.h3_index,
+              feasibility: topItem.scores.feasibility,
+              expected_count: topItem.scores.expected_count,
+              existing_count: topItem.scores.existing_count,
+              gap: topItem.scores.gap,
+              ranked_gap: topItem.scores.gap,
+              required_customers_per_day: Math.ceil(requiredCustomersPerDay(topItem.break_even_defaults)),
+            }
+          : null,
+      },
+    ],
+    note: "Sample mode includes Surabaya only. Switch to live mode to compare Surabaya, Malang, and Lumajang side-by-side.",
+  };
+}
+
 /* ----------------------------------------------------- mock multi-turn discuss */
 const ID_WORDS =
   /\b(saya|aku|yang|dan|di|ke|dari|untuk|dengan|apa|usaha|buka|bisnis|punya|modal|juta|ribu|kenapa|kalau|kalo|jika|apakah|gimana|bagaimana|mana|sewa|pesaing|rumahan|bandingkan|risiko|lapangan|izin|daerah|titik|selain)\b/gi;
@@ -1454,7 +1694,7 @@ export async function* mockDiscussStream(
 ): AsyncGenerator<AgentDiscussStreamEvent, void, void> {
   const grid = await getGrid();
   const turnId = `chat-${hashString(req.message + Date.now()).toString(36)}`;
-  const isId = isIndonesianQuery(req.message);
+  const isId = req.locale === "id" ? true : isIndonesianQuery(req.message);
   const low = req.message.toLowerCase();
   let stepIdx = 0;
 
@@ -1500,6 +1740,35 @@ export async function* mockDiscussStream(
     : req.recommendations[0]
       ? { business_id: req.recommendations[0].business_id, h3_index: req.recommendations[0].h3_index }
       : null;
+
+  // 0. Cross-city comparison in sample mode
+  if (/malang|lumajang|bandingkan kota|antar kota|lintas kota|compare cit|other cit|kota lain/i.test(low)) {
+    const cmp = await mockCompareCities({
+      business_id: req.selected?.business_id ?? req.business_id,
+      budget_idr: req.budget_idr,
+      profile: req.profile,
+    });
+    const step = yield* emitStep("compare_cities", `compare_cities(${formatIdr(req.budget_idr).replace("IDR ", "")})`, () => ({
+      summary: `${CITY_NAME}: ${cmp.cities[0].open_cells} open cells (sample mode)`,
+      raw_output: cmp as unknown as Record<string, unknown>,
+    }));
+    const lead = cmp.cities[0].top_lead;
+    const text = isId
+      ? `Di mode sampel hanya Surabaya yang dimuat (${cmp.cities[0].open_cells} sel terbuka; terkuat ${lead ? `${lead.business_name} di ${lead.area_name}` : "tidak ada"}). Jalankan mode live untuk membandingkan Surabaya, Malang, dan Lumajang secara langsung.`
+      : `Sample mode only loads Surabaya (${cmp.cities[0].open_cells} open cells; top lead ${lead ? `${lead.business_name} in ${lead.area_name}` : "none"}). Switch to live mode to compare Surabaya, Malang, and Lumajang side-by-side.`;
+    yield {
+      type: "message",
+      data: {
+        turn_id: turnId,
+        text,
+        citations: [{ step_id: step.step_id, label: step.tool }],
+        flagged_numbers: [],
+        origin: "template",
+        suggested_prompts: suggestedPrompts,
+      },
+    };
+    return;
+  }
 
   // 1. Area lookup
   const mentionedArea = findAreaByName(req.message);

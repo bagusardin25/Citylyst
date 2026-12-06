@@ -187,7 +187,7 @@ async def _narrate(run: Run, result: dict, llm: LLM, key: str) -> AsyncIterator[
     ]
     calls: list[tuple[str, dict]] = []
     usage: list[Completion] = []
-    language = prompts.narrative_language(run.req.query_text)
+    language = prompts.narrative_language(run.req.query_text, run.req.locale)
 
     def off_language(text: str) -> bool:
         """The prompt names the language, yet a model can follow the Indonesian place names instead."""

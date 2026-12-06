@@ -14,7 +14,7 @@ from typing import NamedTuple
 from app import engine
 from app.engine import fmt_idr, fmt_signed, required_customers_per_day
 from app.schemas import BreakEvenOverrides, FieldFindings, UserProfile
-from app.store import RegionData
+from app.store import RegionData, get_regions
 
 
 class Step(NamedTuple):
@@ -493,6 +493,34 @@ def simulate_what_if(
     return Step("simulate_what_if", f"simulate_what_if({', '.join(parts)})", compute)
 
 
+def compare_cities(
+    business_id: str | None,
+    budget_idr: float,
+    profile: UserProfile,
+    city_ids: list[str] | None = None,
+) -> Step:
+    def compute() -> dict:
+        regions = get_regions()
+        out = engine.compare_cities(regions, business_id, budget_idr, profile, city_ids=city_ids)
+        rows = out["cities"]
+        summary_parts = [
+            (
+                f"{r['city_name']}: {r['top_lead']['business_name']} in {r['top_lead']['area_name']} "
+                f"({fmt_signed(r['top_lead']['ranked_gap'])})"
+                if r["top_lead"]
+                else f"{r['city_name']}: no open lead"
+            )
+            for r in rows[:3]
+        ]
+        return {
+            "summary": " · ".join(summary_parts) if summary_parts else "No cities available to compare",
+            "raw_output": out,
+        }
+
+    scope = business_id or fmt_idr(budget_idr).replace("IDR ", "")
+    return Step("compare_cities", f"compare_cities({scope})", compute)
+
+
 def discuss_tool_schemas(region: RegionData) -> list[dict]:
     """Full tool registry for grounded multi-turn discussions."""
     base = follow_up_schemas(region)
@@ -567,6 +595,29 @@ def discuss_tool_schemas(region: RegionData) -> list[dict]:
                 },
             },
         },
+        {
+            "type": "function",
+            "function": {
+                "name": "compare_cities",
+                "description": (
+                    "Compare top opportunities, open cell counts, and service deserts across built cities "
+                    "(e.g. Surabaya, Malang, Lumajang) for the user's budget and optional business type."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "business_id": business_opt,
+                        "cities": {
+                            "type": "array",
+                            "items": {"type": "string", "enum": sorted(get_regions())},
+                            "description": "Optional list of city ids to compare; omit to compare all built cities.",
+                        },
+                    },
+                    "required": [],
+                    "additionalProperties": False,
+                },
+            },
+        },
     ]
     return base + extra
 
@@ -621,4 +672,12 @@ def discuss_tool(
             zoning_check=str(args.get("zoning_check") or "unchecked"),
             language=language,
         )
+    if name == "compare_cities":
+        bid = args.get("business_id")
+        if bid is not None and bid not in region.business_types:
+            raise ToolError(f"business_id={bid!r} is unknown.")
+        city_ids = args.get("cities")
+        if city_ids is not None and not isinstance(city_ids, list):
+            raise ToolError("cities must be an array of city ids.")
+        return compare_cities(bid, budget_idr, profile, city_ids=city_ids)
     return follow_up(region, name, args, budget_idr, profile, home=home)

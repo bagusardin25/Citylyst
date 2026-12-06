@@ -26,6 +26,7 @@ import {
 } from "@/lib/calibration";
 import { currentCity } from "@/lib/city";
 import { formatDistance, formatIdr, formatInt, formatSigned } from "@/lib/format";
+import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { CalibrationVerdict, RecommendationItem, ZoningCheck } from "@/types/citylyst";
 
@@ -98,6 +99,7 @@ export function FieldCalibrationPanel({
   const sendDiscussion = useWorkspaceStore((s) => s.sendDiscussion);
 
   const findings = storedFindings ?? EMPTY_FIELD_FINDINGS;
+  const { locale, bi } = useI18n();
   const [loadingContext, setLoadingContext] = useState(!fieldContext);
   const [verifyingAi, setVerifyingAi] = useState(false);
 
@@ -173,7 +175,7 @@ export function FieldCalibrationPanel({
         home: home ?? undefined,
         findings,
         break_even_overrides: overrides,
-        language: "en",
+        language: locale,
       });
       if (res) setCalibrationResult(spotKey, res);
     } finally {
@@ -184,19 +186,25 @@ export function FieldCalibrationPanel({
   return (
     <div className="space-y-5">
       {/* ------------------------------------------------- Verdict & Recalculation */}
-      <section aria-label="Calibrated verdict">
+      <section aria-label={bi("Calibrated verdict", "Hasil kalibrasi lapangan")}>
         <div className={cx("border p-3", style.border, style.bg)}>
           <div className="flex items-center justify-between gap-2">
             <span className={cx("mono-label inline-flex items-center gap-1 px-1.5 py-0.5 font-semibold", style.badge)}>
               <VerdictIcon aria-hidden size={11} strokeWidth={2} />
-              {style.label}
+              {locale === "id"
+                ? cal.verdict === "go"
+                  ? "LANJUT"
+                  : cal.verdict === "reconsider"
+                    ? "PERTIMBANGKAN ULANG"
+                    : "HATI-HATI"
+                : style.label}
             </span>
             <span
               className="mono-label inline-flex items-center gap-1 text-fit"
-              title="Recomputed deterministically from your field inputs"
+              title={bi("Recomputed deterministically from your field inputs", "Dihitung ulang secara deterministik dari temuan lapanganmu")}
             >
               <ShieldCheck aria-hidden size={12} strokeWidth={2} />
-              {cal.synthesis.origin === "llm" ? "AI verified" : "Direct from math"}
+              {cal.synthesis.origin === "llm" ? bi("AI verified", "Terverifikasi AI") : bi("Direct from math", "Hitungan langsung")}
             </span>
           </div>
           <p className="mt-1.5 text-[13.5px] font-semibold leading-snug text-ink">{cal.verdict_label}</p>

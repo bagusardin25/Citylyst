@@ -135,9 +135,9 @@ skills:
   service: { label_id: Servis & reparasi, label_en: Service / repair, in_frontend: true }
   health: { label_id: Kesehatan & farmasi, label_en: Health / pharma, in_frontend: true }
   admin: { label_id: Administrasi & kantor, label_en: Admin / office, in_frontend: true }
-  teaching: { label_id: Mengajar, label_en: Teaching, in_frontend: false }
+  teaching: { label_id: Mengajar, label_en: Teaching, in_frontend: true }
   sewing: { label_id: Menjahit, label_en: Sewing, in_frontend: false }
-  beauty: { label_id: Kecantikan & rambut, label_en: Beauty / hair, in_frontend: false }
+  beauty: { label_id: Kecantikan & rambut, label_en: Beauty / hair, in_frontend: true }
   childcare: { label_id: Pengasuhan anak, label_en: Childcare, in_frontend: false }
 
 assets:

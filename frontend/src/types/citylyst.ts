@@ -4,7 +4,7 @@
  * `src/lib/api/schemas.ts`; keep the two files in lockstep.
  */
 
-export type AppMode = "recommend" | "inspect_point" | "find_location";
+export type AppMode = "recommend" | "inspect_point" | "find_location" | "service_desert";
 export type CompetitionPattern = "dispersed" | "clustered";
 export type UserFitLevel = "good_fit" | "conditional_fit" | "low_fit";
 export type UserFitBasis = "budget" | "profile";
@@ -12,6 +12,7 @@ export type ConfidenceLevel = "high" | "medium" | "low";
 export type PermitRiskLevel = "low" | "medium_low" | "medium_high" | "high";
 export type ZoningStatus = "allowed" | "restricted" | "not_available";
 export type DataMode = "mock" | "live";
+export type Locale = "en" | "id";
 
 /** `[lng, lat]`, GeoJSON order. */
 export type LngLat = [number, number];
@@ -39,7 +40,8 @@ export type AgentToolName =
   | "compare"
   | "inspect_area_by_name"
   | "alternatives_at_cell"
-  | "simulate_what_if";
+  | "simulate_what_if"
+  | "compare_cities";
 
 export type ZoningCheck = "unchecked" | "allowed" | "restricted";
 export type CalibrationVerdict = "go" | "caution" | "reconsider";
@@ -209,6 +211,7 @@ export interface AgentRunRequest {
   /** M3: the inspected point. */
   point?: LngLat;
   profile: UserProfile;
+  locale?: Locale;
 }
 
 export interface AgentSynthesis {
@@ -453,6 +456,12 @@ export interface BreakEvenOverrides {
   owner_income_idr?: number | null;
 }
 
+export interface CapitalAllocationOverrides {
+  lease_deposit_idr?: number;
+  equipment_fitout_idr?: number;
+  initial_stock_idr?: number;
+}
+
 export interface CalibrateRequest {
   h3_index: string;
   business_id: string;
@@ -527,6 +536,7 @@ export interface AgentDiscussRequest {
   history: DiscussionTurn[];
   recommendations: DiscussionRecommendationRef[];
   selected?: DiscussionSelectedSpot;
+  locale?: Locale;
 }
 
 export interface DiscussionMessagePayload {
@@ -574,8 +584,51 @@ export interface BlueprintSnapshot {
   item: RecommendationItem;
   rankingBasis?: RankingBasis;
   breakEvenOverrides?: BreakEvenOverrides;
+  capitalAllocation?: CapitalAllocationOverrides;
   fieldContext?: SpotFieldContext | null;
   fieldFindings?: FieldFindings | null;
   calibration?: CalibrationResult | null;
   discussionTakeaways: { question: string; answer: string; origin?: "template" | "llm" }[];
+}
+
+/* ------------------------------------------------------------------ Location search & cross-city */
+export interface SearchPlaceResult {
+  id: string;
+  name: string;
+  kind: string;
+  subtitle: string;
+  position: LngLat;
+  h3_index?: string | null;
+}
+
+export interface CityBenchmarkLead {
+  business_id: string;
+  business_name: string;
+  area_name: string;
+  h3_index: string;
+  feasibility: number;
+  expected_count: number;
+  existing_count: number;
+  gap: number;
+  ranked_gap: number;
+  required_customers_per_day: number;
+}
+
+export interface CityBenchmarkRow {
+  city_id: string;
+  city_name: string;
+  readiness: "ready" | "limited_data";
+  population: number;
+  cell_count: number;
+  open_cells: number;
+  desert_cells: number;
+  top_lead?: CityBenchmarkLead | null;
+}
+
+export interface CompareCitiesResponse {
+  budget_idr: number;
+  business_id?: string | null;
+  ranking_basis: RankingBasis;
+  cities: CityBenchmarkRow[];
+  note: string;
 }

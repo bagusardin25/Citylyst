@@ -3,6 +3,8 @@ import type { Basemap } from "@/components/map/BlueprintMap";
 import { ApiError, api } from "@/lib/api/client";
 import { EMPTY_FIELD_FINDINGS, spotStorageKey } from "@/lib/calibration";
 import { cityMeta, currentCity } from "@/lib/city";
+import { loadSavedLocale, mrAQueryForLocale, saveLocale } from "@/lib/i18n";
+import { expandFieldFindings, type ShareSpotPayload } from "@/lib/shareSpot";
 import { playSfx, setSfxEnabled } from "@/lib/sound/sfx";
 import type {
   AgentDiscussRequest,
@@ -13,9 +15,11 @@ import type {
   Asset,
   BreakEvenOverrides,
   CalibrationResult,
+  CapitalAllocationOverrides,
   DiscussionMessage,
   FieldFindings,
   LngLat,
+  Locale,
   MapAction,
   RecommendationItem,
   RiskTolerance,
@@ -49,6 +53,7 @@ export function mrAQueryText(): string {
 }
 
 interface WorkspaceState {
+  locale: Locale;
   mode: AppMode;
   view3d: boolean;
   sfxEnabled: boolean;
@@ -69,6 +74,7 @@ interface WorkspaceState {
   pinMode: boolean;
   profile: UserProfile;
   findBusinessId: string | null;
+  desertBusinessId: string | null;
 
   // Agent run
   runStatus: RunStatus;
@@ -93,13 +99,15 @@ interface WorkspaceState {
   camera: CameraCommand | null;
   compare: [RecommendationItem, RecommendationItem] | null;
 
-  // Per-spot persistence: break-even sliders, field verification, shortlist
+  // Per-spot persistence: break-even sliders, capital allocation, field verification, shortlist
   breakEvenOverrides: Record<string, BreakEvenOverrides>;
+  capitalAllocations: Record<string, CapitalAllocationOverrides>;
   fieldContexts: Record<string, SpotFieldContext>;
   fieldFindings: Record<string, FieldFindings>;
   calibrationResults: Record<string, CalibrationResult>;
   shortlist: ShortlistEntry[];
   shortlistOpen: boolean;
+  cityBenchmarkOpen: boolean;
 
   // Grounded multi-turn discussion
   discussionOpen: boolean;
@@ -109,6 +117,7 @@ interface WorkspaceState {
   discussionLiveSteps: AgentStepEvent[];
   discussionSuggestions: string[];
 
+  setLocale: (locale: Locale) => void;
   setMode: (mode: AppMode) => void;
   toggle3d: () => void;
   toggleSfx: () => void;
@@ -133,6 +142,9 @@ interface WorkspaceState {
   cancelRun: () => void;
   inspectAt: (point: LngLat) => Promise<void>;
   findLocationsFor: (businessId: string) => Promise<void>;
+  setDesertBusinessId: (businessId: string | null) => void;
+  runServiceDeserts: (businessId?: string | null) => Promise<void>;
+  setCityBenchmarkOpen: (open: boolean) => void;
 
   selectRecommendation: (item: RecommendationItem | null, tab?: "dossier" | "verify") => void;
   setInspectorTab: (tab: "dossier" | "verify") => void;
@@ -153,6 +165,9 @@ interface WorkspaceState {
   hydrateLocalWorkspace: () => void;
   setBreakEvenOverride: (spotKey: string, patch: Partial<BreakEvenOverrides>) => void;
   resetBreakEvenOverrides: (spotKey: string) => void;
+  setCapitalAllocation: (spotKey: string, patch: Partial<CapitalAllocationOverrides>) => void;
+  resetCapitalAllocation: (spotKey: string) => void;
+  openSharedSpot: (payload: ShareSpotPayload) => Promise<void>;
   setFieldContext: (spotKey: string, ctx: SpotFieldContext) => void;
   updateFieldFindings: (spotKey: string, patch: Partial<FieldFindings>) => void;
   resetFieldFindings: (spotKey: string) => void;
@@ -176,23 +191,27 @@ const PERSIST_KEY = "citylyst.workspace.v1";
 
 interface PersistedWorkspace {
   breakEvenOverrides: Record<string, BreakEvenOverrides>;
+  capitalAllocations: Record<string, CapitalAllocationOverrides>;
   fieldFindings: Record<string, FieldFindings>;
   shortlist: ShortlistEntry[];
 }
 
 function loadPersisted(): PersistedWorkspace {
-  if (typeof window === "undefined") return { breakEvenOverrides: {}, fieldFindings: {}, shortlist: [] };
+  if (typeof window === "undefined") {
+    return { breakEvenOverrides: {}, capitalAllocations: {}, fieldFindings: {}, shortlist: [] };
+  }
   try {
     const raw = window.localStorage.getItem(PERSIST_KEY);
-    if (!raw) return { breakEvenOverrides: {}, fieldFindings: {}, shortlist: [] };
+    if (!raw) return { breakEvenOverrides: {}, capitalAllocations: {}, fieldFindings: {}, shortlist: [] };
     const parsed = JSON.parse(raw) as Partial<PersistedWorkspace>;
     return {
       breakEvenOverrides: parsed.breakEvenOverrides ?? {},
+      capitalAllocations: parsed.capitalAllocations ?? {},
       fieldFindings: parsed.fieldFindings ?? {},
       shortlist: Array.isArray(parsed.shortlist) ? parsed.shortlist : [],
     };
   } catch {
-    return { breakEvenOverrides: {}, fieldFindings: {}, shortlist: [] };
+    return { breakEvenOverrides: {}, capitalAllocations: {}, fieldFindings: {}, shortlist: [] };
   }
 }
 
@@ -242,6 +261,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     const s = get();
     savePersisted({
       breakEvenOverrides: s.breakEvenOverrides,
+      capitalAllocations: s.capitalAllocations,
       fieldFindings: s.fieldFindings,
       shortlist: s.shortlist,
     });
@@ -326,6 +346,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
   }
 
   return {
+    locale: "en",
     mode: "recommend",
     view3d: false,
     sfxEnabled: false,
@@ -343,6 +364,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     pinMode: false,
     profile: emptyProfile,
     findBusinessId: null,
+    desertBusinessId: null,
 
     runStatus: "idle",
     steps: [],
@@ -364,11 +386,13 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     compare: null,
 
     breakEvenOverrides: {},
+    capitalAllocations: {},
     fieldContexts: {},
     fieldFindings: {},
     calibrationResults: {},
     shortlist: [],
     shortlistOpen: false,
+    cityBenchmarkOpen: false,
 
     discussionOpen: false,
     discussionStatus: "idle",
@@ -377,6 +401,12 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     discussionLiveSteps: [],
     discussionSuggestions: [],
 
+    setLocale: (locale) => {
+      if (locale === get().locale) return;
+      saveLocale(locale);
+      playSfx("tick");
+      set({ locale });
+    },
     setMode: (mode) => {
       if (mode === get().mode) return;
       controller?.abort();
@@ -405,7 +435,12 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         // The map shows what the new form is about: the business already picked for Find a spot,
         // otherwise nothing until a run brings its own layer. A layer left from the last mode
         // ("Barbershop · room to open" over an empty Recommend form) reads as part of the new one.
-        heatmapBusinessId: mode === "find_location" ? get().findBusinessId : null,
+        heatmapBusinessId:
+          mode === "find_location"
+            ? get().findBusinessId
+            : mode === "service_desert"
+              ? get().desertBusinessId
+              : null,
       });
     },
     toggle3d: () => {
@@ -457,7 +492,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     applyMrAPreset: () =>
       set({
         mode: "recommend",
-        queryText: mrAQueryText(),
+        queryText: mrAQueryForLocale(cityMeta().label, get().locale),
         budgetIdr: MR_A_PRESET.budgetIdr,
         home: null,
         homeLabel: null,
@@ -473,10 +508,19 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         budget_idr: state.budgetIdr,
         // Inspect mode carries the pin too: with own premises, the home cell assumes no rent.
         home: state.mode !== "find_location" && state.home ? state.home : undefined,
-        max_distance_km: state.mode === "recommend" && state.home ? state.maxDistanceKm : undefined,
-        business_id: state.mode === "find_location" ? (state.findBusinessId ?? undefined) : undefined,
+        max_distance_km:
+          (state.mode === "recommend" || state.mode === "service_desert") && state.home
+            ? state.maxDistanceKm
+            : undefined,
+        business_id:
+          state.mode === "find_location"
+            ? (state.findBusinessId ?? undefined)
+            : state.mode === "service_desert"
+              ? (state.desertBusinessId ?? undefined)
+              : undefined,
         point: state.mode === "inspect_point" ? (state.inspectPoint ?? undefined) : undefined,
         profile: state.profile,
+        locale: state.locale,
         ...overrides,
       };
       await execute(request);
@@ -499,6 +543,14 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       set({ findBusinessId: businessId, heatmapBusinessId: businessId });
       await get().run({ mode: "find_location", business_id: businessId });
     },
+    setDesertBusinessId: (desertBusinessId) => set({ desertBusinessId }),
+    runServiceDeserts: async (businessId) => {
+      playSfx("tick");
+      const nextBiz = businessId === undefined ? get().desertBusinessId : businessId;
+      set({ desertBusinessId: nextBiz, heatmapBusinessId: nextBiz });
+      await get().run({ mode: "service_desert", business_id: nextBiz ?? undefined });
+    },
+    setCityBenchmarkOpen: (cityBenchmarkOpen) => set({ cityBenchmarkOpen }),
 
     selectRecommendation: (item, tab = "dossier") => {
       if (!item) {
@@ -570,8 +622,12 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
 
     hydrateLocalWorkspace: () => {
       const persisted = loadPersisted();
+      const savedLocale = loadSavedLocale();
+      if (typeof document !== "undefined") document.documentElement.lang = savedLocale;
       set({
+        locale: savedLocale,
         breakEvenOverrides: persisted.breakEvenOverrides,
+        capitalAllocations: persisted.capitalAllocations,
         fieldFindings: persisted.fieldFindings,
         shortlist: persisted.shortlist,
       });
@@ -594,6 +650,65 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         return { breakEvenOverrides: next };
       });
       persistCurrent();
+    },
+
+    setCapitalAllocation: (spotKey, patch) => {
+      set((state) => ({
+        capitalAllocations: {
+          ...state.capitalAllocations,
+          [spotKey]: { ...(state.capitalAllocations[spotKey] ?? {}), ...patch },
+        },
+      }));
+      persistCurrent();
+    },
+
+    resetCapitalAllocation: (spotKey) => {
+      set((state) => {
+        const next = { ...state.capitalAllocations };
+        delete next[spotKey];
+        return { capitalAllocations: next };
+      });
+      persistCurrent();
+    },
+
+    openSharedSpot: async (payload) => {
+      const city = currentCity();
+      set({ budgetIdr: payload.cap, heatmapBusinessId: payload.b, selecting: true });
+      try {
+        const item = await api.dossier({
+          h3_index: payload.h,
+          business_id: payload.b,
+          budget_idr: payload.cap,
+          profile: get().profile,
+        });
+        if (!item) {
+          set({ notice: "That shared spot could not be found in this city." });
+          return;
+        }
+        const spotKey = spotStorageKey(city, item.id);
+        const expandedField = expandFieldFindings(payload.ff);
+        set((state) => ({
+          selected: item,
+          inspectorTab: expandedField ? "verify" : "dossier",
+          heatmapBusinessId: item.business_id,
+          breakEvenOverrides: payload.ov
+            ? { ...state.breakEvenOverrides, [spotKey]: payload.ov }
+            : state.breakEvenOverrides,
+          capitalAllocations: payload.alloc
+            ? { ...state.capitalAllocations, [spotKey]: payload.alloc }
+            : state.capitalAllocations,
+          fieldFindings: expandedField
+            ? { ...state.fieldFindings, [spotKey]: expandedField }
+            : state.fieldFindings,
+          notice: `Opened shared analysis for ${item.business_name} in ${item.area_name}${expandedField ? " (includes sender's field verification)" : ""}.`,
+        }));
+        persistCurrent();
+        get().flyTo(item.centroid, 14.4, 15);
+      } catch {
+        set({ notice: "Could not load the shared spot link. Try again." });
+      } finally {
+        set({ selecting: false });
+      }
     },
 
     setFieldContext: (spotKey, ctx) =>
@@ -735,6 +850,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
               field_findings: selectedKey ? state.fieldFindings[selectedKey] : undefined,
             }
           : undefined,
+        locale: state.locale,
       };
 
       set((s) => ({

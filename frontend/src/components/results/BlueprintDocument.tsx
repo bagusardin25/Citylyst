@@ -5,15 +5,18 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, CheckSquare, Printer, ShieldCheck, Square } from "lucide-react";
 import { Button, FixtureBadge, MonoLabel, SourceTag, cx } from "@/components/blueprint/primitives";
-import { BrandMark } from "@/components/layout/TopNav";
+import { BrandMark, LocaleToggle } from "@/components/layout/TopNav";
 import { requiredCustomers } from "@/lib/breakEven";
 import {
   buildLaunchRoadmap,
   loadBlueprintSnapshot,
   mergeBreakEvenInputs,
 } from "@/lib/calibration";
+import { computeFinancialStress } from "@/lib/financialStress";
 import { formatDecimal, formatDistance, formatIdr, formatInt, formatPct, formatSigned } from "@/lib/format";
 import { effectiveBasis, rankedGap } from "@/lib/ranking";
+import { useI18n } from "@/lib/useI18n";
+import { ShareSpotButton } from "./ShareSpotButton";
 import type { BlueprintSnapshot } from "@/types/citylyst";
 
 const RISK_COPY = {
@@ -26,6 +29,7 @@ const RISK_COPY = {
 export function BlueprintDocument() {
   const searchParams = useSearchParams();
   const id = searchParams.get("id");
+  const { locale, t, bi, bizName } = useI18n();
   const [snapshot, setSnapshot] = useState<BlueprintSnapshot | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -66,7 +70,7 @@ export function BlueprintDocument() {
     );
   }
 
-  const { item, calibration, fieldContext, fieldFindings, breakEvenOverrides, discussionTakeaways } = snapshot;
+  const { item, calibration, fieldContext, fieldFindings, breakEvenOverrides, capitalAllocation, discussionTakeaways } = snapshot;
   const basis = effectiveBasis(item, snapshot.rankingBasis);
   const rawGap = rankedGap(item, basis);
   const effectiveBe = mergeBreakEvenInputs(
@@ -75,14 +79,16 @@ export function BlueprintDocument() {
     fieldFindings?.actual_monthly_rent_idr,
   );
   const beRes = requiredCustomers(effectiveBe);
+  const stress = computeFinancialStress(effectiveBe, item.business_id, capitalAllocation);
   const perDay = Math.ceil(beRes.perDay);
   const hasResidents = effectiveBe.catchment_population > 0;
   const roadmap = buildLaunchRoadmap(item, perDay, calibration);
-  const generatedDate = new Date(snapshot.createdAt).toLocaleDateString("en-GB", {
+  const generatedDate = new Date(snapshot.createdAt).toLocaleDateString(locale === "id" ? "id-ID" : "en-GB", {
     day: "2-digit",
     month: "short",
     year: "numeric",
   });
+  const displayName = bizName(item.business_id, item.business_name);
   const checkedSet = new Set(fieldFindings?.checked_items ?? []);
   const closedSet = new Set(fieldFindings?.closed_competitor_ids ?? []);
 
@@ -96,15 +102,19 @@ export function BlueprintDocument() {
             className="inline-flex h-8 items-center gap-1.5 rounded-bp border border-hairline bg-surface px-2.5 text-[12.5px] font-medium text-ink-2 hover:border-strong hover:text-ink"
           >
             <ArrowLeft aria-hidden size={13} />
-            Back to workspace
+            {t("bp.back")}
           </Link>
           <p className="hidden text-[12px] text-ink-3 sm:block">
-            2-page A4 layout · Choose “Save as PDF” in the print dialog
+            {bi("2-page A4 layout · Choose “Save as PDF” in the print dialog", "Tata letak A4 2 halaman · Pilih “Simpan sebagai PDF” saat mencetak")}
           </p>
-          <Button size="sm" variant="primary" onClick={() => window.print()} className="ml-auto">
-            <Printer aria-hidden size={13} strokeWidth={1.75} />
-            Print / Save as PDF
-          </Button>
+          <div className="ml-auto flex items-center gap-2">
+            <LocaleToggle />
+            <ShareSpotButton item={item} cityId={snapshot.city} />
+            <Button size="sm" variant="primary" onClick={() => window.print()}>
+              <Printer aria-hidden size={13} strokeWidth={1.75} />
+              {t("bp.print")}
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -117,19 +127,21 @@ export function BlueprintDocument() {
               <BrandMark size={24} />
               <div>
                 <p className="text-[14px] font-bold tracking-[0.06em] text-ink">CITYLYST</p>
-                <p className="mono-label text-ink-3">Survey &amp; 30-Day Launch Blueprint · Page 1 of 2</p>
+                <p className="mono-label text-ink-3">
+                  {bi("Survey & 30-Day Launch Blueprint · Page 1 of 2", "Blueprint Survei & Peluncuran 30 Hari · Halaman 1 dari 2")}
+                </p>
               </div>
             </div>
             <div className="text-right font-mono text-[10.5px] text-ink-2">
               <div className="flex items-center justify-end gap-2">
                 {snapshot.isFixture && <FixtureBadge />}
-                <span>Generated {generatedDate}</span>
+                <span>{bi("Generated", "Dibuat")} {generatedDate}</span>
               </div>
               <p className="mt-0.5 text-ink-3">
                 {snapshot.cityLabel} · H3 {item.h3_index}
               </p>
               <p className="text-ink-3">
-                Coords: {item.centroid[1].toFixed(5)}, {item.centroid[0].toFixed(5)}
+                {bi("Coords:", "Koordinat:")} {item.centroid[1].toFixed(5)}, {item.centroid[0].toFixed(5)}
               </p>
             </div>
           </header>
@@ -137,14 +149,17 @@ export function BlueprintDocument() {
           {/* Spot Title + Decision Status */}
           <section className="mt-4 flex flex-wrap items-start justify-between gap-4">
             <div>
-              <MonoLabel tone="signal">Candidate business &amp; neighborhood</MonoLabel>
+              <MonoLabel tone="signal">{bi("Candidate business & neighborhood", "Kandidat usaha & lingkungan")}</MonoLabel>
               <h1 className="mt-0.5 text-[24px] font-bold leading-tight tracking-tight text-ink">
-                {item.business_name} — {item.area_name}
+                {displayName} — {item.area_name}
               </h1>
               <p className="mt-1 text-[13px] text-ink-2">
-                Catchment radius {formatDistance(item.catchment_radius_m)} · Pattern:{" "}
-                {item.competition_pattern === "clustered" ? "Thrives in busy hubs" : "Less rivalry is better"} · KBLI{" "}
-                <span className="font-mono font-medium text-ink">{item.permit.kbli_code}</span>
+                {bi("Catchment radius", "Radius jangkauan")} {formatDistance(item.catchment_radius_m)} ·{" "}
+                {bi("Pattern:", "Pola:")}{" "}
+                {item.competition_pattern === "clustered"
+                  ? bi("Thrives in busy hubs", "Tumbuh di pusat ramai")
+                  : bi("Less rivalry is better", "Lebih sepi pesaing lebih baik")}{" "}
+                · KBLI <span className="font-mono font-medium text-ink">{item.permit.kbli_code}</span>
               </p>
             </div>
             <div
@@ -159,15 +174,15 @@ export function BlueprintDocument() {
                   : "border-strong bg-canvas",
               )}
             >
-              <p className="mono-label text-[9.5px] text-ink-3">Decision status</p>
+              <p className="mono-label text-[9.5px] text-ink-3">{bi("Decision status", "Status keputusan")}</p>
               <p className="mt-0.5 font-mono text-[14px] font-bold uppercase text-ink">
                 {calibration
                   ? calibration.verdict === "reconsider"
-                    ? "RECONSIDER"
+                    ? bi("RECONSIDER", "PERTIMBANGKAN ULANG")
                     : calibration.verdict === "go"
-                      ? "GO · VERIFIED"
-                      : "CAUTION"
-                  : "PRE-SURVEY LEAD"}
+                      ? bi("GO · VERIFIED", "LANJUT · TERVERIFIKASI")
+                      : bi("CAUTION", "HATI-HATI")
+                  : bi("PRE-SURVEY LEAD", "PELUANG PRA-SURVEI")}
               </p>
             </div>
           </section>
@@ -274,6 +289,66 @@ export function BlueprintDocument() {
                   ))}
                 </tbody>
               </table>
+            </div>
+
+            {/* 3-Scenario Stress Test & Capital Split strip */}
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div className="border border-hairline bg-canvas p-2.5 text-[11.5px]">
+                <p className="mono-label text-[9.5px] text-ink-3">{t("bp.stressHeading")}</p>
+                <ul className="mt-1.5 space-y-1">
+                  {stress.scenarios.map((sc) => (
+                    <li key={sc.id} className="flex items-baseline justify-between gap-2">
+                      <span className="text-ink-2">
+                        {locale === "id"
+                          ? sc.id === "base"
+                            ? "Asumsi dasar"
+                            : sc.id === "rent_shock"
+                              ? "Sewa naik +25%"
+                              : "Start pelan (3 bln 50%)"
+                          : sc.label}
+                      </span>
+                      <span className="font-mono font-semibold text-ink">
+                        {sc.customersPerDay}/{bi("day", "hari")}
+                        {sc.deltaPerDay > 0 ? ` (+${sc.deltaPerDay})` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1.5 border-t border-hairline pt-1 text-[10.5px] text-ink-3">
+                  {bi("3-mo slow-start reserve:", "Cadangan start pelan 3 bln:")}{" "}
+                  <span className="font-mono text-ink">{formatIdr(stress.rampShortfall3MoIdr)}</span>
+                </p>
+              </div>
+              <div className="border border-hairline bg-canvas p-2.5 text-[11.5px]">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="mono-label text-[9.5px] text-ink-3">{t("bp.capitalHeading")}</p>
+                  <span className="mono-label text-[9.5px] font-semibold uppercase text-ink">
+                    {stress.allocation.status} · {stress.allocation.runwayMonths} {t("be.monthsShort")}
+                  </span>
+                </div>
+                <ul className="mt-1.5 space-y-1 font-mono text-[11px]">
+                  <li className="flex justify-between">
+                    <span className="font-sans text-ink-2">{t("be.leaseDeposit")}</span>
+                    <span>{formatIdr(stress.allocation.leaseDepositIdr)}</span>
+                  </li>
+                  <li className="flex justify-between">
+                    <span className="font-sans text-ink-2">{t("be.equipment")}</span>
+                    <span>{formatIdr(stress.allocation.equipmentFitoutIdr)}</span>
+                  </li>
+                  <li className="flex justify-between">
+                    <span className="font-sans text-ink-2">{t("be.initialStock")}</span>
+                    <span>{formatIdr(stress.allocation.initialStockIdr)}</span>
+                  </li>
+                  <li className="flex justify-between border-t border-hairline pt-1 font-semibold">
+                    <span className="font-sans text-ink">{t("be.cashBuffer")}</span>
+                    <span>
+                      {stress.allocation.workingCapitalIdr < 0
+                        ? `−${formatIdr(Math.abs(stress.allocation.workingCapitalIdr))}`
+                        : formatIdr(stress.allocation.workingCapitalIdr)}
+                    </span>
+                  </li>
+                </ul>
+              </div>
             </div>
           </section>
 

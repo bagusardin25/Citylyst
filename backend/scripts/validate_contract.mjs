@@ -33,6 +33,8 @@ check("GET /cities/surabaya", S.cityProfileSchema, await get("/cities/surabaya")
 const types = await get("/business-types");
 check("GET /business-types", S.businessTypeSchema.array(), types);
 check("GET /cities/surabaya/anchors", S.anchorPointSchema.array(), await get("/cities/surabaya/anchors"));
+check("GET /cities/surabaya/search", S.searchPlaceResultSchema.array(), await get("/cities/surabaya/search?q=Rungkut"));
+check("POST /compare-cities", S.compareCitiesResponseSchema, await post("/compare-cities", { budget_idr: 50e6, profile: { skills: [], time: "full_time", risk: "medium" } }));
 let sampleCell;
 for (const t of types) {
   const layer = await get(`/cities/surabaya/cells?business=${t.id}`);
@@ -54,6 +56,8 @@ for (const t of types) {
   } else console.log("ok    own premises → rent 0, payback 12, income 5M");
 }
 check("POST dossier unknown cell → null", S.recommendationItemSchema.nullable(), await post("/cities/surabaya/dossier", { h3_index: "89283082803ffff", business_id: "laundry", budget_idr: 1, profile: { skills: [], time: null, risk: null } }));
+check("POST field-context", S.spotFieldContextSchema, await post("/cities/surabaya/field-context", { h3_index: sampleCell, business_id: "laundry", budget_idr: 50e6, profile: { skills: [], time: "full_time", risk: "medium" } }));
+check("POST calibrate", S.calibrationResultSchema, await post("/cities/surabaya/calibrate", { h3_index: sampleCell, business_id: "laundry", budget_idr: 50e6, profile: { skills: [], time: "full_time", risk: "medium" }, findings: { extra_unmapped_competitors: 2, actual_monthly_rent_idr: 4.5e6, zoning_check: "allowed" } }));
 check("GET methodology", S.methodologyReportSchema, await get("/cities/surabaya/methodology"));
 const cityList = await get("/cities");
 check("GET /cities", S.citySummarySchema.array(), cityList);
@@ -82,6 +86,7 @@ const runs = {
   },
   "M3 inspect Keputih": { mode: "inspect_point", city: "surabaya", budget_idr: 50e6, point: [112.7965, -7.29], profile },
   "M3 outside (sea)": { mode: "inspect_point", city: "surabaya", budget_idr: 50e6, point: [112.86, -7.19], profile },
+  "M4 service desert": { mode: "service_desert", city: "surabaya", budget_idr: 50e6, profile },
 };
 for (const c of otherCities) runs[`M1 recommend ${c}`] = { mode: "recommend", city: c, budget_idr: 50e6, profile };
 for (const [name, body] of Object.entries(runs)) {
@@ -97,6 +102,33 @@ for (const [name, body] of Object.entries(runs)) {
   }
   if (!bad) console.log(`ok    agent ${name}: ${n} events${sawResult ? `, result (synthesis: ${origin})` : ", NO RESULT"}`);
   if (!sawResult) failures++;
+}
+{
+  const res = await fetch(API + "/agent/discuss", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    body: JSON.stringify({
+      city: "surabaya",
+      message: "Compare Surabaya vs Malang for my budget",
+      mode: "recommend",
+      budget_idr: 50e6,
+      profile,
+      history: [],
+      recommendations: [],
+    }),
+  });
+  const text = await res.text();
+  let n = 0, bad = 0, sawMessage = false;
+  for (const block of text.split("\n\n").filter(Boolean)) {
+    const ev = block.match(/^event: (.*)$/m)?.[1];
+    const data = JSON.parse(block.match(/^data: (.*)$/m)[1]);
+    const r = S.agentDiscussStreamEventSchema.safeParse({ type: ev, data });
+    n++;
+    if (ev === "message") sawMessage = true;
+    if (!r.success) { bad++; failures++; console.log(`FAIL  discuss event ${ev}\n${JSON.stringify(r.error.issues.slice(0, 4), null, 1)}`); }
+  }
+  if (!bad) console.log(`ok    agent discuss: ${n} events${sawMessage ? ", message" : ", NO MESSAGE"}`);
+  if (!sawMessage) failures++;
 }
 console.log(failures ? `\n${failures} contract failure(s)` : "\nall responses match the frontend contract");
 process.exit(failures ? 1 : 0);
