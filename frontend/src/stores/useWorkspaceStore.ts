@@ -1,18 +1,26 @@
 import { create } from "zustand";
 import type { Basemap } from "@/components/map/BlueprintMap";
 import { ApiError, api } from "@/lib/api/client";
+import { EMPTY_FIELD_FINDINGS, spotStorageKey } from "@/lib/calibration";
 import { cityMeta, currentCity } from "@/lib/city";
 import { playSfx, setSfxEnabled } from "@/lib/sound/sfx";
 import type {
+  AgentDiscussRequest,
   AgentRunRequest,
   AgentRunResult,
   AgentStepEvent,
   AppMode,
   Asset,
+  BreakEvenOverrides,
+  CalibrationResult,
+  DiscussionMessage,
+  FieldFindings,
   LngLat,
   MapAction,
   RecommendationItem,
   RiskTolerance,
+  ShortlistEntry,
+  SpotFieldContext,
   TimeAvailability,
   UserProfile,
 } from "@/types/citylyst";
@@ -77,12 +85,29 @@ interface WorkspaceState {
   /** Bumped when a search brings a different hexagon layer to the map, so it sweeps in. */
   cellRevealNonce: number;
   selected: RecommendationItem | null;
+  inspectorTab: "dossier" | "verify";
   selecting: boolean;
   hoveredRecId: string | null;
   peerFlash: { origin: LngLat; cells: string[] } | null;
   inspectPoint: LngLat | null;
   camera: CameraCommand | null;
   compare: [RecommendationItem, RecommendationItem] | null;
+
+  // Per-spot persistence: break-even sliders, field verification, shortlist
+  breakEvenOverrides: Record<string, BreakEvenOverrides>;
+  fieldContexts: Record<string, SpotFieldContext>;
+  fieldFindings: Record<string, FieldFindings>;
+  calibrationResults: Record<string, CalibrationResult>;
+  shortlist: ShortlistEntry[];
+  shortlistOpen: boolean;
+
+  // Grounded multi-turn discussion
+  discussionOpen: boolean;
+  discussionStatus: "idle" | "streaming" | "error";
+  discussionError: string | null;
+  discussionMessages: DiscussionMessage[];
+  discussionLiveSteps: AgentStepEvent[];
+  discussionSuggestions: string[];
 
   setMode: (mode: AppMode) => void;
   toggle3d: () => void;
@@ -109,7 +134,8 @@ interface WorkspaceState {
   inspectAt: (point: LngLat) => Promise<void>;
   findLocationsFor: (businessId: string) => Promise<void>;
 
-  selectRecommendation: (item: RecommendationItem | null) => void;
+  selectRecommendation: (item: RecommendationItem | null, tab?: "dossier" | "verify") => void;
+  setInspectorTab: (tab: "dossier" | "verify") => void;
   selectCell: (h3Index: string, businessOverride?: string) => Promise<void>;
   setHoveredRec: (id: string | null) => void;
   flyTo: (center: LngLat, zoom: number, bearing?: number) => void;
@@ -122,10 +148,62 @@ interface WorkspaceState {
   toggleStep: (stepId: string) => void;
   /** Open a step's raw output and scroll it into view (used by synthesis citations). */
   focusStep: (stepId: string) => void;
+
+  // Calibration, break-even overrides & shortlist actions
+  hydrateLocalWorkspace: () => void;
+  setBreakEvenOverride: (spotKey: string, patch: Partial<BreakEvenOverrides>) => void;
+  resetBreakEvenOverrides: (spotKey: string) => void;
+  setFieldContext: (spotKey: string, ctx: SpotFieldContext) => void;
+  updateFieldFindings: (spotKey: string, patch: Partial<FieldFindings>) => void;
+  resetFieldFindings: (spotKey: string) => void;
+  setCalibrationResult: (spotKey: string, result: CalibrationResult | null) => void;
+  toggleShortlist: (item: RecommendationItem) => void;
+  removeShortlist: (spotKey: string) => void;
+  setShortlistOpen: (open: boolean) => void;
+
+  // Discussion actions
+  setDiscussionOpen: (open: boolean) => void;
+  sendDiscussion: (message: string) => Promise<void>;
+  clearDiscussion: () => void;
+  applyStepMapAction: (action: MapAction | undefined) => void;
 }
 
 let controller: AbortController | null = null;
+let discussController: AbortController | null = null;
 let cameraNonce = 0;
+
+const PERSIST_KEY = "citylyst.workspace.v1";
+
+interface PersistedWorkspace {
+  breakEvenOverrides: Record<string, BreakEvenOverrides>;
+  fieldFindings: Record<string, FieldFindings>;
+  shortlist: ShortlistEntry[];
+}
+
+function loadPersisted(): PersistedWorkspace {
+  if (typeof window === "undefined") return { breakEvenOverrides: {}, fieldFindings: {}, shortlist: [] };
+  try {
+    const raw = window.localStorage.getItem(PERSIST_KEY);
+    if (!raw) return { breakEvenOverrides: {}, fieldFindings: {}, shortlist: [] };
+    const parsed = JSON.parse(raw) as Partial<PersistedWorkspace>;
+    return {
+      breakEvenOverrides: parsed.breakEvenOverrides ?? {},
+      fieldFindings: parsed.fieldFindings ?? {},
+      shortlist: Array.isArray(parsed.shortlist) ? parsed.shortlist : [],
+    };
+  } catch {
+    return { breakEvenOverrides: {}, fieldFindings: {}, shortlist: [] };
+  }
+}
+
+function savePersisted(data: PersistedWorkspace): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PERSIST_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore quota/private-mode storage failures.
+  }
+}
 
 const emptyProfile: UserProfile = {
   skills: [],
@@ -140,6 +218,12 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
   function applyMapAction(action: MapAction | undefined): void {
     if (!action) return;
     if (action.type === "fly_to" && action.target) {
+      if (action.business_id && action.business_id !== get().heatmapBusinessId) {
+        set((state) => ({
+          heatmapBusinessId: action.business_id,
+          cellRevealNonce: state.cellRevealNonce + 1,
+        }));
+      }
       get().flyTo(action.target, action.zoom ?? cityMeta().zoom);
     } else if (action.type === "highlight_cells") {
       // Re-running a search for the layer already on the map leaves it alone: nothing new arrives.
@@ -154,8 +238,18 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     }
   }
 
+  function persistCurrent(): void {
+    const s = get();
+    savePersisted({
+      breakEvenOverrides: s.breakEvenOverrides,
+      fieldFindings: s.fieldFindings,
+      shortlist: s.shortlist,
+    });
+  }
+
   async function execute(request: AgentRunRequest): Promise<void> {
     controller?.abort();
+    discussController?.abort();
     const local = new AbortController();
     controller = local;
     set({
@@ -165,11 +259,18 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       lastRequest: request,
       result: null,
       selected: null,
+      inspectorTab: "dossier",
       peerFlash: null,
       notice: null,
       compare: null,
       pinMode: false,
       openStepId: null,
+      discussionOpen: false,
+      discussionStatus: "idle",
+      discussionError: null,
+      discussionMessages: [],
+      discussionLiveSteps: [],
+      discussionSuggestions: [],
     });
 
     try {
@@ -254,6 +355,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     heatmapBusinessId: null,
     cellRevealNonce: 0,
     selected: null,
+    inspectorTab: "dossier",
     selecting: false,
     hoveredRecId: null,
     peerFlash: null,
@@ -261,9 +363,24 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     camera: null,
     compare: null,
 
+    breakEvenOverrides: {},
+    fieldContexts: {},
+    fieldFindings: {},
+    calibrationResults: {},
+    shortlist: [],
+    shortlistOpen: false,
+
+    discussionOpen: false,
+    discussionStatus: "idle",
+    discussionError: null,
+    discussionMessages: [],
+    discussionLiveSteps: [],
+    discussionSuggestions: [],
+
     setMode: (mode) => {
       if (mode === get().mode) return;
       controller?.abort();
+      discussController?.abort();
       playSfx("tick");
       set({
         mode,
@@ -273,11 +390,18 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         runError: null,
         result: null,
         selected: null,
+        inspectorTab: "dossier",
         peerFlash: null,
         notice: null,
         compare: null,
         inspectPoint: null,
         showPeers: false,
+        discussionOpen: false,
+        discussionStatus: "idle",
+        discussionError: null,
+        discussionMessages: [],
+        discussionLiveSteps: [],
+        discussionSuggestions: [],
         // The map shows what the new form is about: the business already picked for Find a spot,
         // otherwise nothing until a run brings its own layer. A layer left from the last mode
         // ("Barbershop · room to open" over an empty Recommend form) reads as part of the new one.
@@ -376,15 +500,22 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       await get().run({ mode: "find_location", business_id: businessId });
     },
 
-    selectRecommendation: (item) => {
+    selectRecommendation: (item, tab = "dossier") => {
       if (!item) {
-        set({ selected: null, showPeers: false });
+        set({ selected: null, inspectorTab: "dossier", showPeers: false });
         return;
       }
       playSfx("tick");
-      set({ selected: item, heatmapBusinessId: item.business_id, showPeers: false, peerFlash: null });
+      set({
+        selected: item,
+        inspectorTab: tab,
+        heatmapBusinessId: item.business_id,
+        showPeers: false,
+        peerFlash: null,
+      });
       get().flyTo(item.centroid, 14.4, 15);
     },
+    setInspectorTab: (inspectorTab) => set({ inspectorTab }),
     selectCell: async (h3Index, businessOverride) => {
       const state = get();
       const businessId = businessOverride ?? state.heatmapBusinessId;
@@ -408,7 +539,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         });
         if (item) {
           playSfx("tick");
-          set({ selected: item, showPeers: false, peerFlash: null });
+          set({ selected: item, inspectorTab: "dossier", showPeers: false, peerFlash: null });
           // Jumping to a cell from a list (not from a map click) needs the camera to follow.
           if (businessOverride) get().flyTo(item.centroid, 14.4, 15);
         }
@@ -434,6 +565,246 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         requestAnimationFrame(() =>
           document.getElementById(`step-${stepId}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
         );
+      }
+    },
+
+    hydrateLocalWorkspace: () => {
+      const persisted = loadPersisted();
+      set({
+        breakEvenOverrides: persisted.breakEvenOverrides,
+        fieldFindings: persisted.fieldFindings,
+        shortlist: persisted.shortlist,
+      });
+    },
+
+    setBreakEvenOverride: (spotKey, patch) => {
+      set((state) => {
+        const next = { ...(state.breakEvenOverrides[spotKey] ?? {}), ...patch };
+        return {
+          breakEvenOverrides: { ...state.breakEvenOverrides, [spotKey]: next },
+        };
+      });
+      persistCurrent();
+    },
+
+    resetBreakEvenOverrides: (spotKey) => {
+      set((state) => {
+        const next = { ...state.breakEvenOverrides };
+        delete next[spotKey];
+        return { breakEvenOverrides: next };
+      });
+      persistCurrent();
+    },
+
+    setFieldContext: (spotKey, ctx) =>
+      set((state) => ({ fieldContexts: { ...state.fieldContexts, [spotKey]: ctx } })),
+
+    updateFieldFindings: (spotKey, patch) => {
+      set((state) => {
+        const current = state.fieldFindings[spotKey] ?? EMPTY_FIELD_FINDINGS;
+        const updated: FieldFindings = { ...current, ...patch };
+        const nextOverrides = { ...state.breakEvenOverrides };
+        if (patch.actual_monthly_rent_idr !== undefined) {
+          const ov = { ...(nextOverrides[spotKey] ?? {}) };
+          if (patch.actual_monthly_rent_idr === null) delete ov.monthly_rent_idr;
+          else ov.monthly_rent_idr = patch.actual_monthly_rent_idr;
+          nextOverrides[spotKey] = ov;
+        }
+        const nextCals = { ...state.calibrationResults };
+        delete nextCals[spotKey];
+        return {
+          fieldFindings: { ...state.fieldFindings, [spotKey]: updated },
+          breakEvenOverrides: nextOverrides,
+          calibrationResults: nextCals,
+        };
+      });
+      persistCurrent();
+    },
+
+    resetFieldFindings: (spotKey) => {
+      set((state) => {
+        const next = { ...state.fieldFindings };
+        delete next[spotKey];
+        const nextCals = { ...state.calibrationResults };
+        delete nextCals[spotKey];
+        return { fieldFindings: next, calibrationResults: nextCals };
+      });
+      persistCurrent();
+    },
+
+    setCalibrationResult: (spotKey, result) =>
+      set((state) => {
+        const next = { ...state.calibrationResults };
+        if (result) next[spotKey] = result;
+        else delete next[spotKey];
+        return { calibrationResults: next };
+      }),
+
+    toggleShortlist: (item) => {
+      const city = currentCity();
+      const key = spotStorageKey(city, item.id);
+      const exists = get().shortlist.some((e) => e.spotKey === key);
+      playSfx("tick");
+      if (exists) {
+        set((state) => ({
+          shortlist: state.shortlist.filter((e) => e.spotKey !== key),
+          notice: `Removed ${item.business_name} · ${item.area_name} from shortlist.`,
+        }));
+      } else {
+        const entry: ShortlistEntry = {
+          spotKey: key,
+          city,
+          cityLabel: cityMeta(city).label,
+          savedAt: new Date().toISOString(),
+          item,
+          rankingBasis: get().result?.ranking?.basis,
+        };
+        set((state) => ({
+          shortlist: [entry, ...state.shortlist].slice(0, 6),
+          notice: `Saved ${item.business_name} · ${item.area_name} to shortlist.`,
+        }));
+      }
+      persistCurrent();
+    },
+
+    removeShortlist: (spotKey) => {
+      set((state) => ({ shortlist: state.shortlist.filter((e) => e.spotKey !== spotKey) }));
+      persistCurrent();
+    },
+
+    setShortlistOpen: (shortlistOpen) => set({ shortlistOpen }),
+
+    setDiscussionOpen: (discussionOpen) => set({ discussionOpen }),
+
+    clearDiscussion: () => {
+      discussController?.abort();
+      set({
+        discussionStatus: "idle",
+        discussionError: null,
+        discussionMessages: [],
+        discussionLiveSteps: [],
+        discussionSuggestions: [],
+      });
+    },
+
+    applyStepMapAction: (action) => applyMapAction(action),
+
+    sendDiscussion: async (rawMessage) => {
+      const text = rawMessage.trim();
+      if (!text) return;
+      discussController?.abort();
+      const local = new AbortController();
+      discussController = local;
+
+      const state = get();
+      const city = currentCity();
+      const selectedKey = state.selected ? spotStorageKey(city, state.selected.id) : undefined;
+      const userMsg: DiscussionMessage = {
+        id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        role: "user",
+        text,
+        spotKey: selectedKey,
+        createdAt: new Date().toISOString(),
+      };
+
+      const history = state.discussionMessages.slice(-6).map((m) => ({ role: m.role, content: m.text }));
+      const req: AgentDiscussRequest = {
+        city,
+        message: text,
+        mode: state.mode,
+        budget_idr: state.budgetIdr,
+        home: state.mode !== "find_location" && state.home ? state.home : undefined,
+        max_distance_km: state.mode === "recommend" && state.home ? state.maxDistanceKm : undefined,
+        business_id: state.mode === "find_location" ? (state.findBusinessId ?? undefined) : undefined,
+        profile: state.profile,
+        history,
+        recommendations: (state.result?.recommendations ?? []).map((r) => ({
+          rank: r.rank,
+          id: r.id,
+          business_id: r.business_id,
+          business_name: r.business_name,
+          area_name: r.area_name,
+          h3_index: r.h3_index,
+        })),
+        selected: state.selected
+          ? {
+              business_id: state.selected.business_id,
+              h3_index: state.selected.h3_index,
+              area_name: state.selected.area_name,
+              break_even_overrides: selectedKey ? state.breakEvenOverrides[selectedKey] : undefined,
+              field_findings: selectedKey ? state.fieldFindings[selectedKey] : undefined,
+            }
+          : undefined,
+      };
+
+      set((s) => ({
+        discussionOpen: true,
+        discussionStatus: "streaming",
+        discussionError: null,
+        discussionLiveSteps: [],
+        discussionMessages: [...s.discussionMessages, userMsg],
+      }));
+
+      const turnSteps: AgentStepEvent[] = [];
+      let receivedMessage = false;
+
+      try {
+        await api.streamDiscuss(
+          req,
+          (event) => {
+            if (local.signal.aborted) return;
+            if (event.type === "step") {
+              const step = event.data;
+              const idx = turnSteps.findIndex((x) => x.step_id === step.step_id);
+              if (idx === -1) turnSteps.push(step);
+              else turnSteps[idx] = step;
+              set({ discussionLiveSteps: [...turnSteps] });
+              if (step.status === "done") {
+                playSfx("step");
+                applyMapAction(step.map_action);
+              }
+            } else if (event.type === "message") {
+              receivedMessage = true;
+              const payload = event.data;
+              const assistantMsg: DiscussionMessage = {
+                id: payload.turn_id,
+                role: "assistant",
+                text: payload.text,
+                steps: [...turnSteps],
+                citations: payload.citations,
+                flagged_numbers: payload.flagged_numbers,
+                origin: payload.origin,
+                spotKey: selectedKey,
+                createdAt: new Date().toISOString(),
+              };
+              set((s) => ({
+                discussionStatus: "idle",
+                discussionLiveSteps: [],
+                discussionSuggestions: payload.suggested_prompts,
+                discussionMessages: [...s.discussionMessages, assistantMsg],
+              }));
+              playSfx("ready");
+            } else {
+              set({ discussionStatus: "error", discussionError: event.data.message, discussionLiveSteps: [] });
+            }
+          },
+          local.signal,
+        );
+        if (!local.signal.aborted && !receivedMessage && get().discussionStatus === "streaming") {
+          set({
+            discussionStatus: "error",
+            discussionError: "The advisor stopped before answering. Try asking again.",
+            discussionLiveSteps: [],
+          });
+        }
+      } catch (error) {
+        if (local.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) return;
+        set({
+          discussionStatus: "error",
+          discussionError:
+            error instanceof ApiError ? error.message : "Could not reach the advisor right now. Try again.",
+          discussionLiveSteps: [],
+        });
       }
     },
   };

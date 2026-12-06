@@ -36,7 +36,13 @@ export type AgentToolName =
   | "get_saturated"
   | "check_permit"
   | "required_customers"
-  | "compare";
+  | "compare"
+  | "inspect_area_by_name"
+  | "alternatives_at_cell"
+  | "simulate_what_if";
+
+export type ZoningCheck = "unchecked" | "allowed" | "restricted";
+export type CalibrationVerdict = "go" | "caution" | "reconsider";
 
 export interface MapAction {
   type: "fly_to" | "highlight_cells" | "show_peers";
@@ -396,4 +402,180 @@ export interface MethodologyReport {
     rows: DataCoverageRow[];
   };
   sources: DataSourceInfo[];
+}
+
+/* ------------------------------------------------------------------ Ground-truth calibration */
+export interface FieldCompetitor {
+  poi_id: string;
+  name: string;
+  distance_m: number;
+  sources: string;
+}
+
+export interface FieldAnchorGroup {
+  type: string;
+  count: number;
+  names: string[];
+}
+
+export interface SurveyChecklistItem {
+  id: string;
+  category: "competitors" | "demand" | "rent" | "permit";
+  title: string;
+  detail: string;
+  action_url?: string;
+}
+
+export interface SpotFieldContext {
+  h3_index: string;
+  business_id: string;
+  area_name: string;
+  catchment_radius_m: number;
+  nearest_competitors: FieldCompetitor[];
+  nearby_anchors: FieldAnchorGroup[];
+  checklist: SurveyChecklistItem[];
+}
+
+export interface FieldFindings {
+  extra_unmapped_competitors: number;
+  closed_competitor_ids: string[];
+  actual_monthly_rent_idr: number | null;
+  zoning_check: ZoningCheck;
+  checked_items: string[];
+  notes: string;
+}
+
+export interface BreakEvenOverrides {
+  monthly_rent_idr?: number | null;
+  avg_ticket_idr?: number | null;
+  gross_margin_pct?: number | null;
+  payback_months?: number | null;
+  owner_income_idr?: number | null;
+}
+
+export interface CalibrateRequest {
+  h3_index: string;
+  business_id: string;
+  budget_idr: number;
+  profile: UserProfile;
+  home?: LngLat;
+  findings: FieldFindings;
+  break_even_overrides?: BreakEvenOverrides;
+  language?: "en" | "id";
+}
+
+export interface CalibrationResult {
+  h3_index: string;
+  business_id: string;
+  area_name: string;
+  raw_existing: number;
+  closed_mapped_count: number;
+  extra_unmapped_competitors: number;
+  adjusted_existing: number;
+  expected_count: number;
+  raw_gap: number;
+  adjusted_gap: number;
+  ranking_basis: RankingBasis;
+  raw_ranked_gap: number;
+  adjusted_ranked_gap: number;
+  adjusted_gap_median?: number | null;
+  adjusted_gap_q25?: number | null;
+  effective_rent_idr: number;
+  raw_customers_per_day: number;
+  adjusted_customers_per_day: number;
+  catchment_population: number;
+  adjusted_share_pct?: number | null;
+  zoning_check: ZoningCheck;
+  verdict: CalibrationVerdict;
+  verdict_label: string;
+  reasons: string[];
+  synthesis: AgentSynthesis;
+}
+
+/* ------------------------------------------------------------------ Grounded multi-turn discussion */
+export interface DiscussionTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface DiscussionRecommendationRef {
+  rank: number;
+  id: string;
+  business_id: string;
+  business_name: string;
+  area_name: string;
+  h3_index: string;
+}
+
+export interface DiscussionSelectedSpot {
+  business_id: string;
+  h3_index: string;
+  area_name?: string;
+  break_even_overrides?: BreakEvenOverrides;
+  field_findings?: FieldFindings;
+}
+
+export interface AgentDiscussRequest {
+  city: string;
+  message: string;
+  mode: AppMode;
+  budget_idr: number;
+  home?: LngLat;
+  max_distance_km?: number;
+  business_id?: string;
+  profile: UserProfile;
+  history: DiscussionTurn[];
+  recommendations: DiscussionRecommendationRef[];
+  selected?: DiscussionSelectedSpot;
+}
+
+export interface DiscussionMessagePayload {
+  turn_id: string;
+  text: string;
+  citations: { step_id: string; label: string }[];
+  flagged_numbers: string[];
+  origin: "template" | "llm";
+  suggested_prompts: string[];
+}
+
+export type AgentDiscussStreamEvent =
+  | { type: "step"; data: AgentStepEvent }
+  | { type: "message"; data: DiscussionMessagePayload }
+  | { type: "error"; data: { message: string } };
+
+export interface DiscussionMessage {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  steps?: AgentStepEvent[];
+  citations?: { step_id: string; label: string }[];
+  flagged_numbers?: string[];
+  origin?: "template" | "llm";
+  spotKey?: string;
+  createdAt: string;
+}
+
+/* ------------------------------------------------------------------ Shortlist & Launch Blueprint */
+export interface ShortlistEntry {
+  spotKey: string;
+  city: string;
+  cityLabel: string;
+  savedAt: string;
+  item: RecommendationItem;
+  rankingBasis?: RankingBasis;
+}
+
+export interface BlueprintSnapshot {
+  id: string;
+  createdAt: string;
+  city: string;
+  cityLabel: string;
+  isFixture: boolean;
+  item: RecommendationItem;
+  rankingBasis?: RankingBasis;
+  breakEvenOverrides?: BreakEvenOverrides;
+  fieldContext?: SpotFieldContext | null;
+  fieldFindings?: FieldFindings | null;
+  calibration?: CalibrationResult | null;
+  discussionTakeaways: { question: string; answer: string; origin?: "template" | "llm" }[];
 }

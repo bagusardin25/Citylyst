@@ -1,9 +1,13 @@
 import type { z } from "zod";
 import type {
+  AgentDiscussRequest,
+  AgentDiscussStreamEvent,
   AgentRunRequest,
   AgentStreamEvent,
   AnchorPoint,
   BusinessType,
+  CalibrateRequest,
+  CalibrationResult,
   CellLayerResponse,
   CityProfile,
   CitySummary,
@@ -12,18 +16,22 @@ import type {
   MethodologyReport,
   PoiPoint,
   RecommendationItem,
+  SpotFieldContext,
   UserProfile,
 } from "@/types/citylyst";
 import {
+  agentDiscussStreamEventSchema,
   agentStreamEventSchema,
   anchorPointSchema,
   businessTypeSchema,
+  calibrationResultSchema,
   cellLayerResponseSchema,
   cityProfileSchema,
   citySummarySchema,
   methodologyReportSchema,
   poiPointSchema,
   recommendationItemSchema,
+  spotFieldContextSchema,
 } from "./schemas";
 import { currentCity, DEFAULT_CITY } from "@/lib/city";
 
@@ -155,6 +163,72 @@ export const api = {
   async methodology(): Promise<MethodologyReport> {
     if (IS_FIXTURE) return (await engine()).mockMethodology();
     return request(`/cities/${currentCity()}/methodology`, methodologyReportSchema);
+  },
+
+  /** Spot-specific competitors, nearby anchors, and tailored field-survey checklist. */
+  async fieldContext(params: DossierParams, signal?: AbortSignal): Promise<SpotFieldContext | null> {
+    if (IS_FIXTURE) return (await engine()).mockFieldContext(params);
+    return request(`/cities/${currentCity()}/field-context`, spotFieldContextSchema, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+      signal,
+    });
+  },
+
+  /** Deterministic ground-truth recalibration (plus verified LLM summary in live mode). */
+  async calibrate(body: CalibrateRequest, signal?: AbortSignal): Promise<CalibrationResult | null> {
+    if (IS_FIXTURE) return (await engine()).mockCalibrate(body);
+    return request(`/cities/${currentCity()}/calibrate`, calibrationResultSchema, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+  },
+
+  /** Grounded multi-turn discussion stream (`POST /agent/discuss`). */
+  async streamDiscuss(
+    req: AgentDiscussRequest,
+    onEvent: (event: AgentDiscussStreamEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (IS_FIXTURE) {
+      const { mockDiscussStream } = await engine();
+      for await (const event of mockDiscussStream(req, signal)) {
+        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        onEvent(event);
+      }
+      return;
+    }
+
+    if (!API_BASE) throw new ApiError("Live mode is on but NEXT_PUBLIC_API_BASE_URL is not set.");
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE}/agent/discuss`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+        body: JSON.stringify(req),
+        signal,
+      });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") throw error;
+      throw new ApiError("Could not reach the advisor service. Check your connection and try again.");
+    }
+    if (!response.ok || !response.body) {
+      throw new ApiError(`The advisor service answered with an error (${response.status}).`, response.status);
+    }
+    for await (const message of readSse(response.body)) {
+      let payload: unknown;
+      try {
+        payload = JSON.parse(message.data);
+      } catch {
+        throw new ApiError("The advisor stream sent malformed JSON.");
+      }
+      const parsed = agentDiscussStreamEventSchema.safeParse({ type: message.event, data: payload });
+      if (!parsed.success) throw new ApiError("An advisor event did not match the expected contract.");
+      onEvent(parsed.data);
+    }
   },
 
   /**
