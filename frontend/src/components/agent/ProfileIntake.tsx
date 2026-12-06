@@ -2,27 +2,23 @@
 
 import { Chip } from "@/components/blueprint/primitives";
 import { formatIdr } from "@/lib/format";
+import { SKILL_LABELS, type Locale } from "@/lib/i18n";
+import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { RiskTolerance, TimeAvailability, UserProfile } from "@/types/citylyst";
 
-const SKILLS: { id: string; label: string }[] = [
-  { id: "cooking", label: "Food & beverage" },
-  { id: "retail", label: "Retail" },
-  { id: "service", label: "Service / repair" },
-  { id: "health", label: "Health / pharma" },
-  { id: "admin", label: "Admin / office" },
+const SKILL_IDS = ["cooking", "retail", "service", "health", "admin", "beauty", "teaching"] as const;
+
+const TIMES: { id: TimeAvailability; en: string; idLabel: string }[] = [
+  { id: "full_time", en: "Full-time", idLabel: "Penuh waktu" },
+  { id: "part_time", en: "Part-time", idLabel: "Paruh waktu" },
+  { id: "passive", en: "Passive", idLabel: "Pasif" },
 ];
 
-const TIMES: { id: TimeAvailability; label: string }[] = [
-  { id: "full_time", label: "Full-time" },
-  { id: "part_time", label: "Part-time" },
-  { id: "passive", label: "Passive" },
-];
-
-const RISKS: { id: RiskTolerance; label: string }[] = [
-  { id: "low", label: "Play it safe" },
-  { id: "medium", label: "Balanced" },
-  { id: "high", label: "Higher upside" },
+const RISKS: { id: RiskTolerance; en: string; idLabel: string }[] = [
+  { id: "low", en: "Play it safe", idLabel: "Main aman" },
+  { id: "medium", en: "Balanced", idLabel: "Seimbang" },
+  { id: "high", en: "Higher upside", idLabel: "Potensi tinggi" },
 ];
 
 /** Default payback when none is chosen; mirrors `engine.PAYBACK_MONTHS`. */
@@ -55,37 +51,38 @@ export function ProfileIntake() {
   const toggleAsset = useWorkspaceStore((s) => s.toggleAsset);
   const setPaybackMonths = useWorkspaceStore((s) => s.setPaybackMonths);
   const setIncomeTarget = useWorkspaceStore((s) => s.setIncomeTarget);
+  const { locale, t, bi } = useI18n();
   const ownsSpace = profile.assets?.includes("owns_space") ?? false;
 
   return (
     <div className="space-y-3">
-      <Group legend="Your experience / skills">
-        {SKILLS.map((skill) => (
-          <Chip key={skill.id} pressed={profile.skills.includes(skill.id)} onClick={() => toggleSkill(skill.id)}>
-            {skill.label}
+      <Group legend={t("composer.profileSkills")}>
+        {SKILL_IDS.map((id) => (
+          <Chip key={id} pressed={profile.skills.includes(id)} onClick={() => toggleSkill(id)}>
+            {locale === "id" ? SKILL_LABELS[id].id : SKILL_LABELS[id].en}
           </Chip>
         ))}
       </Group>
-      <Group legend="Time you can commit">
+      <Group legend={t("composer.profileTime")}>
         {TIMES.map((time) => (
           <Chip
             key={time.id}
             pressed={profile.time === time.id}
             onClick={() => setTime(profile.time === time.id ? null : time.id)}
           >
-            {time.label}
+            {locale === "id" ? time.idLabel : time.en}
           </Chip>
         ))}
       </Group>
       <Group
-        legend="Risk comfort"
+        legend={t("composer.profileRisk")}
         hint={
           profile.risk === "low"
-            ? "Focuses on safer areas with reliable local data."
+            ? bi("Focuses on safer areas with reliable local data.", "Fokus pada area aman dengan data lokal yang lebih lengkap.")
             : profile.risk === "medium"
-              ? "Uses typical numbers from similar neighborhoods."
+              ? bi("Uses typical numbers from similar neighborhoods.", "Menggunakan angka median dari lingkungan yang serupa.")
               : profile.risk === "high"
-                ? "Includes higher-upside leads based on area averages."
+                ? bi("Includes higher-upside leads based on area averages.", "Menampilkan peluang potensi tinggi berbasis rata-rata area.")
                 : undefined
         }
       >
@@ -95,42 +92,41 @@ export function ProfileIntake() {
             pressed={profile.risk === risk.id}
             onClick={() => setRisk(profile.risk === risk.id ? null : risk.id)}
           >
-            {risk.label}
+            {locale === "id" ? risk.idLabel : risk.en}
           </Chip>
         ))}
       </Group>
       <Group
-        legend="Your space"
+        legend={t("composer.profileSpace")}
         hint={
           ownsSpace
             ? home
-              ? "Rent is set to Rp0 for the area around your home pin."
-              : "Pin your home on the map to set rent to Rp0 for that spot."
+              ? bi("Rent is set to Rp0 for the area around your home pin.", "Sewa diatur Rp0 untuk blok di sekitar pin rumahmu.")
+              : bi("Pin your home on the map to set rent to Rp0 for that spot.", "Pasang pin rumah di peta agar sewa di titik tersebut jadi Rp0.")
             : undefined
         }
       >
         <Chip pressed={ownsSpace} onClick={() => toggleAsset("owns_space")}>
-          I already have a place
+          {t("composer.ownsSpace")}
         </Chip>
       </Group>
-      <Group legend="Target payback time" hint={profile.payback_months ? undefined : `Default ${DEFAULT_PAYBACK} months.`}>
+      <Group
+        legend={t("composer.profilePayback")}
+        hint={profile.payback_months ? undefined : bi(`Default ${DEFAULT_PAYBACK} months.`, `Bawaan ${DEFAULT_PAYBACK} bulan.`)}
+      >
         {PAYBACKS.map((months) => (
           <Chip
             key={months}
             pressed={profile.payback_months === months}
             onClick={() => setPaybackMonths(profile.payback_months === months ? null : months)}
           >
-            {months} months
+            {t("composer.months", { n: months })}
           </Chip>
         ))}
       </Group>
       <Group
-        legend="Monthly take-home target"
-        hint={
-          profile.income_target_idr
-            ? "Added as a monthly expense in your daily customer goal."
-            : "Not set — shows break-even only."
-        }
+        legend={t("composer.profileIncome")}
+        hint={profile.income_target_idr ? t("composer.incomeAdded") : t("composer.incomeUnset")}
       >
         {INCOMES.map((idr) => (
           <Chip
@@ -146,15 +142,33 @@ export function ProfileIntake() {
   );
 }
 
-export function profileSummary(profile: UserProfile): string {
+export function profileSummary(profile: UserProfile, locale: Locale = "en"): string {
   const parts: string[] = [];
   if (profile.skills.length > 0) {
-    parts.push(profile.skills.map((id) => SKILLS.find((s) => s.id === id)?.label ?? id).join(", "));
+    parts.push(
+      profile.skills
+        .map((id) => (SKILL_LABELS[id] ? (locale === "id" ? SKILL_LABELS[id].id : SKILL_LABELS[id].en) : id))
+        .join(", "),
+    );
   }
-  if (profile.time) parts.push(TIMES.find((t) => t.id === profile.time)!.label);
-  if (profile.risk) parts.push(RISKS.find((r) => r.id === profile.risk)!.label);
-  if (profile.assets?.includes("owns_space")) parts.push("Own space");
-  if (profile.payback_months) parts.push(`${profile.payback_months} mo payback`);
-  if (profile.income_target_idr) parts.push(`${formatIdr(profile.income_target_idr)}/mo goal`);
+  if (profile.time) {
+    const item = TIMES.find((t) => t.id === profile.time)!;
+    parts.push(locale === "id" ? item.idLabel : item.en);
+  }
+  if (profile.risk) {
+    const item = RISKS.find((r) => r.id === profile.risk)!;
+    parts.push(locale === "id" ? item.idLabel : item.en);
+  }
+  if (profile.assets?.includes("owns_space")) parts.push(locale === "id" ? "Tempat sendiri" : "Own space");
+  if (profile.payback_months) {
+    parts.push(locale === "id" ? `Balik modal ${profile.payback_months} bln` : `${profile.payback_months} mo payback`);
+  }
+  if (profile.income_target_idr) {
+    parts.push(
+      locale === "id"
+        ? `Target ${formatIdr(profile.income_target_idr)}/bln`
+        : `${formatIdr(profile.income_target_idr)}/mo goal`,
+    );
+  }
   return parts.join(" · ");
 }

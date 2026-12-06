@@ -1,6 +1,7 @@
 import type { ComponentPropsWithoutRef, ElementType, ReactNode } from "react";
 import { formatIdr, formatUsdApprox } from "@/lib/format";
-import type { ConfidenceLevel, UserFitBasis, UserFitLevel } from "@/types/citylyst";
+import { localizeConfidenceLabel, localizeFitLabel } from "@/lib/i18n";
+import type { ConfidenceLevel, Locale, UserFitBasis, UserFitLevel } from "@/types/citylyst";
 
 export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(" ");
@@ -134,12 +135,15 @@ export function BadgeFit({
   level,
   basis = "profile",
   compact = false,
+  locale = "en",
 }: {
   level: UserFitLevel;
   basis?: UserFitBasis;
   compact?: boolean;
+  locale?: Locale;
 }) {
   const meta = level === "good_fit" && basis === "budget" ? { ...FIT_META[level], ...BUDGET_ONLY_FIT } : FIT_META[level];
+  const label = locale === "id" ? localizeFitLabel(level, basis, "id") : compact ? meta.compactLabel : meta.label;
   return (
     <span
       title={meta.tip}
@@ -150,7 +154,7 @@ export function BadgeFit({
       )}
     >
       <span aria-hidden className={cx("size-1.5 rounded-full", meta.dot)} />
-      {compact ? meta.compactLabel : meta.label}
+      {label}
     </span>
   );
 }
@@ -182,8 +186,17 @@ const CONFIDENCE_META: Record<
   },
 };
 
-export function BadgeConfidence({ level, compact = false }: { level: ConfidenceLevel; compact?: boolean }) {
+export function BadgeConfidence({
+  level,
+  compact = false,
+  locale = "en",
+}: {
+  level: ConfidenceLevel;
+  compact?: boolean;
+  locale?: Locale;
+}) {
   const meta = CONFIDENCE_META[level];
+  const label = locale === "id" ? localizeConfidenceLabel(level, "id") : compact ? meta.compactLabel : meta.label;
   return (
     <span
       title={meta.tip}
@@ -202,7 +215,7 @@ export function BadgeConfidence({ level, compact = false }: { level: ConfidenceL
           />
         ))}
       </span>
-      {compact ? meta.compactLabel : meta.label}
+      {label}
     </span>
   );
 }

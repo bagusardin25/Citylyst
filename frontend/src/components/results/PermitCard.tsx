@@ -1,31 +1,63 @@
+"use client";
+
 import { ArrowUpRight, MapPinOff } from "lucide-react";
 import { cx } from "@/components/blueprint/primitives";
 import { IS_FIXTURE } from "@/lib/api/client";
+import { useI18n } from "@/lib/useI18n";
 import type { PermitRiskLevel, RecommendationItem, ZoningStatus } from "@/types/citylyst";
 
-const RISK_META: Record<PermitRiskLevel, { label: string; step: number; needs: string }> = {
-  low: { label: "Low", step: 1, needs: "NIB only" },
-  medium_low: { label: "Medium-low", step: 2, needs: "NIB + self-declared standard" },
-  medium_high: { label: "Medium-high", step: 3, needs: "NIB + verified standard" },
-  high: { label: "High", step: 4, needs: "NIB + full permit" },
+const RISK_META: Record<
+  PermitRiskLevel,
+  { en: string; id: string; step: number; needsEn: string; needsId: string }
+> = {
+  low: { en: "Low", id: "Rendah", step: 1, needsEn: "NIB only", needsId: "Cukup NIB" },
+  medium_low: {
+    en: "Medium-low",
+    id: "Menengah rendah",
+    step: 2,
+    needsEn: "NIB + self-declared standard",
+    needsId: "NIB + Sertifikat Standar mandiri",
+  },
+  medium_high: {
+    en: "Medium-high",
+    id: "Menengah tinggi",
+    step: 3,
+    needsEn: "NIB + verified standard",
+    needsId: "NIB + Sertifikat Standar terverifikasi",
+  },
+  high: { en: "High", id: "Tinggi", step: 4, needsEn: "NIB + full permit", needsId: "NIB + Izin penuh" },
 };
 
-const ZONING_META: Record<ZoningStatus, { title: string; body: string }> = {
-  allowed: { title: "Zoning: allowed", body: "The local spatial plan (RDTR) permits this business activity here." },
+const ZONING_META: Record<ZoningStatus, { titleEn: string; titleId: string; bodyEn: string; bodyId: string }> = {
+  allowed: {
+    titleEn: "Zoning: allowed",
+    titleId: "Zonasi: diizinkan",
+    bodyEn: "The local spatial plan (RDTR) permits this business activity here.",
+    bodyId: "Rencana Detail Tata Ruang (RDTR) mengizinkan kegiatan usaha ini di lokasi tersebut.",
+  },
   restricted: {
-    title: "Zoning: restricted",
-    body: "The local spatial plan (RDTR) limits or forbids this business activity here.",
+    titleEn: "Zoning: restricted",
+    titleId: "Zonasi: dibatasi",
+    bodyEn: "The local spatial plan (RDTR) limits or forbids this business activity here.",
+    bodyId: "Rencana Detail Tata Ruang (RDTR) membatasi atau melarang usaha ini di lokasi tersebut.",
   },
   not_available: {
-    title: "Zoning map not available here",
-    body: "No digital zoning map (RDTR) was found for this spot, so we will not guess. Check the official map before signing a lease.",
+    titleEn: "Zoning map not available here",
+    titleId: "Peta zonasi belum tersedia di sini",
+    bodyEn:
+      "No digital zoning map (RDTR) was found for this spot, so we will not guess. Check the official map before signing a lease.",
+    bodyId:
+      "Peta zonasi digital (RDTR) belum tersedia untuk titik ini, jadi kami tidak menebak. Cek langsung di peta resmi sebelum tanda tangan sewa.",
   },
 };
 
 /** Licensing and zoning for Indonesia's risk-based OSS system, with local terms explained inline. */
 export function PermitCard({ permit }: { permit: RecommendationItem["permit"] }) {
+  const { locale, bi } = useI18n();
   const risk = RISK_META[permit.risk_level];
   const zoning = ZONING_META[permit.zoning_status];
+  const riskLabel = locale === "id" ? risk.id : risk.en;
+  const riskNeeds = locale === "id" ? risk.needsId : risk.needsEn;
 
   return (
     <div className="space-y-2.5">
@@ -37,32 +69,42 @@ export function PermitCard({ permit }: { permit: RecommendationItem["permit"] })
         <div className="min-w-0">
           <p className="text-[13px] font-medium leading-snug text-ink">{permit.kbli_title}</p>
           <p className="mt-0.5 text-[11.5px] leading-snug text-ink-3">
-            KBLI is Indonesia&apos;s standard business classification code.
+            {bi(
+              "KBLI is Indonesia's standard business classification code.",
+              "KBLI adalah kode klasifikasi baku lapangan usaha Indonesia.",
+            )}
           </p>
         </div>
       </div>
 
       <div>
         <div className="flex items-baseline justify-between gap-2">
-          <p className="mono-label text-ink-3">Permit level (OSS-RBA)</p>
+          <p className="mono-label text-ink-3">{bi("Permit level (OSS-RBA)", "Tingkat izin (OSS-RBA)")}</p>
           <p className="font-mono text-[12px] text-ink">
-            {risk.label} · {risk.needs}
+            {riskLabel} · {riskNeeds}
           </p>
         </div>
-        <div className="mt-1 grid grid-cols-4 gap-0.5" role="img" aria-label={`Risk tier ${risk.step} of 4: ${risk.label}`}>
+        <div
+          className="mt-1 grid grid-cols-4 gap-0.5"
+          role="img"
+          aria-label={bi(`Risk tier ${risk.step} of 4: ${riskLabel}`, `Tingkat risiko ${risk.step} dari 4: ${riskLabel}`)}
+        >
           {[1, 2, 3, 4].map((step) => (
             <span key={step} className={cx("h-1.5", step <= risk.step ? "bg-ink" : "bg-subtle")} />
           ))}
         </div>
         <p className="mt-1.5 text-[12.5px] leading-snug text-ink-2">{permit.license_summary}</p>
         <p className="mt-0.5 text-[11.5px] leading-snug text-ink-3">
-          OSS-RBA is the national risk-based online licensing system. NIB is the business ID number it issues.
+          {bi(
+            "OSS-RBA is the national risk-based online licensing system. NIB is the business ID number it issues.",
+            "OSS-RBA adalah sistem perizinan berusaha berbasis risiko nasional. NIB adalah Nomor Induk Berusaha yang diterbitkannya.",
+          )}
         </p>
       </div>
 
       {permit.special_requirements.length > 0 && (
         <div>
-          <p className="mono-label text-ink-3">Special requirements</p>
+          <p className="mono-label text-ink-3">{bi("Special requirements", "Persyaratan khusus")}</p>
           <ul className="mt-1 space-y-1">
             {permit.special_requirements.map((requirement) => (
               <li key={requirement.text} className="flex gap-1.5 text-[12.5px] leading-snug text-ink-2">
@@ -78,7 +120,7 @@ export function PermitCard({ permit }: { permit: RecommendationItem["permit"] })
                         rel="noreferrer"
                         className="whitespace-nowrap text-blueprint underline underline-offset-2"
                       >
-                        regulation ↗
+                        {bi("regulation ↗", "regulasi ↗")}
                       </a>
                     </>
                   )}
@@ -92,23 +134,26 @@ export function PermitCard({ permit }: { permit: RecommendationItem["permit"] })
       <div className="border border-dashed border-hairline bg-canvas p-2.5">
         <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink">
           <MapPinOff aria-hidden size={14} strokeWidth={1.5} className="text-ink-3" />
-          {zoning.title}
+          {locale === "id" ? zoning.titleId : zoning.titleEn}
         </p>
-        <p className="mt-1 text-[12px] leading-snug text-ink-2">{zoning.body}</p>
+        <p className="mt-1 text-[12px] leading-snug text-ink-2">{locale === "id" ? zoning.bodyId : zoning.bodyEn}</p>
         <a
           href={permit.gistaru_url}
           target="_blank"
           rel="noreferrer"
           className="mt-1.5 inline-flex min-h-7 items-center gap-1 text-[12.5px] font-medium text-blueprint underline underline-offset-2"
         >
-          Verify on GISTARU
+          {bi("Verify on GISTARU", "Cek zonasi di GISTARU")}
           <ArrowUpRight aria-hidden size={13} strokeWidth={1.5} />
         </a>
       </div>
 
       {IS_FIXTURE && (
         <p className="text-[11.5px] leading-snug text-warn-text">
-          Fixture licensing table: codes and tiers are drafts. Verify them on OSS before relying on them.
+          {bi(
+            "Fixture licensing table: codes and tiers are drafts. Verify them on OSS before relying on them.",
+            "Tabel izin contoh: kode dan tingkat risiko masih draf. Verifikasi langsung di oss.go.id sebelum dipakai.",
+          )}
         </p>
       )}
     </div>

@@ -1,11 +1,14 @@
+"use client";
+
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { BlueprintFrame, HumanUnderline, MonoLabel, buttonClass, cx } from "@/components/blueprint/primitives";
 import { HeroEntry, HeroMapFrame, ModeLink, TransparencyStrip } from "@/components/landing/HeroEntry";
 import { AttributionBar } from "@/components/layout/AttributionBar";
 import { TopNav } from "@/components/layout/TopNav";
+import { useI18n } from "@/lib/useI18n";
 
-const STORY: { step: string; title: string; body: string; log: string }[] = [
+const STORY_EN: { step: string; title: string; body: string; log: string }[] = [
   {
     step: "01",
     title: "He asks a simple question",
@@ -15,18 +18,39 @@ const STORY: { step: string; title: string; body: string; log: string }[] = [
   {
     step: "02",
     title: "The advisor checks real local data",
-    body: "It checks nearby residents, existing competitors, similar neighborhoods across the city, and Indonesian permit rules. Every step appears live so you can inspect the numbers yourself.",
+    body: "It checks nearby residents, existing competitors across 16 MSME categories, similar neighborhoods, and Indonesian permit rules. Every step appears live so you can inspect the numbers yourself.",
     log: "Local demand → Similar neighborhoods → Permits & costs",
   },
   {
     step: "03",
     title: "He gets a clear plan, not a guess",
-    body: "A ranked shortlist showing local demand, room to open, realistic risks, permit steps, and how many daily customers he needs to break even — with every assumption editable.",
-    log: "Demand · Room to open · Fit · Daily goal",
+    body: "A ranked shortlist showing local demand, room to open, realistic risks, permit steps, 3-scenario stress tests, and how many daily customers he needs to break even — all editable and printable.",
+    log: "Demand · Room to open · Stress test · Launch PDF",
   },
 ];
 
-const DIFFERENCES: { title: string; body: string }[] = [
+const STORY_ID: { step: string; title: string; body: string; log: string }[] = [
+  {
+    step: "01",
+    title: "Ia mulai dari pertanyaan sederhana",
+    body: "Pak A berusia 35 tahun, baru terkena PHK bulan lalu, dan punya pesangon Rp50 juta. Ia ingin membuka usaha kecil di kotanya, tetapi belum tahu kebutuhan warga yang masih kosong.",
+    log: "“Rp50 juta di Surabaya — usaha apa yang cocok?”",
+  },
+  {
+    step: "02",
+    title: "Penasihat AI mengecek data lokal nyata",
+    body: "Sistem memeriksa jumlah warga sekitar, kompetitor eksisting di 16 kategori UMKM, lingkungan pembanding di seluruh kota, serta aturan izin OSS-RBA. Setiap langkah tampil transparan.",
+    log: "Permintaan lokal → Area pembanding → Izin & biaya",
+  },
+  {
+    step: "03",
+    title: "Ia dapat rencana nyata, bukan tebakan",
+    body: "Daftar peluang terurut lengkap dengan skor permintaan, ruang buka, risiko, uji stress test 3 skenario, alokasi modal, survei lapangan, hingga cetak Blueprint Peluncuran 30 Hari.",
+    log: "Permintaan · Ruang buka · Stress test · Blueprint PDF",
+  },
+];
+
+const DIFFERENCES_EN: { title: string; body: string }[] = [
   {
     title: "Two separate scores, never blended",
     body: "Local demand asks whether a business can survive in an area. Room to open asks whether supply is still short there. An empty street is not an opportunity unless both agree.",
@@ -41,11 +65,34 @@ const DIFFERENCES: { title: string; body: string }[] = [
   },
   {
     title: "Honest about what it cannot see",
-    body: "Public maps miss some home-based shops, zoning maps are incomplete in places, and population figures are estimates. Every result shows its data confidence and sources.",
+    body: "Public maps miss some home-based shops, zoning maps are incomplete in places, and population figures are estimates. Every result shows its data confidence, sources, and field-check recalibration.",
+  },
+];
+
+const DIFFERENCES_ID: { title: string; body: string }[] = [
+  {
+    title: "Dua skor terpisah, tak pernah dicampur",
+    body: "Permintaan lokal menilai apakah usaha bisa hidup di suatu blok. Ruang buka menilai apakah suplai masih kurang. Jalan yang kosong bukan peluang jika permintaannya tidak ada.",
+  },
+  {
+    title: "Dibandingkan dengan lingkungan nyata",
+    body: "Setiap blok dibandingkan dengan 12 lingkungan paling mirip di kota yang sama. Klaim seperti “area mirip menampung lima laundry; di sini baru satu” bisa langsung kamu cek di peta.",
+  },
+  {
+    title: "Menunjukkan area yang sudah padat",
+    body: "Data yang sama juga menandai titik yang sudah jenuh dan menampilkannya terpisah agar tidak ada yang membuka kafe ke-40 di jalan yang sama.",
+  },
+  {
+    title: "Jujur soal keterbatasan data",
+    body: "Peta publik bisa melewatkan usaha rumahan dan peta zonasi RDTR perlu dicek langsung. Setiap hasil menampilkan tingkat keyakinan data, sumber, serta fitur Cek Lapangan untuk hitung ulang.",
   },
 ];
 
 export default function HomePage() {
+  const { locale, t, bi } = useI18n();
+  const story = locale === "id" ? STORY_ID : STORY_EN;
+  const differences = locale === "id" ? DIFFERENCES_ID : DIFFERENCES_EN;
+
   return (
     <div className="min-h-dvh">
       <TopNav active="home" />
@@ -55,14 +102,11 @@ export default function HomePage() {
         <section className="bp-grid border-b border-hairline">
           <div className="mx-auto grid max-w-[1360px] gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)] lg:gap-10 lg:py-12">
             <div className="flex flex-col justify-center">
-              <MonoLabel tone="signal">AI business advisor · Open local data · SLAY HACKS 2026</MonoLabel>
-              <h1 className="mt-4 max-w-[13ch] text-[clamp(2.5rem,5.6vw,4.5rem)] font-bold leading-[0.98] tracking-[-0.035em] text-ink">
-                Find the business your city is <HumanUnderline>missing.</HumanUnderline>
+              <MonoLabel tone="signal">{t("landing.kicker")}</MonoLabel>
+              <h1 className="mt-4 max-w-[14ch] text-[clamp(2.5rem,5.4vw,4.4rem)] font-bold leading-[0.98] tracking-[-0.035em] text-ink">
+                {t("landing.headlineLead")} <HumanUnderline>{t("landing.headlineAccent")}</HumanUnderline>
               </h1>
-              <p className="mt-5 max-w-[52ch] text-[16.5px] leading-relaxed text-ink-2">
-                Citylyst checks every neighborhood block to show where a small business can thrive — and where there is
-                still room for another one. Built on open city data, never guesswork.
-              </p>
+              <p className="mt-5 max-w-[52ch] text-[16.5px] leading-relaxed text-ink-2">{t("landing.subtitle")}</p>
               <div className="mt-7 max-w-[560px]">
                 <HeroEntry />
               </div>
@@ -72,7 +116,10 @@ export default function HomePage() {
         </section>
 
         {/* ------------------------------------------------- transparency */}
-        <section aria-label="Why you can trust the numbers" className="mx-auto max-w-[1360px] px-4 py-8 sm:px-6 lg:py-10">
+        <section
+          aria-label={bi("Why you can trust the numbers", "Mengapa angkanya bisa dipercaya")}
+          className="mx-auto max-w-[1360px] px-4 py-8 sm:px-6 lg:py-10"
+        >
           <TransparencyStrip />
         </section>
 
@@ -81,21 +128,17 @@ export default function HomePage() {
           <div className="mx-auto max-w-[1360px] px-4 py-10 sm:px-6 lg:py-14">
             <div className="grid gap-8 lg:grid-cols-[minmax(0,0.42fr)_minmax(0,1fr)] lg:gap-12">
               <div>
-                <MonoLabel>Opening story</MonoLabel>
+                <MonoLabel>{t("landing.storyKicker")}</MonoLabel>
                 <h2 className="mt-3 text-[clamp(1.75rem,3vw,2.5rem)] font-bold leading-[1.05] tracking-[-0.025em]">
-                  Meet Mr. A.
+                  {t("landing.storyTitle")}
                 </h2>
-                <p className="mt-3 max-w-[40ch] text-[15px] leading-relaxed text-ink-2">
-                  Most people in his position pick a business by feeling, or copy whatever is trending. That is how
-                  one street fills with cafés while the next district has no laundry.
-                </p>
+                <p className="mt-3 max-w-[40ch] text-[15px] leading-relaxed text-ink-2">{t("landing.storyLead")}</p>
                 <p className="mt-4 border-l-2 border-signal pl-3 text-[13px] leading-relaxed text-ink-3">
-                  Mr. A is a fictional persona and any shop he opens carries a made-up name. Real brands only ever
-                  appear as existing-business dots on the map.
+                  {t("landing.storyNote")}
                 </p>
               </div>
               <ol className="grid gap-px border border-hairline bg-hairline md:grid-cols-3">
-                {STORY.map((item) => (
+                {story.map((item) => (
                   <li key={item.step} className="flex flex-col bg-surface p-4 lg:p-5">
                     <span className="font-mono text-[28px] font-semibold leading-none text-ink">{item.step}</span>
                     <h3 className="mt-3 text-[16px] font-semibold tracking-tight">{item.title}</h3>
@@ -112,31 +155,50 @@ export default function HomePage() {
 
         {/* -------------------------------------------------------- modes */}
         <section className="mx-auto max-w-[1360px] px-4 py-10 sm:px-6 lg:py-14">
-          <MonoLabel>Three ways to start</MonoLabel>
+          <MonoLabel>{t("landing.modesKicker")}</MonoLabel>
           <h2 className="mt-3 max-w-[22ch] text-[clamp(1.75rem,3vw,2.5rem)] font-bold leading-[1.05] tracking-[-0.025em]">
-            Start from what you already know.
+            {t("landing.modesTitle")}
           </h2>
-          <div className="mt-6 grid gap-3 md:grid-cols-3">
+          <div className="mt-6 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
             <ModeLink
-              code="01 · RECOMMEND"
-              title="What should I open?"
-              body="Enter your budget, optionally pin your home, and set how far you want to commute. Get the top five business ideas and neighborhoods — plus crowded options to avoid."
-              cta="Recommend for me"
+              code={bi("01 · RECOMMEND", "01 · REKOMENDASI")}
+              title={bi("What should I open?", "Usaha apa yang cocok?")}
+              body={bi(
+                "Enter your budget, optionally pin your home, and set max travel distance. Get the top five ideas across 16 categories — plus crowded spots to avoid.",
+                "Masukkan modal, tandai rumah bila perlu, dan atur jarak tempuh. Dapatkan 5 peluang teratas dari 16 kategori — beserta titik jenuh yang perlu dihindari.",
+              )}
+              cta={bi("Recommend for me", "Rekomendasikan")}
               href="/explore"
             />
             <ModeLink
-              code="02 · FIND A SPOT"
-              title="Where should I open it?"
-              body="Already have a pharmacy, laundry, or bakery in mind? Pick the business and see which neighborhoods have strong demand with room to spare."
-              cta="Find a location"
+              code={bi("02 · FIND A SPOT", "02 · CARI LOKASI")}
+              title={bi("Where should I open it?", "Di mana lokasi terbaiknya?")}
+              body={bi(
+                "Already have a pharmacy, salon, tutoring centre, or bakery in mind? Pick the category and see which neighborhoods have strong demand with room to spare.",
+                "Sudah punya ide seperti apotek, salon, bimbel, atau toko roti? Pilih jenis usahanya dan lihat lingkungan dengan permintaan tinggi serta ruang buka luas.",
+              )}
+              cta={bi("Find a location", "Cari lokasi")}
               href="/explore?mode=find"
             />
             <ModeLink
-              code="03 · CHECK YOUR SPOT"
-              title="I already have a spot here."
-              body="Own a shop-house, garage, or empty lot? Click it on the map to see which business types fit that exact neighborhood best."
-              cta="Check my spot"
+              code={bi("03 · CHECK YOUR SPOT", "03 · CEK LOKASI")}
+              title={bi("I already have a spot here.", "Saya sudah punya tempat.")}
+              body={bi(
+                "Own a shop-house, garage, or empty lot? Click it on the map to see which business types fit that exact neighborhood best.",
+                "Punya ruko, garasi, atau lahan kosong? Klik titiknya di peta untuk melihat jenis usaha apa yang paling cocok di blok tersebut.",
+              )}
+              cta={bi("Check my spot", "Cek lokasiku")}
               href="/explore?mode=inspect"
+            />
+            <ModeLink
+              code={bi("04 · SERVICE DESERTS", "04 · ZONA KOSONG")}
+              title={bi("Where are essential services missing?", "Di mana layanan masih kosong?")}
+              body={bi(
+                "Scan populated neighborhoods with zero mapped pharmacies, laundries, workshops, or clinics — ideal for high-impact community MSMEs.",
+                "Pindai permukiman padat yang tercatat 0 apotek, laundry, bengkel, atau konter — ideal untuk UMKM kebutuhan harian warga.",
+              )}
+              cta={bi("Find service deserts", "Cari zona kosong")}
+              href="/explore?mode=desert"
             />
           </div>
         </section>
@@ -146,18 +208,18 @@ export default function HomePage() {
           <div className="mx-auto max-w-[1360px] px-4 py-10 sm:px-6 lg:py-14">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
-                <MonoLabel>Built for real decisions</MonoLabel>
+                <MonoLabel>{t("landing.diffKicker")}</MonoLabel>
                 <h2 className="mt-3 max-w-[24ch] text-[clamp(1.75rem,3vw,2.5rem)] font-bold leading-[1.05] tracking-[-0.025em]">
-                  The numbers come from data. The words come from AI.
+                  {t("landing.diffTitle")}
                 </h2>
               </div>
               <Link href="/methodology" className={cx(buttonClass("secondary", "md"))}>
-                See how it works
+                {t("landing.seeHowItWorks")}
                 <ArrowRight aria-hidden size={14} strokeWidth={1.5} />
               </Link>
             </div>
             <dl className="mt-7 grid gap-x-10 gap-y-6 md:grid-cols-2">
-              {DIFFERENCES.map((item, i) => (
+              {differences.map((item, i) => (
                 <div key={item.title} className="grid grid-cols-[auto_1fr] gap-x-3 border-t border-hairline pt-4">
                   <span className="font-mono text-[11px] text-ink-3">{String.fromCharCode(65 + i)}</span>
                   <div>
@@ -173,15 +235,24 @@ export default function HomePage() {
         {/* ---------------------------------------------------------- CTA */}
         <section className="bp-grid border-t border-hairline">
           <div className="mx-auto max-w-[1360px] px-4 py-10 sm:px-6 lg:py-12">
-            <BlueprintFrame marks strong className="flex flex-col items-start gap-4 p-5 sm:flex-row sm:items-center sm:justify-between lg:p-7">
+            <BlueprintFrame
+              marks
+              strong
+              className="flex flex-col items-start gap-4 p-5 sm:flex-row sm:items-center sm:justify-between lg:p-7"
+            >
               <div>
-                <h2 className="text-[22px] font-bold tracking-tight">See it in action.</h2>
+                <h2 className="text-[22px] font-bold tracking-tight">
+                  {bi("See it in action.", "Lihat langsung cara kerjanya.")}
+                </h2>
                 <p className="mt-1 text-[14.5px] text-ink-2">
-                  Open the workspace with Mr. A&apos;s Rp50M scenario ready to explore on the map.
+                  {bi(
+                    "Open the workspace with Mr. A's Rp50M scenario ready to explore on the map.",
+                    "Buka workspace dengan skenario pesangon Rp50 juta Pak A yang siap dijelajahi di peta.",
+                  )}
                 </p>
               </div>
               <Link href="/explore?preset=mr-a" className={buttonClass("primary", "lg")}>
-                Open the workspace
+                {bi("Open the workspace", "Buka workspace")}
                 <ArrowRight aria-hidden size={16} strokeWidth={1.75} />
               </Link>
             </BlueprintFrame>

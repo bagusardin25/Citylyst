@@ -12,6 +12,7 @@ import {
 } from "@/lib/calibration";
 import { cityMeta, currentCity } from "@/lib/city";
 import { buildShareUrl, buildWhatsAppShareUrl, compactFieldFindings } from "@/lib/shareSpot";
+import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { RecommendationItem } from "@/types/citylyst";
 
@@ -31,6 +32,7 @@ export function ShareSpotButton({
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const { t, bi, bizName } = useI18n();
 
   const city = cityId ?? currentCity();
   const spotKey = spotStorageKey(city, item.id);
@@ -69,7 +71,7 @@ export function ShareSpotButton({
     const perDay = Math.ceil(requiredCustomers(effectiveBe).perDay);
     const cal = hasFieldChanges(findings) && findings ? computeCalibration(item, findings, overrides, runBasis) : null;
     const whatsappUrl = buildWhatsAppShareUrl(shareUrl, {
-      businessName: item.business_name,
+      businessName: bizName(item.business_id, item.business_name),
       areaName: item.area_name,
       cityLabel: cityMeta(city).label,
       customersPerDay: perDay,
@@ -104,7 +106,7 @@ export function ShareSpotButton({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        title="Share this spot analysis (includes your sliders & field findings)"
+        title={t("share.subtitle")}
         className={cx(
           "mono-label inline-flex h-7 items-center gap-1 rounded-bp border px-2 transition-colors",
           open || copied
@@ -113,19 +115,17 @@ export function ShareSpotButton({
         )}
       >
         {copied ? <Check aria-hidden size={11} strokeWidth={2.25} /> : <Share2 aria-hidden size={11} strokeWidth={1.75} />}
-        {copied ? "Copied" : "Share"}
+        {copied ? bi("Copied", "Disalin") : t("inspector.share")}
       </button>
 
       {open && urls && (
         <div
           role="dialog"
-          aria-label="Share spot analysis"
+          aria-label={t("share.title")}
           className="absolute right-0 top-full z-40 mt-1.5 w-[264px] border border-strong bg-surface p-3 shadow-float"
         >
-          <p className="text-[12.5px] font-semibold text-ink">Share this spot snapshot</p>
-          <p className="mt-0.5 text-[11px] leading-snug text-ink-2">
-            Encodes your rent, break-even sliders, CapEx split, and field check in one zero-login link.
-          </p>
+          <p className="text-[12.5px] font-semibold text-ink">{t("share.title")}</p>
+          <p className="mt-0.5 text-[11px] leading-snug text-ink-2">{t("share.subtitle")}</p>
           <div className="mt-2.5 space-y-1.5">
             <button
               type="button"
@@ -133,7 +133,7 @@ export function ShareSpotButton({
               className="flex h-8 w-full items-center justify-center gap-1.5 rounded-bp border border-strong bg-signal text-[12px] font-medium text-ink hover:bg-signal-dark hover:text-surface"
             >
               {copied ? <Check aria-hidden size={13} /> : <Copy aria-hidden size={13} />}
-              {copied ? "Link copied to clipboard" : "Copy shareable link"}
+              {copied ? t("share.copied") : t("share.copy")}
             </button>
             <a
               href={urls.whatsappUrl}
@@ -142,7 +142,7 @@ export function ShareSpotButton({
               onClick={() => setOpen(false)}
               className="flex h-8 w-full items-center justify-center gap-1.5 rounded-bp border border-hairline bg-canvas text-[12px] font-medium text-ink hover:border-strong"
             >
-              Send via WhatsApp
+              {t("share.whatsapp")}
               <ExternalLink aria-hidden size={12} />
             </a>
           </div>

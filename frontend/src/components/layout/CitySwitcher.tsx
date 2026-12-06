@@ -5,6 +5,7 @@ import { Globe2 } from "lucide-react";
 import { cx } from "@/components/blueprint/primitives";
 import { api } from "@/lib/api/client";
 import { CITY_SWITCHING, cityMeta, switchCity, useCurrentCity } from "@/lib/city";
+import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { CitySummary } from "@/types/citylyst";
 
@@ -16,6 +17,7 @@ import type { CitySummary } from "@/types/citylyst";
 export function CitySwitcher({ className }: { className?: string }) {
   const city = useCurrentCity();
   const setCityBenchmarkOpen = useWorkspaceStore((s) => s.setCityBenchmarkOpen);
+  const { t, bi } = useI18n();
   const [cities, setCities] = useState<CitySummary[] | null>(null);
 
   useEffect(() => {
@@ -31,7 +33,7 @@ export function CitySwitcher({ className }: { className?: string }) {
   }, []);
 
   const label = (row: CitySummary) =>
-    `${cityMeta(row.id).label}${row.id === "surabaya" ? " (pilot)" : ""}${row.readiness === "limited_data" ? " · limited data" : ""}`;
+    `${cityMeta(row.id).label}${row.id === "surabaya" ? " (pilot)" : ""}${row.readiness === "limited_data" ? ` · ${t("nav.limitedData").toLowerCase()}` : ""}`;
 
   if (!CITY_SWITCHING || !cities || cities.length < 2) {
     return (
@@ -45,7 +47,7 @@ export function CitySwitcher({ className }: { className?: string }) {
   return (
     <div className={cx("flex items-center gap-1.5", className)}>
       <label className="mono-label flex items-center gap-1.5 text-ink-3">
-        <span className="sr-only">City</span>
+        <span className="sr-only">{bi("City", "Kota")}</span>
         <select
           value={city}
           onChange={(event) => switchCity(event.target.value)}
@@ -61,11 +63,11 @@ export function CitySwitcher({ className }: { className?: string }) {
       <button
         type="button"
         onClick={() => setCityBenchmarkOpen(true)}
-        title="Compare opportunities across Surabaya, Malang, and Lumajang"
+        title={t("nav.compareCitiesTitle")}
         className="mono-label inline-flex h-7 items-center gap-1 rounded-bp border border-hairline bg-surface px-1.5 text-ink-2 transition-colors hover:border-strong hover:text-ink"
       >
         <Globe2 aria-hidden size={11} strokeWidth={1.75} />
-        <span className="hidden xl:inline">Compare</span>
+        <span className="hidden xl:inline">{t("nav.compareCities")}</span>
       </button>
     </div>
   );

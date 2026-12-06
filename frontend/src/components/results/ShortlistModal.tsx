@@ -16,6 +16,7 @@ import { currentCity } from "@/lib/city";
 import { prepareBlueprintUrl } from "@/lib/exportBlueprint";
 import { formatIdr, formatSigned } from "@/lib/format";
 import { effectiveBasis, rankedGap } from "@/lib/ranking";
+import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { ShortlistEntry } from "@/types/citylyst";
 
@@ -45,6 +46,7 @@ export function ShortlistModal() {
 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [exportingKey, setExportingKey] = useState<string | null>(null);
+  const { t, bi } = useI18n();
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -85,7 +87,7 @@ export function ShortlistModal() {
           <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-hairline bg-surface px-4 py-3">
             <Bookmark aria-hidden size={16} strokeWidth={1.75} className="text-signal-text" />
             <h2 id="shortlist-title" className="text-[16px] font-semibold tracking-tight">
-              Shortlist decision matrix ({shortlist.length})
+              {bi(`Shortlist decision matrix (${shortlist.length})`, `Matriks keputusan simpanan (${shortlist.length})`)}
             </h2>
             {IS_FIXTURE && <FixtureBadge />}
             <div className="ml-auto flex items-center gap-2">
@@ -99,13 +101,13 @@ export function ShortlistModal() {
                   }}
                 >
                   <GitCompareArrows aria-hidden size={12} />
-                  Compare top 2
+                  {bi("Compare top 2", "Bandingkan 2 teratas")}
                 </Button>
               )}
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                aria-label="Close shortlist"
+                aria-label={t("modal.close")}
                 className="-mr-1.5 flex size-8 items-center justify-center rounded-bp text-ink-2 hover:bg-subtle hover:text-ink"
               >
                 <X aria-hidden size={16} strokeWidth={1.5} />
@@ -116,24 +118,23 @@ export function ShortlistModal() {
           <div className="px-4 py-4">
             {shortlist.length === 0 ? (
               <div className="border border-dashed border-hairline bg-canvas p-6 text-center">
-                <p className="text-[14px] font-medium text-ink">No spots shortlisted yet</p>
-                <p className="mt-1 text-[12.5px] text-ink-2">
-                  Save 1–3 promising spots from the recommendation list or inspector to compare their calibrated numbers
-                  side-by-side and export Launch Blueprints.
+                <p className="text-[14px] font-medium text-ink">
+                  {bi("No spots shortlisted yet", "Belum ada lokasi tersimpan")}
                 </p>
+                <p className="mt-1 text-[12.5px] text-ink-2">{t("modal.shortlistEmpty")}</p>
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[680px] border-collapse text-left">
                   <thead>
                     <tr className="border-b border-strong">
-                      <th className="pb-2 pr-3"><MonoLabel>Spot & business</MonoLabel></th>
-                      <th className="pb-2 px-2"><MonoLabel>Demand</MonoLabel></th>
-                      <th className="pb-2 px-2"><MonoLabel>Supply gap</MonoLabel></th>
-                      <th className="pb-2 px-2"><MonoLabel>Field verdict</MonoLabel></th>
-                      <th className="pb-2 px-2"><MonoLabel>Break-even</MonoLabel></th>
-                      <th className="pb-2 px-2"><MonoLabel>Permit</MonoLabel></th>
-                      <th className="pb-2 pl-2 text-right"><MonoLabel>Actions</MonoLabel></th>
+                      <th className="pb-2 pr-3"><MonoLabel>{bi("Spot & business", "Lokasi & usaha")}</MonoLabel></th>
+                      <th className="pb-2 px-2"><MonoLabel>{t("results.demand")}</MonoLabel></th>
+                      <th className="pb-2 px-2"><MonoLabel>{bi("Supply gap", "Ruang buka")}</MonoLabel></th>
+                      <th className="pb-2 px-2"><MonoLabel>{bi("Field verdict", "Status survei")}</MonoLabel></th>
+                      <th className="pb-2 px-2"><MonoLabel>{bi("Break-even", "Titik impas")}</MonoLabel></th>
+                      <th className="pb-2 px-2"><MonoLabel>{bi("Permit", "Izin")}</MonoLabel></th>
+                      <th className="pb-2 pl-2 text-right"><MonoLabel>{bi("Actions", "Aksi")}</MonoLabel></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-hairline">

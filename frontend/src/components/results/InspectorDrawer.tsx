@@ -20,7 +20,9 @@ import { computeCalibration, hasFieldChanges, spotStorageKey } from "@/lib/calib
 import { cityMeta, currentCity } from "@/lib/city";
 import { prepareBlueprintUrl } from "@/lib/exportBlueprint";
 import { formatDecimal, formatDistance, formatSigned } from "@/lib/format";
-import { GAP_LABEL, effectiveBasis, rankedGap } from "@/lib/ranking";
+import { localizeGapLabel, localizePattern } from "@/lib/i18n";
+import { effectiveBasis, rankedGap } from "@/lib/ranking";
+import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { RecommendationItem } from "@/types/citylyst";
 import { BreakEvenCalc } from "./BreakEvenCalc";
@@ -28,18 +30,12 @@ import { FieldCalibrationPanel } from "./FieldCalibrationPanel";
 import { PermitCard } from "./PermitCard";
 import { ShareSpotButton } from "./ShareSpotButton";
 
-const PATTERN_COPY = {
-  dispersed: {
-    label: "Less rivalry is better",
-    body: "Nearby competitors split local customers, so fewer rivals here means more room.",
-  },
-  clustered: {
-    label: "Thrives in busy hubs",
-    body: "This business benefits from foot traffic around similar shops, so we only rank areas with an active scene.",
-  },
-} as const;
-
-function hereSentence(existing: number, gap: number): string {
+function hereSentence(existing: number, gap: number, locale: "en" | "id"): string {
+  if (locale === "id") {
+    if (existing === 0) return "Belum ada yang tercatat di sini.";
+    if (gap <= 0) return `Sudah ada ${existing} usaha di sini.`;
+    return `Baru ada ${existing} usaha di sini.`;
+  }
   if (existing === 0) return "None operate here.";
   if (gap <= 0) return `${existing} already operate${existing === 1 ? "s" : ""} here.`;
   return existing === 1 ? "Only 1 operates here." : `Only ${existing} operate here.`;
@@ -76,15 +72,17 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
     [calibrated, findings, serverCal, item, overrides, runBasis],
   );
   const [exporting, setExporting] = useState(false);
+  const { locale, t, bi, bizName } = useI18n();
 
   const spread = item.scores.peer_spread;
   const rankBasis = effectiveBasis(item, runBasis);
   const compareId = useId();
   const articleRef = useRef<HTMLElement>(null);
 
-  const pattern = PATTERN_COPY[item.competition_pattern];
+  const pattern = localizePattern(item.competition_pattern, locale);
   const others = (recommendations ?? []).filter((r) => r.id !== item.id);
-  const noun = item.business_name.replace(/\s*\(.*\)$/, "").toLowerCase();
+  const displayName = bizName(item.business_id, item.business_name);
+  const noun = displayName.replace(/\s*\(.*\)$/, "").toLowerCase();
 
   function togglePeers() {
     const next = !showPeers;
@@ -118,14 +116,14 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
       {/* ------------------------------------------------------- header */}
       <header className="shrink-0 border-b border-hairline px-4 pb-2.5 pt-3">
         <div className="flex items-center gap-1.5">
-          <MonoLabel>Location breakdown</MonoLabel>
+          <MonoLabel>{t("inspector.header")}</MonoLabel>
           {IS_FIXTURE && <FixtureBadge />}
           <div className="ml-auto flex items-center gap-1">
             <button
               type="button"
               onClick={() => toggleShortlist(item)}
               aria-pressed={isSaved}
-              title={isSaved ? "Remove from shortlist" : "Save to shortlist"}
+              title={isSaved ? bi("Remove from shortlist", "Hapus dari simpanan") : bi("Save to shortlist", "Simpan ke daftar")}
               className={cx(
                 "mono-label inline-flex h-7 items-center gap-1 rounded-bp border px-2 transition-colors",
                 isSaved
@@ -134,23 +132,23 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
               )}
             >
               <Bookmark aria-hidden size={11} strokeWidth={2} fill={isSaved ? "currentColor" : "none"} />
-              {isSaved ? "Saved" : "Save"}
+              {isSaved ? t("inspector.saved") : t("inspector.save")}
             </button>
             <ShareSpotButton item={item} />
             <button
               type="button"
               disabled={exporting}
               onClick={() => void handleExportBlueprint()}
-              title="Export printable Survey & 30-Day Launch Blueprint (PDF)"
+              title={bi("Export printable Survey & 30-Day Launch Blueprint (PDF)", "Ekspor Blueprint Survei & Peluncuran 30 Hari (PDF)")}
               className="mono-label inline-flex h-7 items-center gap-1 rounded-bp border border-hairline bg-surface px-2 text-ink-2 transition-colors hover:border-strong hover:text-ink disabled:opacity-50"
             >
               <FileText aria-hidden size={11} strokeWidth={1.75} />
-              PDF
+              {t("inspector.pdf")}
             </button>
             <button
               type="button"
               onClick={() => selectRecommendation(null)}
-              aria-label="Close details"
+              aria-label={bi("Close details", "Tutup rincian")}
               className="-mr-1.5 flex size-7 items-center justify-center rounded-bp text-ink-2 hover:bg-subtle hover:text-ink"
             >
               <X aria-hidden size={16} strokeWidth={1.5} />
@@ -164,21 +162,21 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
             </span>
           )}
           <div className="min-w-0">
-            <h2 className="text-[20px] font-semibold leading-tight tracking-tight text-ink">{item.business_name}</h2>
+            <h2 className="text-[20px] font-semibold leading-tight tracking-tight text-ink">{displayName}</h2>
             <p className="text-[14px] text-ink-2">{item.area_name}, {cityMeta().label}</p>
           </div>
         </div>
         <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-2.5 gap-y-0.5 font-mono text-[11px]">
-          <dt className="text-ink-3">REACH</dt>
-          <dd className="text-ink">Within {formatDistance(item.catchment_radius_m)} of this spot</dd>
-          <dt className="text-ink-3">STYLE</dt>
+          <dt className="text-ink-3">{t("inspector.reach")}</dt>
+          <dd className="text-ink">{t("inspector.withinSpot", { dist: formatDistance(item.catchment_radius_m) })}</dd>
+          <dt className="text-ink-3">{t("inspector.style")}</dt>
           <dd className="font-sans text-[12px] leading-snug text-ink-2">
             <span className="font-medium text-ink">{pattern.label}</span> — {pattern.body}
           </dd>
         </dl>
 
         {/* Inspector view switcher: Dossier vs. Ground-Truth Field Check */}
-        <div role="tablist" aria-label="Spot breakdown views" className="mt-2.5 grid grid-cols-2 gap-1 rounded-bp border border-hairline bg-canvas p-0.5">
+        <div role="tablist" aria-label={bi("Spot breakdown views", "Tampilan rincian lokasi")} className="mt-2.5 grid grid-cols-2 gap-1 rounded-bp border border-hairline bg-canvas p-0.5">
           <button
             type="button"
             role="tab"
@@ -189,7 +187,7 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
               inspectorTab === "dossier" ? "bg-ink text-surface" : "text-ink-2 hover:text-ink",
             )}
           >
-            Dossier & math
+            {bi("Dossier & math", "Ringkasan & hitungan")}
           </button>
           <button
             type="button"
@@ -202,7 +200,7 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
             )}
           >
             <ClipboardCheck aria-hidden size={13} strokeWidth={1.75} />
-            Verify spot
+            {t("inspector.tabVerify")}
             {liveCalibration && (
               <span
                 className={cx(
@@ -214,7 +212,7 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
                       : "bg-warn text-surface",
                 )}
               >
-                {liveCalibration.verdict === "reconsider" ? "HOLD" : liveCalibration.verdict.toUpperCase()}
+                {liveCalibration.verdict === "reconsider" ? bi("HOLD", "TAHAN") : liveCalibration.verdict.toUpperCase()}
               </span>
             )}
           </button>
@@ -231,7 +229,7 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
           <DualScoreMeters scores={item.scores} />
           <div className="mt-2.5 space-y-2">
             <div>
-              <BadgeFit level={item.user_fit.level} basis={item.user_fit.basis} />
+              <BadgeFit level={item.user_fit.level} basis={item.user_fit.basis} locale={locale} />
               <ul className="mt-1 space-y-0.5">
                 {item.user_fit.reasons.map((reason) => (
                   <li key={reason} className="text-[12.5px] leading-snug text-ink-2">
@@ -241,26 +239,27 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
               </ul>
             </div>
             <div>
-              <BadgeConfidence level={item.confidence.level} />
+              <BadgeConfidence level={item.confidence.level} locale={locale} />
               <p className="mt-1 text-[12.5px] leading-snug text-ink-2">{item.confidence.reason}</p>
             </div>
           </div>
         </section>
 
         {/* ---------------------------------------------------- [1] why */}
-        <section aria-label="Why here: similar neighborhoods">
-          <SectionHeading index="1" title="Why here · similar neighborhoods" />
+        <section aria-label={bi("Why here: similar neighborhoods", "Kenapa di sini: lingkungan pembanding")}>
+          <SectionHeading index="1" title={bi("Why here · similar neighborhoods", "Kenapa di sini · area pembanding")} />
           <p className="mt-2 text-[13.5px] leading-snug text-ink">
-            This area resembles{" "}
-            <span className="font-mono font-medium">{item.comparable_areas.peer_count}</span> other neighborhoods that
-            average{" "}
+            {bi("This area resembles ", "Area ini mirip dengan ")}
+            <span className="font-mono font-medium">{item.comparable_areas.peer_count}</span>{" "}
+            {bi("other neighborhoods that average ", "lingkungan lain yang rata-rata menampung ")}
             <span className="font-mono font-medium">{formatDecimal(item.comparable_areas.peer_avg_existing)}</span>{" "}
-            {noun} businesses. {hereSentence(item.scores.existing_count, item.scores.gap)}
+            {bi(`${noun} businesses. `, `usaha ${noun}. `)}
+            {hereSentence(item.scores.existing_count, item.scores.gap, locale)}
             {spread && (
               <>
                 {" "}
-                <span className="font-mono font-medium">{spread.peers_with_more}</span> of the{" "}
-                {item.comparable_areas.peer_count} have more than here; the middle half have{" "}
+                <span className="font-mono font-medium">{spread.peers_with_more}</span>{" "}
+                {bi(`of the ${item.comparable_areas.peer_count} have more than here; the middle half have `, `dari ${item.comparable_areas.peer_count} punya lebih banyak; separuh tengahnya menampung `)}
                 <span className="font-mono font-medium">
                   {formatDecimal(spread.q25)}–{formatDecimal(spread.q75)}
                 </span>
@@ -277,24 +276,32 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
             />
           </div>
           <p className="mt-1.5 text-[12px] text-ink-2">
-            Usually <span className="font-mono text-ink">{formatDecimal(item.scores.expected_count)}</span> in similar
-            areas − <span className="font-mono text-ink">{item.scores.existing_count}</span> here ={" "}
-            <span className="font-mono font-medium text-ink">{formatSigned(item.scores.gap)}</span> est. room
+            {bi("Usually ", "Wajarnya ")}
+            <span className="font-mono text-ink">{formatDecimal(item.scores.expected_count)}</span>{" "}
+            {bi("in similar areas − ", "di area mirip − ")}
+            <span className="font-mono text-ink">{item.scores.existing_count}</span> {bi("here = ", "di sini = ")}
+            <span className="font-mono font-medium text-ink">{formatSigned(item.scores.gap)}</span>{" "}
+            {bi("est. room", "estimasi ruang")}
           </p>
           {spread && rankBasis !== "mean" && (
             <p className="mt-0.5 text-[11.5px] text-ink-2">
-              {rankBasis === "conservative" ? "Cautious benchmark (lower quarter)" : "Typical benchmark (median)"}{" "}
+              {rankBasis === "conservative"
+                ? bi("Cautious benchmark (lower quarter)", "Patokan aman (kuartil bawah)")
+                : bi("Typical benchmark (median)", "Patokan umum (median)")}{" "}
               <span className="font-mono text-ink">
                 {formatDecimal(rankBasis === "conservative" ? spread.q25 : spread.median)}
               </span>{" "}
-              − <span className="font-mono text-ink">{item.scores.existing_count}</span> here ={" "}
+              − <span className="font-mono text-ink">{item.scores.existing_count}</span> {bi("here = ", "di sini = ")}
               <span className="font-mono font-medium text-ink">{formatSigned(rankedGap(item, rankBasis))}</span>
-              <span className="text-ink-3"> · {GAP_LABEL[rankBasis]}, matching your risk comfort</span>
+              <span className="text-ink-3">
+                {" "}
+                · {localizeGapLabel(rankBasis, locale)}, {bi("matching your risk comfort", "sesuai toleransi risikomu")}
+              </span>
             </p>
           )}
 
-          <p className="mono-label mt-3 text-ink-3" title="Factor weights learned directly from city data">
-            What drives demand here
+          <p className="mono-label mt-3 text-ink-3" title={bi("Factor weights learned directly from city data", "Bobot faktor yang dipelajari langsung dari data kota")}>
+            {bi("What drives demand here", "Faktor pendorong permintaan di sini")}
           </p>
           <ul className="mt-1.5 space-y-1.5">
             {item.comparable_areas.top_factors.map((factor) => (
@@ -320,16 +327,19 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
             className={cx("mt-2.5", showPeers && "border-blueprint text-blueprint")}
           >
             <Network aria-hidden size={13} strokeWidth={1.5} />
-            {showPeers ? "Hide similar areas" : "See similar areas on map"}
+            {showPeers
+              ? t("inspector.hidePeers")
+              : t("inspector.showPeers", { n: item.comparable_areas.peer_count })}
           </Button>
         </section>
 
         {/* ------------------------------------------- [2] reality check */}
-        <section aria-label="Reality check and risks">
-          <SectionHeading index="2" title="Reality check & risks" />
+        <section aria-label={bi("Reality check and risks", "Cek realitas dan risiko")}>
+          <SectionHeading index="2" title={bi("Reality check & risks", "Cek realitas & risiko")} />
           <div className="mt-2 border-l-2 border-signal bg-signal-soft/60 py-2.5 pl-3 pr-2.5">
             <p className="text-[14px] font-semibold text-ink">
-              Before you <HumanUnderline>sign anything</HumanUnderline>
+              {bi("Before you ", "Sebelum ")}
+              <HumanUnderline>{bi("sign anything", "tanda tangan sewa")}</HumanUnderline>
             </p>
             <ul className="mt-2 space-y-1.5">
               {item.risks.map((risk) => (
@@ -340,7 +350,10 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
               ))}
             </ul>
             <p className="mt-2.5 border-t border-signal/30 pt-2 text-[11.5px] leading-snug text-ink-2">
-              Citylyst is a research aid — not financial, investment, or legal advice.
+              {bi(
+                "Citylyst is a research aid — not financial, investment, or legal advice.",
+                "Citylyst adalah alat bantu riset lokasi — bukan nasihat keuangan, investasi, atau hukum.",
+              )}
             </p>
             <Button
               size="sm"
@@ -349,22 +362,24 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
               className="mt-2.5 w-full justify-center"
             >
               <ClipboardCheck aria-hidden size={13} strokeWidth={1.75} />
-              {liveCalibration ? "Update field verification & recalibrate" : "Verify this spot on the ground"}
+              {liveCalibration
+                ? bi("Update field verification & recalibrate", "Perbarui hasil survei & hitung ulang")
+                : bi("Verify this spot on the ground", "Cek lokasi ini di lapangan")}
             </Button>
           </div>
         </section>
 
         {/* ------------------------------------------------- [3] permit */}
-        <section aria-label="Permits and zoning">
-          <SectionHeading index="3" title="Permits & zoning · Indonesia" />
+        <section aria-label={bi("Permits and zoning", "Perizinan dan zonasi")}>
+          <SectionHeading index="3" title={bi("Permits & zoning · Indonesia", "Perizinan & zonasi · Indonesia")} />
           <div className="mt-2">
             <PermitCard permit={item.permit} />
           </div>
         </section>
 
         {/* --------------------------------------------- [4] break-even */}
-        <section aria-label="Daily customers needed">
-          <SectionHeading index="4" title="Daily customers needed" />
+        <section aria-label={bi("Daily customers needed", "Target pelanggan harian")}>
+          <SectionHeading index="4" title={bi("Daily customers & stress test", "Target pelanggan & stress test")} />
           <div className="mt-2">
             <BreakEvenCalc
               key={item.id}
@@ -377,8 +392,8 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
         </section>
 
         {/* --------------------------------------------- [5] provenance */}
-        <section aria-label="Data sources">
-          <SectionHeading index="5" title="Data sources & audit info" />
+        <section aria-label={bi("Data sources", "Sumber data")}>
+          <SectionHeading index="5" title={bi("Data sources & audit info", "Sumber data & informasi audit")} />
           <ul className="mt-2 divide-y divide-hairline border-y border-hairline">
             {item.citations.map((citation) => (
               <li key={citation.source} className="flex items-baseline gap-2 py-1.5">
@@ -401,17 +416,22 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
               </li>
             ))}
           </ul>
-          <p className="mt-1.5 font-mono text-[10.5px] text-ink-3">Map cell ID (H3): {item.h3_index}</p>
+          <p className="mt-1.5 font-mono text-[10.5px] text-ink-3">
+            {bi("Map cell ID (H3):", "ID sel peta (H3):")} {item.h3_index}
+          </p>
           {IS_FIXTURE && (
             <p className="mt-1.5 text-[11.5px] leading-snug text-warn-text">
-              Sample mode: these are the open sources used in live mode; the numbers shown here are illustrative.
+              {bi(
+                "Sample mode: these are the open sources used in live mode; the numbers shown here are illustrative.",
+                "Mode contoh: ini sumber terbuka yang dipakai di mode live; angka di sini hanya ilustrasi.",
+              )}
             </p>
           )}
 
           <div className="mt-3">
             <label htmlFor={compareId} className="mono-label flex items-center gap-1.5 text-ink-3">
               <GitCompareArrows aria-hidden size={13} strokeWidth={1.5} />
-              Compare with another spot
+              {bi("Compare with another spot", "Bandingkan dengan titik lain")}
             </label>
             <select
               id={compareId}
@@ -424,11 +444,13 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
               className="mt-1 block h-9 w-full rounded-bp border border-hairline bg-surface px-2 text-[13px] text-ink focus:border-strong disabled:opacity-50"
             >
               <option value="" disabled>
-                {others.length === 0 ? "No other results to compare" : "Choose a result…"}
+                {others.length === 0
+                  ? bi("No other results to compare", "Belum ada hasil lain untuk dibandingkan")
+                  : bi("Choose a result…", "Pilih lokasi pembanding…")}
               </option>
               {others.map((other) => (
                 <option key={other.id} value={other.id}>
-                  #{other.rank} {other.business_name} · {other.area_name}
+                  #{other.rank} {bizName(other.business_id, other.business_name)} · {other.area_name}
                 </option>
               ))}
             </select>
@@ -437,11 +459,11 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
           <div className="mt-3 grid grid-cols-2 gap-1.5">
             <Button size="sm" variant="secondary" onClick={() => setInspectorTab("verify")}>
               <ClipboardCheck aria-hidden size={12} strokeWidth={1.75} />
-              Field Check
+              {bi("Field Check", "Cek Lapangan")}
             </Button>
             <Button size="sm" variant="primary" disabled={exporting} onClick={() => void handleExportBlueprint()}>
               <FileText aria-hidden size={12} strokeWidth={1.75} />
-              {exporting ? "Preparing…" : "Export Blueprint"}
+              {exporting ? bi("Preparing…", "Menyiapkan…") : bi("Export Blueprint", "Ekspor Blueprint")}
             </Button>
           </div>
         </section>

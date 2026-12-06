@@ -6,6 +6,7 @@ import { Button, FixtureBadge, MonoLabel, cx } from "@/components/blueprint/prim
 import { IS_FIXTURE, api } from "@/lib/api/client";
 import { cityMeta, currentCity, switchCity } from "@/lib/city";
 import { formatIdr, formatInt, formatSigned } from "@/lib/format";
+import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { BusinessType, CompareCitiesResponse } from "@/types/citylyst";
 
@@ -26,6 +27,7 @@ export function CityBenchmarkModal({ businessTypes }: { businessTypes: BusinessT
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const activeCity = currentCity();
+  const { t, bi, bizName, bizShort } = useI18n();
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -77,14 +79,16 @@ export function CityBenchmarkModal({ businessTypes }: { businessTypes: BusinessT
           <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-hairline bg-surface px-4 py-3">
             <Globe2 aria-hidden size={16} strokeWidth={1.75} className="text-blueprint" />
             <h2 id="city-benchmark-title" className="text-[16px] font-semibold tracking-tight">
-              Compare cities
+              {t("modal.benchmarkTitle")}
             </h2>
             {IS_FIXTURE && <FixtureBadge />}
-            <span className="mono-label ml-1 hidden text-ink-3 sm:inline">Budget: {formatIdr(budgetIdr)}</span>
+            <span className="mono-label ml-1 hidden text-ink-3 sm:inline">
+              {bi("Budget:", "Modal:")} {formatIdr(budgetIdr)}
+            </span>
             <button
               type="button"
               onClick={() => setOpen(false)}
-              aria-label="Close city comparison"
+              aria-label={bi("Close city comparison", "Tutup perbandingan kota")}
               className="-mr-1.5 ml-auto flex size-8 items-center justify-center rounded-bp text-ink-2 hover:bg-subtle hover:text-ink"
             >
               <X aria-hidden size={16} strokeWidth={1.5} />
@@ -94,7 +98,7 @@ export function CityBenchmarkModal({ businessTypes }: { businessTypes: BusinessT
           <div className="space-y-4 px-4 py-4">
             <div className="flex flex-wrap items-center gap-2 border border-hairline bg-canvas p-2.5">
               <label htmlFor="city-bench-biz" className="mono-label text-ink-3">
-                Scope
+                {bi("Scope", "Kategori")}
               </label>
               <select
                 id="city-bench-biz"
@@ -102,10 +106,12 @@ export function CityBenchmarkModal({ businessTypes }: { businessTypes: BusinessT
                 onChange={(e) => setBusinessId(e.target.value)}
                 className="h-8 rounded-bp border border-hairline bg-surface px-2 text-[12.5px] text-ink focus:border-strong"
               >
-                <option value="">All businesses within {formatIdr(budgetIdr)}</option>
+                <option value="">
+                  {bi(`All businesses within ${formatIdr(budgetIdr)}`, `Semua usaha dalam modal ${formatIdr(budgetIdr)}`)}
+                </option>
                 {businessTypes.map((b) => (
                   <option key={b.id} value={b.id}>
-                    {b.name}
+                    {bizName(b.id, b.name)}
                   </option>
                 ))}
               </select>
@@ -115,19 +121,30 @@ export function CityBenchmarkModal({ businessTypes }: { businessTypes: BusinessT
                 className="ml-auto"
                 onClick={() => {
                   setOpen(false);
+                  const chosen = businessTypes.find((b) => b.id === businessId);
                   void sendDiscussion(
                     businessId
-                      ? `Compare cities for opening a ${businessTypes.find((b) => b.id === businessId)?.short_name ?? businessId} with my budget.`
-                      : "Compare Surabaya vs Malang for my current budget and risk tolerance.",
+                      ? bi(
+                          `Compare cities for opening a ${chosen?.short_name ?? businessId} with my budget.`,
+                          `Bandingkan kota untuk membuka ${bizShort(businessId, chosen?.short_name ?? businessId)} sesuai modalku.`,
+                        )
+                      : bi(
+                          "Compare Surabaya vs Malang for my current budget and risk tolerance.",
+                          "Bandingkan Surabaya vs Malang untuk modal dan toleransi risikoku saat ini.",
+                        ),
                   );
                 }}
               >
                 <MessageSquare aria-hidden size={12} />
-                Ask advisor
+                {bi("Ask advisor", "Tanya AI")}
               </Button>
             </div>
 
-            {loading && !data && <p className="mono-label bp-pulse text-ink-3">Scoring every built city…</p>}
+            {loading && !data && (
+              <p className="mono-label bp-pulse text-ink-3">
+                {bi("Scoring every built city…", "Menghitung skor semua kota pilot…")}
+              </p>
+            )}
             {error && <p className="text-[13px] text-avoid">{error}</p>}
 
             {data && (
@@ -149,7 +166,8 @@ export function CityBenchmarkModal({ businessTypes }: { businessTypes: BusinessT
                           <div>
                             <h3 className="text-[15px] font-semibold text-ink">{row.city_name}</h3>
                             <p className="font-mono text-[10.5px] text-ink-3">
-                              {formatInt(row.population)} pop · {formatInt(row.cell_count)} H3 cells
+                              {formatInt(row.population)} {bi("pop", "jiwa")} · {formatInt(row.cell_count)}{" "}
+                              {bi("H3 cells", "sel H3")}
                             </p>
                           </div>
                           <span
@@ -158,19 +176,19 @@ export function CityBenchmarkModal({ businessTypes }: { businessTypes: BusinessT
                               limited ? "bg-warn/20 text-warn-text" : "bg-fit/15 text-fit",
                             )}
                           >
-                            {limited ? "Limited data" : "Ready"}
+                            {limited ? t("nav.limitedData") : t("nav.ready")}
                           </span>
                         </div>
 
                         <div className="mt-3 grid grid-cols-2 gap-2 border-y border-hairline py-2">
                           <div>
-                            <MonoLabel as="p">Open cells</MonoLabel>
+                            <MonoLabel as="p">{bi("Open cells", "Sel terbuka")}</MonoLabel>
                             <p className="mt-0.5 font-mono text-[16px] font-semibold text-ink">
                               {formatInt(row.open_cells)}
                             </p>
                           </div>
                           <div>
-                            <MonoLabel as="p">Service deserts</MonoLabel>
+                            <MonoLabel as="p">{bi("Service deserts", "Zona kosong")}</MonoLabel>
                             <p className="mt-0.5 font-mono text-[16px] font-semibold text-ink">
                               {formatInt(row.desert_cells)}
                             </p>
@@ -178,37 +196,41 @@ export function CityBenchmarkModal({ businessTypes }: { businessTypes: BusinessT
                         </div>
 
                         <div className="mt-3 flex-1">
-                          <MonoLabel as="p">Strongest lead</MonoLabel>
+                          <MonoLabel as="p">{bi("Strongest lead", "Peluang terkuat")}</MonoLabel>
                           {lead ? (
                             <>
                               <p className="mt-1 text-[13.5px] font-semibold leading-snug text-ink">
-                                {lead.business_name}
+                                {bizName(lead.business_id, lead.business_name)}
                               </p>
                               <p className="text-[12px] text-ink-2">{lead.area_name}</p>
                               <dl className="mt-2 space-y-0.5 font-mono text-[11.5px]">
                                 <div className="flex justify-between">
-                                  <dt className="text-ink-3">Gap ({data.ranking_basis})</dt>
+                                  <dt className="text-ink-3">{bi("Gap", "Celah")} ({data.ranking_basis})</dt>
                                   <dd className="font-semibold text-ink">{formatSigned(lead.ranked_gap)}</dd>
                                 </div>
                                 <div className="flex justify-between">
-                                  <dt className="text-ink-3">Demand</dt>
+                                  <dt className="text-ink-3">{t("results.demand")}</dt>
                                   <dd className="text-ink">{lead.feasibility}/100</dd>
                                 </div>
                                 <div className="flex justify-between">
-                                  <dt className="text-ink-3">Break-even</dt>
-                                  <dd className="text-ink">{lead.required_customers_per_day} cust/day</dd>
+                                  <dt className="text-ink-3">{bi("Break-even", "Titik impas")}</dt>
+                                  <dd className="text-ink">
+                                    {lead.required_customers_per_day} {bi("cust/day", "org/hari")}
+                                  </dd>
                                 </div>
                               </dl>
                             </>
                           ) : (
-                            <p className="mt-1 text-[12px] text-ink-3">No qualifying lead for these filters.</p>
+                            <p className="mt-1 text-[12px] text-ink-3">
+                              {bi("No qualifying lead for these filters.", "Belum ada peluang yang memenuhi filter ini.")}
+                            </p>
                           )}
                         </div>
 
                         <div className="mt-3 pt-2">
                           {isCurrent ? (
                             <span className="mono-label inline-flex h-8 w-full items-center justify-center rounded-bp border border-strong bg-ink text-surface">
-                              Viewing {cityMeta(row.city_id).label}
+                              {bi(`Viewing ${cityMeta(row.city_id).label}`, `Sedang melihat ${cityMeta(row.city_id).label}`)}
                             </span>
                           ) : (
                             <Button
@@ -217,7 +239,7 @@ export function CityBenchmarkModal({ businessTypes }: { businessTypes: BusinessT
                               className="w-full justify-center"
                               onClick={() => switchCity(row.city_id)}
                             >
-                              Switch to {cityMeta(row.city_id).label}
+                              {bi(`Switch to ${cityMeta(row.city_id).label}`, `Pindah ke ${cityMeta(row.city_id).label}`)}
                               <ArrowRight aria-hidden size={12} />
                             </Button>
                           )}

@@ -7,7 +7,9 @@ import { gapCss } from "@/components/map/layers";
 import { computeCalibration, hasFieldChanges, spotStorageKey } from "@/lib/calibration";
 import { currentCity } from "@/lib/city";
 import { formatDecimal, formatInt, formatSigned } from "@/lib/format";
-import { GAP_LABEL, effectiveBasis, rankedGap } from "@/lib/ranking";
+import { localizeGapLabel, localizePattern } from "@/lib/i18n";
+import { effectiveBasis, rankedGap } from "@/lib/ranking";
+import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { RankingBasis, RecommendationItem, SaturatedItem } from "@/types/citylyst";
 
@@ -34,12 +36,15 @@ function RecommendationCard({
   const isSaved = useWorkspaceStore((s) => s.shortlist.some((e) => e.spotKey === spotKey));
   const findings = useWorkspaceStore((s) => s.fieldFindings[spotKey]);
   const overrides = useWorkspaceStore((s) => s.breakEvenOverrides[spotKey]);
+  const { locale, t, bi, bizName } = useI18n();
   const lead = item.rank === 1;
   const shownBasis = effectiveBasis(item, basis);
   const gap = rankedGap(item, shownBasis);
   const spread = item.scores.peer_spread;
   const verified = hasFieldChanges(findings);
   const cal = verified && findings ? computeCalibration(item, findings, overrides, basis) : null;
+  const displayName = bizName(item.business_id, item.business_name);
+  const patternCopy = localizePattern(item.competition_pattern, locale);
 
   return (
     <motion.li
@@ -73,45 +78,49 @@ function RecommendationCard({
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[14px] font-semibold leading-tight text-ink">
-              {item.business_name}
+              {displayName}
             </span>
             <span className="block truncate text-[12.5px] text-ink-2">
-              {pointMode
-                ? item.competition_pattern === "clustered"
-                  ? "Thrives near similar shops"
-                  : "Less rivalry is better"
-                : item.area_name}
+              {pointMode ? patternCopy.short : item.area_name}
             </span>
           </span>
-          <span className="shrink-0 text-right" title="Estimated extra shops this neighborhood could support">
+          <span
+            className="shrink-0 text-right"
+            title={bi(
+              "Estimated extra shops this neighborhood could support",
+              "Perkiraan tambahan usaha yang masih bisa ditampung lingkungan ini",
+            )}
+          >
             <span className="flex items-center justify-end gap-1.5 font-mono text-[17px] font-semibold leading-none text-ink">
               <span aria-hidden className="size-2.5 border border-strong/25" style={{ background: gapCss(cal ? cal.adjusted_ranked_gap : gap) }} />
               {formatSigned(cal ? cal.adjusted_ranked_gap : gap)}
             </span>
             <span className="mono-label mt-1 block text-ink-3">
-              {cal ? "field gap" : GAP_LABEL[shownBasis]}
+              {cal ? t("results.fieldGap") : localizeGapLabel(shownBasis, locale)}
             </span>
           </span>
         </span>
         <span className="mt-2 block pl-[30px] text-[12px] leading-snug text-ink-2">
-          Demand{" "}
+          {t("results.demand")}{" "}
           <span className="font-mono font-medium text-ink">{item.scores.feasibility}/100</span> ·{" "}
-          Usually <span className="font-mono text-ink">{formatDecimal(item.scores.expected_count)}</span> nearby,{" "}
-          <span className="font-mono text-ink">{cal ? cal.adjusted_existing : item.scores.existing_count}</span> here
+          {t("results.usually")} <span className="font-mono text-ink">{formatDecimal(item.scores.expected_count)}</span>{" "}
+          {t("results.nearby")},{" "}
+          <span className="font-mono text-ink">{cal ? cal.adjusted_existing : item.scores.existing_count}</span>{" "}
+          {t("results.here")}
           {spread && (
             <span className="block text-[11.5px] text-ink-3">
-              {spread.peers_with_more} of {item.comparable_areas.peer_count} similar neighborhoods have more
+              {t("results.peersMore", { more: spread.peers_with_more, total: item.comparable_areas.peer_count })}
             </span>
           )}
         </span>
         <span className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-[30px] pr-7">
           {desertMode && (
             <span className="mono-label rounded-[2px] border border-blueprint/40 bg-blueprint/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-blueprint">
-              0 mapped · {formatInt(item.break_even_defaults.catchment_population)} residents
+              {t("results.zeroMapped", { pop: formatInt(item.break_even_defaults.catchment_population) })}
             </span>
           )}
-          <BadgeFit level={item.user_fit.level} basis={item.user_fit.basis} compact />
-          <BadgeConfidence level={item.confidence.level} compact />
+          <BadgeFit level={item.user_fit.level} basis={item.user_fit.basis} compact locale={locale} />
+          <BadgeConfidence level={item.confidence.level} compact locale={locale} />
           {cal && (
             <span
               className={cx(
@@ -123,7 +132,7 @@ function RecommendationCard({
                     : "bg-warn text-surface",
               )}
             >
-              Field: {cal.verdict === "reconsider" ? "Hold" : cal.verdict.toUpperCase()}
+              {bi("Field:", "Survei:")} {cal.verdict === "reconsider" ? bi("Hold", "Tahan") : cal.verdict.toUpperCase()}
             </span>
           )}
         </span>
@@ -132,8 +141,12 @@ function RecommendationCard({
         type="button"
         onClick={() => toggleShortlist(item)}
         aria-pressed={isSaved}
-        aria-label={isSaved ? `Remove ${item.business_name} in ${item.area_name} from shortlist` : `Save ${item.business_name} in ${item.area_name} to shortlist`}
-        title={isSaved ? "Saved in shortlist" : "Save to shortlist"}
+        aria-label={
+          isSaved
+            ? bi(`Remove ${displayName} in ${item.area_name} from shortlist`, `Hapus ${displayName} di ${item.area_name} dari simpanan`)
+            : bi(`Save ${displayName} in ${item.area_name} to shortlist`, `Simpan ${displayName} di ${item.area_name} ke daftar simpanan`)
+        }
+        title={isSaved ? bi("Saved in shortlist", "Tersimpan di daftar") : bi("Save to shortlist", "Simpan ke daftar")}
         className={cx(
           "absolute bottom-2 right-2 flex size-6 items-center justify-center rounded-bp border transition-colors",
           isSaved
@@ -149,6 +162,7 @@ function RecommendationCard({
 
 function AvoidRow({ item }: { item: SaturatedItem }) {
   const selectCell = useWorkspaceStore((s) => s.selectCell);
+  const { bizName } = useI18n();
   return (
     <li>
       <button
@@ -158,7 +172,7 @@ function AvoidRow({ item }: { item: SaturatedItem }) {
       >
         <span className="flex items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
-            {item.business_name} <span className="font-normal text-ink-2">· {item.area_name}</span>
+            {bizName(item.business_id, item.business_name)} <span className="font-normal text-ink-2">· {item.area_name}</span>
           </span>
           <span className="shrink-0 font-mono text-[13px] font-semibold text-ink">{formatSigned(item.gap)}</span>
         </span>
@@ -187,6 +201,7 @@ export function RecommendationList() {
   const runStatus = useWorkspaceStore((s) => s.runStatus);
   const mode = useWorkspaceStore((s) => s.mode);
   const openCompare = useWorkspaceStore((s) => s.openCompare);
+  const { t, bi } = useI18n();
 
   // Nothing to show before the first run, or when a run failed before producing a result.
   if (!result && runStatus !== "running") return null;
@@ -196,15 +211,18 @@ export function RecommendationList() {
   const basis = result?.ranking?.basis;
   const heading =
     mode === "recommend"
-      ? "Top opportunities"
+      ? t("results.topLeads")
       : pointMode
-        ? `Best fits at ${result?.inspected_point?.area_name ?? "this spot"}`
+        ? bi(
+            `Best fits at ${result?.inspected_point?.area_name ?? "this spot"}`,
+            `Paling cocok di ${result?.inspected_point?.area_name ?? "titik ini"}`,
+          )
         : desertMode
-          ? "Service deserts · 0 mapped"
-          : "Best areas for this business";
+          ? bi("Service deserts · 0 mapped", "Zona kosong · 0 tercatat")
+          : bi("Best areas for this business", "Area terbaik untuk usaha ini");
 
   return (
-    <section aria-label="Results" className="px-3.5 py-3">
+    <section aria-label={bi("Results", "Hasil")} className="px-3.5 py-3">
       <div className="mb-2 flex items-center gap-2">
         <h2 className="mono-label text-ink">{heading}</h2>
         <span aria-hidden className="h-px flex-1 bg-hairline" />
@@ -215,14 +233,17 @@ export function RecommendationList() {
             className="inline-flex h-6 shrink-0 items-center gap-1 rounded-bp border border-hairline bg-surface px-1.5 text-[11px] font-medium text-blueprint transition-colors duration-200 ease-bp hover:border-blueprint"
           >
             <GitCompareArrows aria-hidden size={11} strokeWidth={1.75} />
-            Compare #1 & #2
+            {t("results.compareTop")}
           </button>
         )}
       </div>
       {result && result.recommendations.length > 0 && (
         <div className="-mt-1 mb-2">
           <p className="text-[11.5px] leading-snug text-ink-3">
-            Tap any card to see permits, risks, and daily customer goals.
+            {bi(
+              "Tap any card to see permits, risks, stress tests, and daily customer goals.",
+              "Klik kartu untuk melihat izin, risiko, stress test, dan target pelanggan harian.",
+            )}
           </p>
           {basis && basis !== "mean" && result.ranking?.note && (
             <p className="mt-0.5 text-[11.5px] leading-snug text-ink-3">{result.ranking.note}</p>
@@ -236,7 +257,7 @@ export function RecommendationList() {
         <div className="border border-hairline bg-canvas p-3">
           <p className="flex items-start gap-1.5 text-[13.5px] font-medium text-ink">
             <SearchX aria-hidden size={16} strokeWidth={1.5} className="mt-px shrink-0 text-ink-3" />
-            No strong openings found with these filters
+            {bi("No strong openings found with these filters", "Belum ada peluang kuat untuk filter ini")}
           </p>
           <p className="mt-1 text-[13px] leading-snug text-ink-2">{result.empty.reason}</p>
           <ul className="mt-2 space-y-1">
@@ -269,7 +290,7 @@ export function RecommendationList() {
         <div className="mt-4">
           <div className="mb-1.5 flex items-center gap-2">
             <Ban aria-hidden size={13} strokeWidth={1.5} className="text-avoid" />
-            <h2 className="mono-label text-ink">Crowded · better to avoid</h2>
+            <h2 className="mono-label text-ink">{t("results.avoidHeader")}</h2>
             <span aria-hidden className="h-px flex-1 bg-hairline" />
           </div>
           <ul className="space-y-1">
