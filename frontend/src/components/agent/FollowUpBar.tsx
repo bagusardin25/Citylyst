@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { ArrowUp, MessageSquare, X } from "lucide-react";
 import { cx } from "@/components/blueprint/primitives";
 import { hasFieldChanges, spotStorageKey } from "@/lib/calibration";
-import { currentCity } from "@/lib/city";
+import { CITY_SWITCHING, currentCity } from "@/lib/city";
 import { formatIdr } from "@/lib/format";
 import { useIsDesktop } from "@/lib/hooks";
 import { parseBudgetChange, parseComparePair } from "@/lib/query";
@@ -90,7 +90,13 @@ export function FollowUpBar() {
         "Other businesses at this spot?",
       ]
     : [
-        recs.length >= 2 ? "Compare risks of #1 vs #2" : "Other businesses at spot #1?",
+        CITY_SWITCHING
+          ? currentCity() === "malang"
+            ? "Compare Malang vs Surabaya"
+            : "Compare Surabaya vs Malang"
+          : recs.length >= 2
+            ? "Compare risks of #1 vs #2"
+            : "Other businesses at spot #1?",
         "Why wasn't Rungkut in the top 5?",
       ];
 

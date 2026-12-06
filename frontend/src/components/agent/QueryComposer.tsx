@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { ChevronDown, MapPin, Pencil, Play, Square, X } from "lucide-react";
+import { ChevronDown, Compass, MapPin, Pencil, Play, Square, X } from "lucide-react";
 import { Button, Chip, MonoLabel, cx } from "@/components/blueprint/primitives";
 import { cityMeta, useCurrentCity } from "@/lib/city";
 import { formatCoord, formatIdr, formatUsdApprox } from "@/lib/format";
 import { parseArea, parseBudgetIdr, parseDistanceKm } from "@/lib/query";
 import { MR_A_PRESET, useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { BusinessType, CityProfile } from "@/types/citylyst";
+import { PlaceSearchBox } from "./PlaceSearchBox";
 import { ProfileIntake, profileSummary } from "./ProfileIntake";
 
 const BUDGET_MIN = 5;
@@ -94,12 +95,24 @@ function HomeField() {
   const setPinMode = useWorkspaceStore((s) => s.setPinMode);
   const setHome = useWorkspaceStore((s) => s.setHome);
   const setMaxDistance = useWorkspaceStore((s) => s.setMaxDistance);
+  const flyTo = useWorkspaceStore((s) => s.flyTo);
   const id = useId();
 
   return (
     <div>
       <MonoLabel as="p">Stay close to home (optional)</MonoLabel>
-      <div className="mt-1 flex items-center gap-2">
+      <PlaceSearchBox
+        compact
+        clearOnSelect
+        placeholder="Search district, campus, or landmark to pin…"
+        ariaLabel="Search a place to set as your home pin"
+        className="mt-1"
+        onSelect={(place) => {
+          setHome(place.position, `near ${place.name}`);
+          flyTo(place.position, 13.8);
+        }}
+      />
+      <div className="mt-1.5 flex items-center gap-2">
         <Button
           size="sm"
           variant="secondary"
@@ -300,41 +313,28 @@ function RecommendForm({ city }: { city: CityProfile | null }) {
 
 /* ---------------------------------------------------------------- M3 form */
 
-function InspectForm({ city }: { city: CityProfile | null }) {
+function InspectForm() {
   const flyTo = useWorkspaceStore((s) => s.flyTo);
   const inspectPoint = useWorkspaceStore((s) => s.inspectPoint);
   const inspectAt = useWorkspaceStore((s) => s.inspectAt);
-  const id = useId();
-  const areas = [...(city?.area_names ?? [])].sort((a, b) => a.name.localeCompare(b.name));
 
   return (
     <div className="space-y-3">
       <p className="text-[13px] leading-snug text-ink-2">
-        Have a shop-house, garage, or empty lot? <span className="font-medium text-ink">Click that spot on the map</span>{" "}
+        Have a shop-house, garage, or empty lot? <span className="font-medium text-ink">Search a landmark or click any spot on the map</span>{" "}
         to see which businesses fit it best.
       </p>
       <div>
-        <label htmlFor={id} className="mono-label text-ink-3">
-          Jump to neighborhood
-        </label>
-        <select
-          id={id}
-          defaultValue=""
-          onChange={(event) => {
-            const area = areas.find((a) => a.name === event.target.value);
-            if (area) flyTo(area.position, 14);
+        <MonoLabel as="p">Search neighborhood or landmark</MonoLabel>
+        <PlaceSearchBox
+          placeholder="e.g. ITS, Rungkut, Stasiun Gubeng, Suhat…"
+          ariaLabel="Search neighborhood or landmark to inspect"
+          className="mt-1"
+          onSelect={(place) => {
+            flyTo(place.position, 14.3, 15);
+            void inspectAt(place.position);
           }}
-          className="mt-1 block h-9 w-full rounded-bp border border-hairline bg-surface px-2 text-[13px] text-ink focus:border-strong"
-        >
-          <option value="" disabled>
-            Choose a neighborhood…
-          </option>
-          {areas.map((area) => (
-            <option key={area.name} value={area.name}>
-              {area.name}
-            </option>
-          ))}
-        </select>
+        />
       </div>
       <BudgetField />
       <ProfileDisclosure />
@@ -344,6 +344,79 @@ function InspectForm({ city }: { city: CityProfile | null }) {
           Check this spot again
         </Button>
       )}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- M4 form */
+
+function DesertForm({ businessTypes }: { businessTypes: BusinessType[] }) {
+  const desertBusinessId = useWorkspaceStore((s) => s.desertBusinessId);
+  const runServiceDeserts = useWorkspaceStore((s) => s.runServiceDeserts);
+  const runStatus = useWorkspaceStore((s) => s.runStatus);
+  const essentials = businessTypes.filter((b) => b.competition_pattern === "dispersed");
+
+  return (
+    <div className="space-y-3">
+      <div className="border-l-2 border-blueprint bg-canvas px-2.5 py-2 text-[12.5px] leading-snug text-ink-2">
+        <p className="flex items-center gap-1.5 font-medium text-ink">
+          <Compass aria-hidden size={13} strokeWidth={1.75} className="text-blueprint" />
+          Anti-bias underserved finder
+        </p>
+        <p className="mt-0.5">
+          Finds populated residential neighborhoods with <strong className="text-ink">0 mapped essential providers</strong>{" "}
+          in their catchment — surfacing underserved areas beyond commercial hubs.
+        </p>
+      </div>
+
+      <div>
+        <MonoLabel as="p">Essential service scope</MonoLabel>
+        <div role="group" aria-label="Service desert category" className="mt-1.5 grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            aria-pressed={desertBusinessId === null}
+            disabled={runStatus === "running"}
+            onClick={() => void runServiceDeserts(null)}
+            className={cx(
+              "col-span-2 rounded-bp border px-2.5 py-1.5 text-left transition-colors duration-200 ease-bp",
+              desertBusinessId === null
+                ? "border-strong bg-ink text-surface"
+                : "border-hairline bg-surface hover:border-strong",
+            )}
+          >
+            <span className="block text-[12.5px] font-medium">All essential neighborhood services</span>
+            <span className={cx("block font-mono text-[10px]", desertBusinessId === null ? "text-surface/75" : "text-ink-3")}>
+              Pharmacy, grocery, laundry, workshop, bakery, barbershop, print
+            </span>
+          </button>
+          {essentials.map((b) => {
+            const active = b.id === desertBusinessId;
+            return (
+              <button
+                key={b.id}
+                type="button"
+                aria-pressed={active}
+                disabled={runStatus === "running"}
+                onClick={() => void runServiceDeserts(b.id)}
+                className={cx(
+                  "rounded-bp border px-2 py-1.5 text-left transition-colors duration-200 ease-bp",
+                  active ? "border-strong bg-ink text-surface" : "border-hairline bg-surface hover:border-strong",
+                )}
+              >
+                <span className="block text-[12.5px] font-medium leading-tight">{b.short_name}</span>
+                <span className={cx("block font-mono text-[10px]", active ? "text-surface/70" : "text-ink-3")}>
+                  0 within {b.catchment_radius_m} m
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <BudgetField />
+      <HomeField />
+      <ProfileDisclosure />
+      <RunButton label="Find service deserts" />
     </div>
   );
 }
@@ -404,16 +477,22 @@ export function QueryComposer({
   const homeLabel = useWorkspaceStore((s) => s.homeLabel);
   const [collapsed, setCollapsed] = useState(false);
 
-  // After a recommend run starts, fold the form away so the timeline and results get the room.
+  // After a recommend or service_desert run starts, fold the form away so results get the room.
   useEffect(() => {
-    if (mode === "recommend" && runStatus === "running") setCollapsed(true);
+    if ((mode === "recommend" || mode === "service_desert") && runStatus === "running") setCollapsed(true);
     if (runStatus === "idle" || runStatus === "error") setCollapsed(false);
   }, [mode, runStatus]);
 
   const title =
-    mode === "recommend" ? "What should I open?" : mode === "inspect_point" ? "I have a spot here" : "Where should I open?";
+    mode === "recommend"
+      ? "What should I open?"
+      : mode === "inspect_point"
+        ? "I have a spot here"
+        : mode === "service_desert"
+          ? "Underserved service deserts"
+          : "Where should I open?";
 
-  if (mode === "recommend" && collapsed && lastRequest) {
+  if ((mode === "recommend" || mode === "service_desert") && collapsed && lastRequest) {
     const profile = profileSummary(lastRequest.profile);
     return (
       <section aria-label="Your search" className="border-b border-hairline px-3.5 py-3">
@@ -445,8 +524,9 @@ export function QueryComposer({
         <h2 className="text-[15px] font-semibold tracking-tight">{title}</h2>
       </div>
       {mode === "recommend" && <RecommendForm city={city} />}
-      {mode === "inspect_point" && <InspectForm city={city} />}
+      {mode === "inspect_point" && <InspectForm />}
       {mode === "find_location" && <FindForm businessTypes={businessTypes} />}
+      {mode === "service_desert" && <DesertForm businessTypes={businessTypes} />}
     </section>
   );
 }

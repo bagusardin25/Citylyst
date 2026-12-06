@@ -69,6 +69,7 @@ interface WorkspaceState {
   pinMode: boolean;
   profile: UserProfile;
   findBusinessId: string | null;
+  desertBusinessId: string | null;
 
   // Agent run
   runStatus: RunStatus;
@@ -100,6 +101,7 @@ interface WorkspaceState {
   calibrationResults: Record<string, CalibrationResult>;
   shortlist: ShortlistEntry[];
   shortlistOpen: boolean;
+  cityBenchmarkOpen: boolean;
 
   // Grounded multi-turn discussion
   discussionOpen: boolean;
@@ -133,6 +135,9 @@ interface WorkspaceState {
   cancelRun: () => void;
   inspectAt: (point: LngLat) => Promise<void>;
   findLocationsFor: (businessId: string) => Promise<void>;
+  setDesertBusinessId: (businessId: string | null) => void;
+  runServiceDeserts: (businessId?: string | null) => Promise<void>;
+  setCityBenchmarkOpen: (open: boolean) => void;
 
   selectRecommendation: (item: RecommendationItem | null, tab?: "dossier" | "verify") => void;
   setInspectorTab: (tab: "dossier" | "verify") => void;
@@ -343,6 +348,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     pinMode: false,
     profile: emptyProfile,
     findBusinessId: null,
+    desertBusinessId: null,
 
     runStatus: "idle",
     steps: [],
@@ -369,6 +375,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     calibrationResults: {},
     shortlist: [],
     shortlistOpen: false,
+    cityBenchmarkOpen: false,
 
     discussionOpen: false,
     discussionStatus: "idle",
@@ -405,7 +412,12 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         // The map shows what the new form is about: the business already picked for Find a spot,
         // otherwise nothing until a run brings its own layer. A layer left from the last mode
         // ("Barbershop · room to open" over an empty Recommend form) reads as part of the new one.
-        heatmapBusinessId: mode === "find_location" ? get().findBusinessId : null,
+        heatmapBusinessId:
+          mode === "find_location"
+            ? get().findBusinessId
+            : mode === "service_desert"
+              ? get().desertBusinessId
+              : null,
       });
     },
     toggle3d: () => {
@@ -473,8 +485,16 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         budget_idr: state.budgetIdr,
         // Inspect mode carries the pin too: with own premises, the home cell assumes no rent.
         home: state.mode !== "find_location" && state.home ? state.home : undefined,
-        max_distance_km: state.mode === "recommend" && state.home ? state.maxDistanceKm : undefined,
-        business_id: state.mode === "find_location" ? (state.findBusinessId ?? undefined) : undefined,
+        max_distance_km:
+          (state.mode === "recommend" || state.mode === "service_desert") && state.home
+            ? state.maxDistanceKm
+            : undefined,
+        business_id:
+          state.mode === "find_location"
+            ? (state.findBusinessId ?? undefined)
+            : state.mode === "service_desert"
+              ? (state.desertBusinessId ?? undefined)
+              : undefined,
         point: state.mode === "inspect_point" ? (state.inspectPoint ?? undefined) : undefined,
         profile: state.profile,
         ...overrides,
@@ -499,6 +519,14 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       set({ findBusinessId: businessId, heatmapBusinessId: businessId });
       await get().run({ mode: "find_location", business_id: businessId });
     },
+    setDesertBusinessId: (desertBusinessId) => set({ desertBusinessId }),
+    runServiceDeserts: async (businessId) => {
+      playSfx("tick");
+      const nextBiz = businessId === undefined ? get().desertBusinessId : businessId;
+      set({ desertBusinessId: nextBiz, heatmapBusinessId: nextBiz });
+      await get().run({ mode: "service_desert", business_id: nextBiz ?? undefined });
+    },
+    setCityBenchmarkOpen: (cityBenchmarkOpen) => set({ cityBenchmarkOpen }),
 
     selectRecommendation: (item, tab = "dossier") => {
       if (!item) {

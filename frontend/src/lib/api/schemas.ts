@@ -10,10 +10,12 @@ import type {
   CellLayerResponse,
   CityProfile,
   CitySummary,
+  CompareCitiesResponse,
   MethodologyReport,
   PoiPoint,
   RecommendationItem,
   SaturatedItem,
+  SearchPlaceResult,
   SpatialCvReport,
   SpotFieldContext,
 } from "@/types/citylyst";
@@ -47,6 +49,7 @@ export const agentToolSchema = z.enum([
   "inspect_area_by_name",
   "alternatives_at_cell",
   "simulate_what_if",
+  "compare_cities",
 ]);
 
 export const mapActionSchema = z.object({
@@ -175,7 +178,7 @@ const userProfileSchema = z.object({
   income_target_idr: z.number().min(0).nullable().optional(),
 });
 
-const appModeSchema = z.enum(["recommend", "inspect_point", "find_location"]);
+const appModeSchema = z.enum(["recommend", "inspect_point", "find_location", "service_desert"]);
 
 export const agentRunRequestSchema = z.object({
   mode: appModeSchema,
@@ -473,3 +476,45 @@ export const agentDiscussStreamEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("error"), data: z.object({ message: z.string() }) }),
 ]) satisfies z.ZodType<AgentDiscussStreamEvent>;
+
+export const searchPlaceResultSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.string(),
+  subtitle: z.string(),
+  position: lngLat,
+  h3_index: z.string().nullable().optional(),
+}) satisfies z.ZodType<SearchPlaceResult>;
+
+export const compareCitiesResponseSchema = z.object({
+  budget_idr: z.number(),
+  business_id: z.string().nullable().optional(),
+  ranking_basis: z.enum(["mean", "median", "conservative"]),
+  cities: z.array(
+    z.object({
+      city_id: z.string(),
+      city_name: z.string(),
+      readiness: z.enum(["ready", "limited_data"]),
+      population: z.number(),
+      cell_count: z.number(),
+      open_cells: z.number(),
+      desert_cells: z.number(),
+      top_lead: z
+        .object({
+          business_id: z.string(),
+          business_name: z.string(),
+          area_name: z.string(),
+          h3_index: z.string(),
+          feasibility: z.number(),
+          expected_count: z.number(),
+          existing_count: z.number(),
+          gap: z.number(),
+          ranked_gap: z.number(),
+          required_customers_per_day: z.number(),
+        })
+        .nullable()
+        .optional(),
+    }),
+  ),
+  note: z.string(),
+}) satisfies z.ZodType<CompareCitiesResponse>;

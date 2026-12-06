@@ -25,6 +25,7 @@ const TOOL_TITLES: Record<string, { step: string; short: string }> = {
   inspect_area_by_name: { step: "Checked named neighborhood", short: "Area lookup" },
   alternatives_at_cell: { step: "Ranked alternative businesses here", short: "Alternatives" },
   simulate_what_if: { step: "Simulated field / what-if scenario", short: "What-if math" },
+  compare_cities: { step: "Compared opportunities across cities", short: "Cross-city" },
 };
 
 function friendlyStepTitle(step: AgentStepEvent): string {

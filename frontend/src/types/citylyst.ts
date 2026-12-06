@@ -4,7 +4,7 @@
  * `src/lib/api/schemas.ts`; keep the two files in lockstep.
  */
 
-export type AppMode = "recommend" | "inspect_point" | "find_location";
+export type AppMode = "recommend" | "inspect_point" | "find_location" | "service_desert";
 export type CompetitionPattern = "dispersed" | "clustered";
 export type UserFitLevel = "good_fit" | "conditional_fit" | "low_fit";
 export type UserFitBasis = "budget" | "profile";
@@ -39,7 +39,8 @@ export type AgentToolName =
   | "compare"
   | "inspect_area_by_name"
   | "alternatives_at_cell"
-  | "simulate_what_if";
+  | "simulate_what_if"
+  | "compare_cities";
 
 export type ZoningCheck = "unchecked" | "allowed" | "restricted";
 export type CalibrationVerdict = "go" | "caution" | "reconsider";
@@ -578,4 +579,46 @@ export interface BlueprintSnapshot {
   fieldFindings?: FieldFindings | null;
   calibration?: CalibrationResult | null;
   discussionTakeaways: { question: string; answer: string; origin?: "template" | "llm" }[];
+}
+
+/* ------------------------------------------------------------------ Location search & cross-city */
+export interface SearchPlaceResult {
+  id: string;
+  name: string;
+  kind: string;
+  subtitle: string;
+  position: LngLat;
+  h3_index?: string | null;
+}
+
+export interface CityBenchmarkLead {
+  business_id: string;
+  business_name: string;
+  area_name: string;
+  h3_index: string;
+  feasibility: number;
+  expected_count: number;
+  existing_count: number;
+  gap: number;
+  ranked_gap: number;
+  required_customers_per_day: number;
+}
+
+export interface CityBenchmarkRow {
+  city_id: string;
+  city_name: string;
+  readiness: "ready" | "limited_data";
+  population: number;
+  cell_count: number;
+  open_cells: number;
+  desert_cells: number;
+  top_lead?: CityBenchmarkLead | null;
+}
+
+export interface CompareCitiesResponse {
+  budget_idr: number;
+  business_id?: string | null;
+  ranking_basis: RankingBasis;
+  cities: CityBenchmarkRow[];
+  note: string;
 }

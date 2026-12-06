@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ChevronDown, Layers, Map as MapIcon, Maximize, Satellite, type LucideIcon } from "lucide-react";
+import { PlaceSearchBox } from "@/components/agent/PlaceSearchBox";
 import { FixtureBadge, cx } from "@/components/blueprint/primitives";
 import { IS_FIXTURE } from "@/lib/api/client";
 import { formatCoord } from "@/lib/format";
@@ -155,6 +156,9 @@ export function MapHud({
   const showAnchors = useWorkspaceStore((s) => s.showAnchors);
   const setLayer = useWorkspaceStore((s) => s.setLayer);
   const resetCamera = useWorkspaceStore((s) => s.resetCamera);
+  const flyTo = useWorkspaceStore((s) => s.flyTo);
+  const mode = useWorkspaceStore((s) => s.mode);
+  const inspectAt = useWorkspaceStore((s) => s.inspectAt);
   const [open, setOpen] = useState(defaultOpen);
   const hasLegend = Boolean(legendView);
 
@@ -164,6 +168,20 @@ export function MapHud({
 
   return (
     <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-2">
+      <div data-map-obstacle className="pointer-events-auto w-[272px] max-w-full shadow-float">
+        <PlaceSearchBox
+          compact
+          clearOnSelect={false}
+          placeholder="Jump to campus, district, mall…"
+          ariaLabel="Jump map to a neighborhood or landmark"
+          onSelect={(place) => {
+            flyTo(place.position, 14.3, 15);
+            if (mode === "inspect_point") {
+              void inspectAt(place.position);
+            }
+          }}
+        />
+      </div>
       <div
         data-map-obstacle
         className="pointer-events-auto w-[272px] max-w-full border border-hairline bg-surface/95 shadow-float backdrop-blur-[2px]"

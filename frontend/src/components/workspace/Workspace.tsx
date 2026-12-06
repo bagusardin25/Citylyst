@@ -9,6 +9,7 @@ import { FollowUpBar } from "@/components/agent/FollowUpBar";
 import { QueryComposer } from "@/components/agent/QueryComposer";
 import { cx } from "@/components/blueprint/primitives";
 import { TopNav } from "@/components/layout/TopNav";
+import { CityBenchmarkModal } from "@/components/results/CityBenchmarkModal";
 import { CompareModal } from "@/components/results/CompareModal";
 import { InspectorDrawer } from "@/components/results/InspectorDrawer";
 import { RecommendationList } from "@/components/results/RecommendationList";
@@ -208,8 +209,8 @@ export function Workspace() {
     presetHandled.current = true;
     const store = useWorkspaceStore.getState();
     const mode = searchParams.get("mode");
-    if (mode === "inspect" || mode === "find") {
-      store.setMode(mode === "inspect" ? "inspect_point" : "find_location");
+    if (mode === "inspect" || mode === "find" || mode === "desert") {
+      store.setMode(mode === "inspect" ? "inspect_point" : mode === "desert" ? "service_desert" : "find_location");
       router.replace("/explore", { scroll: false });
     } else if (searchParams.get("preset") === "mr-a") {
       store.applyMrAPreset();
@@ -285,6 +286,7 @@ export function Workspace() {
 
       <CompareModal />
       <ShortlistModal />
+      <CityBenchmarkModal businessTypes={businessTypes} />
     </div>
   );
 }

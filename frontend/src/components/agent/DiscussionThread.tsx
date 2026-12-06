@@ -28,6 +28,7 @@ const STEP_LABELS: Record<string, string> = {
   check_permit: "Checked permits & KBLI",
   required_customers: "Computed break-even",
   compare: "Compared two spots",
+  compare_cities: "Compared opportunities across cities",
 };
 
 function StepAuditList({ steps }: { steps: AgentStepEvent[] }) {

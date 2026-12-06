@@ -72,6 +72,12 @@ const MODES: { id: AppMode; label: string; short: string; hint: string }[] = [
   { id: "recommend", label: "Recommend", short: "Recommend", hint: "What business should I open?" },
   { id: "find_location", label: "Find a spot", short: "Find spot", hint: "Where should I open this business?" },
   { id: "inspect_point", label: "Check a spot", short: "Check spot", hint: "I have a spot — what fits here?" },
+  {
+    id: "service_desert",
+    label: "Service deserts",
+    short: "Deserts",
+    hint: "Populated neighborhoods with 0 mapped essential services",
+  },
 ];
 
 export function ModeSwitcher({ className }: { className?: string }) {

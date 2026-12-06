@@ -11,11 +11,13 @@ import type {
   CellLayerResponse,
   CityProfile,
   CitySummary,
+  CompareCitiesResponse,
   DataMode,
   LngLat,
   MethodologyReport,
   PoiPoint,
   RecommendationItem,
+  SearchPlaceResult,
   SpotFieldContext,
   UserProfile,
 } from "@/types/citylyst";
@@ -28,9 +30,11 @@ import {
   cellLayerResponseSchema,
   cityProfileSchema,
   citySummarySchema,
+  compareCitiesResponseSchema,
   methodologyReportSchema,
   poiPointSchema,
   recommendationItemSchema,
+  searchPlaceResultSchema,
   spotFieldContextSchema,
 } from "./schemas";
 import { currentCity, DEFAULT_CITY } from "@/lib/city";
@@ -130,6 +134,27 @@ export const api = {
   async anchors(): Promise<AnchorPoint[]> {
     if (IS_FIXTURE) return (await engine()).mockAnchors();
     return request(`/cities/${currentCity()}/anchors`, anchorPointSchema.array());
+  },
+
+  /** Fast local search over districts, kelurahan, kecamatan, campuses, markets, malls, and stations. */
+  async searchPlaces(query: string, limit = 8, signal?: AbortSignal): Promise<SearchPlaceResult[]> {
+    if (IS_FIXTURE) return (await engine()).mockSearchPlaces(query, limit);
+    const qs = new URLSearchParams({ q: query, limit: String(limit) });
+    return request(`/cities/${currentCity()}/search?${qs.toString()}`, searchPlaceResultSchema.array(), { signal });
+  },
+
+  /** Compare opportunities and service deserts across built cities. */
+  async compareCities(
+    params: { business_id?: string | null; budget_idr: number; profile: UserProfile; cities?: string[] },
+    signal?: AbortSignal,
+  ): Promise<CompareCitiesResponse> {
+    if (IS_FIXTURE) return (await engine()).mockCompareCities(params);
+    return request(`/compare-cities`, compareCitiesResponseSchema, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+      signal,
+    });
   },
 
   cellLayer(businessId: string): Promise<CellLayerResponse> {

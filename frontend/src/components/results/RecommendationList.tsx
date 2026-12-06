@@ -6,7 +6,7 @@ import { BadgeConfidence, BadgeFit, cx } from "@/components/blueprint/primitives
 import { gapCss } from "@/components/map/layers";
 import { computeCalibration, hasFieldChanges, spotStorageKey } from "@/lib/calibration";
 import { currentCity } from "@/lib/city";
-import { formatDecimal, formatSigned } from "@/lib/format";
+import { formatDecimal, formatInt, formatSigned } from "@/lib/format";
 import { GAP_LABEL, effectiveBasis, rankedGap } from "@/lib/ranking";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { RankingBasis, RecommendationItem, SaturatedItem } from "@/types/citylyst";
@@ -17,11 +17,13 @@ function RecommendationCard({
   item,
   index,
   pointMode,
+  desertMode,
   basis,
 }: {
   item: RecommendationItem;
   index: number;
   pointMode: boolean;
+  desertMode: boolean;
   basis: RankingBasis | undefined;
 }) {
   const selected = useWorkspaceStore((s) => s.selected?.id === item.id);
@@ -103,6 +105,11 @@ function RecommendationCard({
           )}
         </span>
         <span className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-[30px] pr-7">
+          {desertMode && (
+            <span className="mono-label rounded-[2px] border border-blueprint/40 bg-blueprint/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-blueprint">
+              0 mapped · {formatInt(item.break_even_defaults.catchment_population)} residents
+            </span>
+          )}
           <BadgeFit level={item.user_fit.level} basis={item.user_fit.basis} compact />
           <BadgeConfidence level={item.confidence.level} compact />
           {cal && (
@@ -185,13 +192,16 @@ export function RecommendationList() {
   if (!result && runStatus !== "running") return null;
 
   const pointMode = mode === "inspect_point";
+  const desertMode = mode === "service_desert";
   const basis = result?.ranking?.basis;
   const heading =
     mode === "recommend"
       ? "Top opportunities"
       : pointMode
         ? `Best fits at ${result?.inspected_point?.area_name ?? "this spot"}`
-        : "Best areas for this business";
+        : desertMode
+          ? "Service deserts · 0 mapped"
+          : "Best areas for this business";
 
   return (
     <section aria-label="Results" className="px-3.5 py-3">
@@ -243,7 +253,14 @@ export function RecommendationList() {
       {result && result.recommendations.length > 0 && (
         <ol className="space-y-1.5">
           {result.recommendations.map((item, index) => (
-            <RecommendationCard key={item.id} item={item} index={index} pointMode={pointMode} basis={basis} />
+            <RecommendationCard
+              key={item.id}
+              item={item}
+              index={index}
+              pointMode={pointMode}
+              desertMode={desertMode}
+              basis={basis}
+            />
           ))}
         </ol>
       )}
