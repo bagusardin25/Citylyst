@@ -10,7 +10,7 @@ from collections.abc import Callable
 import h3
 import pandas as pd
 
-from app.schemas import LngLat, UserProfile
+from app.schemas import BreakEvenOverrides, FieldFindings, LngLat, UserProfile
 from app.store import RegionData
 from pipeline.spatial import ring_for_radius
 from pipeline.steps.features import ANCHOR_RING
@@ -641,3 +641,557 @@ def mark_same_name(avoid: list[dict], recommendations: list[dict]) -> None:
         km = round(haversine_km(a["centroid"][1], a["centroid"][0], twin["centroid"][1], twin["centroid"][0]), 1)
         a["same_name_as"] = {"rank": twin["rank"], "distance_km": km}
         a["note"] += f" A different spot from #{twin['rank']} in {a['area_name']}, {km:g} km away."
+
+
+# ------------------------------------------------------------------ Ground-truth calibration & field survey
+def apply_break_even_overrides(
+    defaults: dict,
+    overrides: BreakEvenOverrides | dict | None = None,
+    actual_rent_idr: float | None = None,
+) -> dict:
+    """Return a copy of break-even inputs with user slider edits and surveyed rent applied."""
+    out = dict(defaults)
+    meta = dict(defaults.get("assumptions_meta", {}))
+    ov = overrides.model_dump(exclude_none=True) if isinstance(overrides, BreakEvenOverrides) else (overrides or {})
+    for key in ("monthly_rent_idr", "avg_ticket_idr", "gross_margin_pct", "payback_months", "owner_income_idr"):
+        val = ov.get(key)
+        if val is not None:
+            out[key] = float(val)
+            meta[key] = "user adjusted"
+    if actual_rent_idr is not None:
+        out["monthly_rent_idr"] = float(actual_rent_idr)
+        meta["monthly_rent_idr"] = "field verified"
+    out["assumptions_meta"] = meta
+    return out
+
+
+def build_field_context(
+    region: RegionData,
+    business_id: str,
+    cell: str,
+    budget_idr: float,
+    profile: UserProfile,
+    home: LngLat | None = None,
+) -> dict | None:
+    """Spot-specific competitors, nearby anchors, and a tailored field-survey checklist."""
+    item = build_item(region, business_id, cell, budget_idr, profile, home=home)
+    if item is None:
+        return None
+    radius = int(round(item["catchment_radius_m"]))
+    nearest = nearest_competitors(region, business_id, cell, radius, limit=8)
+    near_anchors = anchors_near(region, cell)
+    anchor_groups = [{"type": t, "count": len(names), "names": names[:4]} for t, names in near_anchors.items() if names]
+    short = region.business_types[business_id]["short_name"].lower()
+    existing = item["scores"]["existing_count"]
+    rent_str = fmt_idr(item["break_even_defaults"]["monthly_rent_idr"])
+
+    checklist: list[dict] = []
+    if nearest:
+        top_comp = nearest[0]
+        checklist.append(
+            {
+                "id": "verify-mapped-rivals",
+                "category": "competitors",
+                "title": f"Verify {existing} mapped {short} business{'' if existing == 1 else 'es'} within {radius} m",
+                "detail": (
+                    f"Nearest mapped is {top_comp['name']} (~{top_comp['distance_m']} m). "
+                    "Mark any that have permanently closed."
+                ),
+            }
+        )
+    checklist.append(
+        {
+            "id": "count-unmapped-rivals",
+            "category": "competitors",
+            "title": f"Count unmapped or home-based {short} shops within {radius} m",
+            "detail": (
+                "Open maps often miss home-based MSMEs and alley kiosks. "
+                "Walk side streets and add the count below."
+            ),
+        }
+    )
+
+    if near_anchors.get("campus") and business_id in STUDENT_DRIVEN:
+        campus_name = near_anchors["campus"][0]
+        checklist.append(
+            {
+                "id": "check-campus-seasonality",
+                "category": "demand",
+                "title": f"Check weekday vs. break-period traffic near {campus_name}",
+                "detail": (
+                    "Student-driven demand dips during semester breaks; "
+                    "confirm whether nearby households keep traffic steady."
+                ),
+            }
+        )
+    elif near_anchors.get("office") or near_anchors.get("market") or near_anchors.get("station"):
+        lead_anchor = (near_anchors.get("office") or near_anchors.get("market") or near_anchors.get("station"))[0]
+        checklist.append(
+            {
+                "id": "check-anchor-hours",
+                "category": "demand",
+                "title": f"Observe peak vs. off-peak hours around {lead_anchor}",
+                "detail": "Check 20 minutes of foot and motorbike flow during both weekday peak and weekend hours.",
+            }
+        )
+    elif item["break_even_defaults"]["catchment_population"] == 0:
+        checklist.append(
+            {
+                "id": "check-passing-traffic",
+                "category": "demand",
+                "title": "Measure worker and passing-road traffic",
+                "detail": (
+                    f"No residents are mapped within {radius} m, so customers must come "
+                    "from commuters or nearby workplaces."
+                ),
+            }
+        )
+    else:
+        checklist.append(
+            {
+                "id": "check-foot-traffic",
+                "category": "demand",
+                "title": f"Observe street traffic and visibility in {item['area_name']}",
+                "detail": (
+                    "Check road width, motorbike parking space, and peak morning/evening activity "
+                    "along your target street."
+                ),
+            }
+        )
+
+    checklist.append(
+        {
+            "id": "verify-actual-rent",
+            "category": "rent",
+            "title": f"Ask 2–3 nearby kiosks/ruko for actual monthly rent (model assumes {rent_str})",
+            "detail": "Confirm deposit terms (annual vs. monthly), electricity/water access, and renovation costs.",
+        }
+    )
+    checklist.append(
+        {
+            "id": "verify-gistaru-zoning",
+            "category": "permit",
+            "title": f"Verify RDTR zoning for KBLI {item['permit']['kbli_code']} on GISTARU",
+            "detail": (
+                "Digital RDTR could not be verified automatically. "
+                "Confirm commercial/mixed-use zoning before signing a lease."
+            ),
+            "action_url": item["permit"]["gistaru_url"],
+        }
+    )
+    for idx, req_item in enumerate(item["permit"]["special_requirements"]):
+        checklist.append(
+            {
+                "id": f"special-req-{idx + 1}",
+                "category": "permit",
+                "title": f"Check special requirement #{idx + 1}",
+                "detail": req_item["text"],
+                **({"action_url": req_item["source_url"]} if req_item.get("source_url") else {}),
+            }
+        )
+
+    return {
+        "h3_index": cell,
+        "business_id": business_id,
+        "area_name": item["area_name"],
+        "catchment_radius_m": radius,
+        "nearest_competitors": nearest,
+        "nearby_anchors": anchor_groups,
+        "checklist": checklist,
+    }
+
+
+VERDICT_LABELS = {
+    "en": {
+        "go": "Go — field numbers support moving forward",
+        "caution": "Proceed with caution — verify remaining items",
+        "reconsider": "Reconsider — field reality narrows or blocks this spot",
+    },
+    "id": {
+        "go": "Layak Lanjut — fakta lapangan mendukung",
+        "caution": "Lanjut dengan Catatan — cek risiko tersisa",
+        "reconsider": "Pertimbangkan Ulang — celah tertutup atau terkendala",
+    },
+}
+
+
+def calibrate_spot(
+    region: RegionData,
+    business_id: str,
+    cell: str,
+    budget_idr: float,
+    profile: UserProfile,
+    findings: FieldFindings,
+    overrides: BreakEvenOverrides | None = None,
+    home: LngLat | None = None,
+    language: str = "en",
+) -> dict | None:
+    """Deterministically recompute supply gap, break-even target, and verdict using ground-truth findings."""
+    item = build_item(region, business_id, cell, budget_idr, profile, home=home)
+    if item is None:
+        return None
+    basis = ranking_basis(profile)
+    s = item["scores"]
+    spread = s.get("peer_spread")
+    raw_existing = int(s["existing_count"])
+    closed_count = min(raw_existing, len(set(findings.closed_competitor_ids)))
+    extra = int(findings.extra_unmapped_competitors)
+    adjusted_existing = max(0, raw_existing - closed_count + extra)
+
+    expected = float(s["expected_count"])
+    raw_gap = round(float(s["gap"]), 2)
+    adjusted_gap = round(expected - adjusted_existing, 2)
+    adj_median = round(float(spread["median"]) - adjusted_existing, 2) if spread else None
+    adj_q25 = round(float(spread["q25"]) - adjusted_existing, 2) if spread else None
+    raw_ranked = round(ranked_gap(item, basis), 2)
+    if basis == "conservative" and adj_q25 is not None:
+        adjusted_ranked = adj_q25
+    elif basis == "median" and adj_median is not None:
+        adjusted_ranked = adj_median
+    else:
+        adjusted_ranked = adjusted_gap
+
+    defaults = item["break_even_defaults"]
+    effective_be = apply_break_even_overrides(defaults, overrides, findings.actual_monthly_rent_idr)
+    raw_per_day = math.ceil(required_customers_per_day(defaults))
+    adj_per_day = math.ceil(required_customers_per_day(effective_be))
+    pop = int(round(effective_be["catchment_population"]))
+    adj_share = round(adj_per_day / pop * 100, 2) if pop > 0 else None
+
+    reasons: list[str] = []
+    blockers = 0
+    cautions = 0
+
+    if findings.zoning_check == "restricted":
+        blockers += 1
+        reasons.append(
+            "Zonasi RDTR tercatat terbatas/dilarang di GISTARU — jangan menandatangani sewa sebelum ada kejelasan izin."
+            if language == "id"
+            else "GISTARU zoning check marked this spot as restricted — do not sign a lease without formal clearance."
+        )
+    elif findings.zoning_check == "allowed":
+        reasons.append(
+            "Zonasi RDTR sudah dikonfirmasi diizinkan melalui cek lapangan/GISTARU."
+            if language == "id"
+            else "RDTR zoning confirmed as allowed during field verification."
+        )
+    else:
+        cautions += 1
+        reasons.append(
+            "Zonasi RDTR di GISTARU belum dikonfirmasi."
+            if language == "id"
+            else "RDTR zoning on GISTARU has not been confirmed yet."
+        )
+
+    raw_g_s, adj_g_s = fmt_signed(raw_ranked), fmt_signed(adjusted_ranked)
+    if extra > 0 or closed_count > 0:
+        if adjusted_ranked <= 0:
+            blockers += 1
+            reasons.append(
+                f"Setelah temuan lapangan ({adjusted_existing} pesaing aktif vs {raw_existing} di peta), "
+                f"celah turun dari {raw_g_s} menjadi {adj_g_s} — pasar sudah terpenuhi."
+                if language == "id"
+                else f"With field count ({adjusted_existing} active rivals vs {raw_existing} mapped), "
+                f"the gap shifts from {raw_g_s} to {adj_g_s} — supply now meets or exceeds peer areas."
+            )
+        elif adjusted_ranked < 0.75:
+            cautions += 1
+            reasons.append(
+                f"Setelah koreksi lapangan ({adjusted_existing} pesaing aktif), "
+                f"celah menyempit dari {raw_g_s} menjadi {adj_g_s} (margin tipis)."
+                if language == "id"
+                else f"After field adjustments ({adjusted_existing} active rivals), "
+                f"the gap narrows from {raw_g_s} to {adj_g_s} (thin margin)."
+            )
+        else:
+            reasons.append(
+                f"Dengan {adjusted_existing} pesaing aktif di lapangan, celah masih terbuka sebesar "
+                f"{adj_g_s} dibanding area pembanding."
+                if language == "id"
+                else f"With {adjusted_existing} active rivals on the ground, an open gap of {adj_g_s} "
+                "still holds against similar areas."
+            )
+    elif adjusted_ranked <= 0:
+        blockers += 1
+        reasons.append(
+            f"Celah pasokan saat ini {adj_g_s} (sudah di atas atau sama dengan rata-rata area mirip)."
+            if language == "id"
+            else f"Current supply gap is {adj_g_s} (at or above similar areas)."
+        )
+    elif adjusted_ranked < 0.75:
+        cautions += 1
+        reasons.append(
+            f"Celah awal {adj_g_s} cukup tipis — 1 pesaing rumahan tak terdata bisa langsung menutupnya."
+            if language == "id"
+            else f"Initial gap of {adj_g_s} is thin — even 1 unmapped local rival could close it."
+        )
+
+    rent_changed = effective_be["monthly_rent_idr"] != defaults["monthly_rent_idr"]
+    eff_rent_s = fmt_idr(effective_be["monthly_rent_idr"])
+    if rent_changed or adj_per_day != raw_per_day:
+        share_id = f" ({adj_share:.2f}% dari {pop:,} penduduk sekitar)." if adj_share is not None else "."
+        share_en = f" ({adj_share:.2f}% of {pop:,} nearby residents)." if adj_share is not None else "."
+        reasons.append(
+            f"Dengan sewa {eff_rent_s}/bln, target balik modal berubah dari {raw_per_day} "
+            f"menjadi {adj_per_day} pelanggan/hari{share_id}"
+            if language == "id"
+            else f"At {eff_rent_s}/mo rent, break-even shifts from {raw_per_day} "
+            f"to {adj_per_day} customers/day{share_en}"
+        )
+
+    rad_i = int(item["catchment_radius_m"])
+    if adj_share is not None and adj_share > 4.0:
+        blockers += 1
+        reasons.append(
+            f"Target {adj_per_day} pelanggan/hari ({adj_share:.2f}% penduduk radius {rad_i} m) "
+            "terlalu berat untuk UMKM baru."
+            if language == "id"
+            else f"Needing {adj_per_day} customers/day ({adj_share:.2f}% of residents within {rad_i} m) "
+            "is steep for a new MSME."
+        )
+    elif adj_share is not None and adj_share > 2.0:
+        cautions += 1
+        reasons.append(
+            f"Target {adj_per_day} pelanggan/hari ({adj_share:.2f}% penduduk sekitar) "
+            "butuh lokasi pinggir jalan utama atau harga/margin lebih sehat."
+            if language == "id"
+            else f"Target of {adj_per_day} customers/day ({adj_share:.2f}% of nearby residents) "
+            "needs strong street visibility or tighter costs."
+        )
+
+    fit_lbl = item["user_fit"]["level"].replace("_", " ")
+    if item["user_fit"]["level"] != "good_fit":
+        cautions += 1
+        reasons.append(
+            f"Kecocokan profil masih '{fit_lbl}' — cek syarat keahlian/izin khusus."
+            if language == "id"
+            else f"Personal fit is {fit_lbl} — account for skill, time, or licensing conditions."
+        )
+
+    verdict = "reconsider" if blockers > 0 else ("caution" if cautions > 0 else "go")
+    lang_key = "id" if language == "id" else "en"
+    label = VERDICT_LABELS[lang_key][verdict]
+
+    if lang_key == "id":
+        pop_part = f" ({adj_share:.2f}% dari {pop:,} penduduk)." if adj_share is not None else "."
+        synth_text = (
+            f"Hasil kalibrasi lapangan untuk {item['business_name']} di {item['area_name']}: {label}. "
+            f"Dengan {adjusted_existing} pesaing aktif "
+            f"(awal {raw_existing} di peta, +{extra} rumahan, −{closed_count} tutup) "
+            f"dibanding angka wajar {expected:.1f}, celah terkoreksi menjadi {adj_g_s}. "
+            f"Dengan sewa {eff_rent_s}/bulan, usaha ini butuh sekitar {adj_per_day} pelanggan/hari{pop_part}"
+        )
+    else:
+        pop_part = f" ({adj_share:.2f}% of {pop:,} nearby residents)." if adj_share is not None else "."
+        synth_text = (
+            f"Field calibration for {item['business_name']} in {item['area_name']}: {label}. "
+            f"With {adjusted_existing} active competitors "
+            f"({raw_existing} mapped, +{extra} unmapped, −{closed_count} closed) "
+            f"against {expected:.1f} expected in similar areas, the adjusted gap is {adj_g_s}. "
+            f"At {eff_rent_s}/month rent, this requires about {adj_per_day} customers/day{pop_part}"
+        )
+
+    return {
+        "h3_index": cell,
+        "business_id": business_id,
+        "area_name": item["area_name"],
+        "raw_existing": raw_existing,
+        "closed_mapped_count": closed_count,
+        "extra_unmapped_competitors": extra,
+        "adjusted_existing": adjusted_existing,
+        "expected_count": round(expected, 2),
+        "raw_gap": raw_gap,
+        "adjusted_gap": adjusted_gap,
+        "ranking_basis": basis,
+        "raw_ranked_gap": raw_ranked,
+        "adjusted_ranked_gap": adjusted_ranked,
+        "adjusted_gap_median": adj_median,
+        "adjusted_gap_q25": adj_q25,
+        "effective_rent_idr": float(effective_be["monthly_rent_idr"]),
+        "raw_customers_per_day": raw_per_day,
+        "adjusted_customers_per_day": adj_per_day,
+        "catchment_population": pop,
+        "adjusted_share_pct": adj_share,
+        "zoning_check": findings.zoning_check,
+        "verdict": verdict,
+        "verdict_label": label,
+        "reasons": reasons,
+        "synthesis": {
+            "text": synth_text,
+            "citations": [{"step_id": "calibration", "label": "Field calibration math"}],
+            "flagged_numbers": [],
+            "origin": "template",
+        },
+    }
+
+
+def inspect_area_by_name(
+    region: RegionData,
+    area_query: str,
+    business_id: str | None,
+    budget_idr: float,
+    profile: UserProfile,
+    home: LngLat | None = None,
+    max_distance_km: float | None = None,
+) -> dict:
+    """Look up a named area (kelurahan/kecamatan) and explain why it did or did not rank."""
+    q = area_query.strip().lower()
+    basis = ranking_basis(profile)
+    # Collect candidate cells matching area_name, kelurahan, or kecamatan
+    any_frame = next(iter(region.scores.values()))
+    matched_cells: list[str] = []
+    for cell, r in any_frame.iterrows():
+        area_l = str(r["area_name"]).lower()
+        kel_l = (
+            str(region.cells.loc[cell, "kelurahan"]).lower()
+            if cell in region.cells.index and "kelurahan" in region.cells.columns
+            else ""
+        )
+        kec_l = (
+            str(region.cells.loc[cell, "kecamatan"]).lower()
+            if cell in region.cells.index and "kecamatan" in region.cells.columns
+            else ""
+        )
+        if q in area_l or q in kel_l or q in kec_l:
+            matched_cells.append(cell)
+
+    if not matched_cells:
+        sample = sorted({str(n) for n in any_frame["area_name"].dropna().unique()})[:10]
+        return {
+            "found": False,
+            "query": area_query,
+            "city": region.city["name"],
+            "sample_areas": sample,
+        }
+
+    scoped_bids = (
+        [business_id]
+        if business_id and business_id in region.scores
+        else [
+            bid
+            for bid, bt in region.business_types.items()
+            if budget_idr <= 0 or bt["capital_idr"]["min"] <= budget_idr
+        ]
+    )
+    if not scoped_bids:
+        scoped_bids = list(region.scores)
+
+    best_entry: dict | None = None
+    best_score = -1e9
+    for bid in scoped_bids:
+        frame = region.scores[bid]
+        sub = frame.loc[frame.index.intersection(matched_cells)]
+        if sub.empty:
+            continue
+        gaps = frame_gap(sub, basis).fillna(sub["gap"])
+        top_cell = gaps.idxmax()
+        row = sub.loc[top_cell]
+        g = float(gaps.loc[top_cell])
+        if g > best_score:
+            best_score = g
+            dist_home = (
+                round(haversine_km(home[1], home[0], float(row["lat"]), float(row["lon"])), 1)
+                if home is not None
+                else None
+            )
+            reasons: list[str] = []
+            if not bool(row["eligible"]):
+                feas_i = round(float(row["feasibility"]))
+                pct_i = round(float(row["feasibility_percentile"]))
+                reasons.append(
+                    f"Feasibility is {feas_i}/100 (percentile {pct_i}% — below the "
+                    f"top-quartile {FEASIBILITY_THRESHOLD_PCT}% cutoff)."
+                )
+            if g <= MIN_GAP:
+                ex_i = int(round(row["existing_count"]))
+                exp_f = float(row["expected_count"])
+                reasons.append(
+                    f"Supply gap is {fmt_signed(g)} ({ex_i} existing vs {exp_f:.1f} expected) "
+                    "— already near or above peer areas."
+                )
+            if dist_home is not None and max_distance_km is not None and dist_home > max_distance_km:
+                reasons.append(
+                    f"Distance from your home pin is {dist_home} km, beyond your {max_distance_km} km filter."
+                )
+            if (
+                region.business_types[bid]["pattern"]["initial"] == "clustered"
+                and int(round(row["existing_count"])) < 1
+            ):
+                reasons.append("Clustered business type with 0 existing peers mapped here (needs an active cluster).")
+            if basis == "conservative" and row["confidence_level"] == "low":
+                reasons.append("Excluded by low-risk conservative filter because local data confidence is low.")
+            if not reasons:
+                reasons.append(
+                    "Eligible with a positive gap, though other areas in the city had a larger relative gap."
+                )
+
+            best_entry = {
+                "found": True,
+                "query": area_query,
+                "matched_cell_count": len(matched_cells),
+                "area_name": str(row["area_name"]),
+                "h3_index": top_cell,
+                "centroid": (round(float(row["lon"]), 6), round(float(row["lat"]), 6)),
+                "business_id": bid,
+                "business_name": region.business_types[bid]["name"],
+                "feasibility": round(float(row["feasibility"])),
+                "feasibility_percentile": round(float(row["feasibility_percentile"])),
+                "eligible": bool(row["eligible"]),
+                "expected_count": round(float(row["expected_count"]), 2),
+                "existing_count": int(round(row["existing_count"])),
+                "gap": round(float(row["gap"]), 2),
+                "ranked_gap": round(g, 2),
+                "ranking_basis": basis,
+                "confidence_level": str(row["confidence_level"]),
+                "distance_from_home_km": dist_home,
+                "why_status": reasons,
+            }
+    return best_entry or {"found": False, "query": area_query, "city": region.city["name"]}
+
+
+def alternatives_at_cell(
+    region: RegionData,
+    cell: str,
+    budget_idr: float,
+    profile: UserProfile,
+    home: LngLat | None = None,
+) -> dict | None:
+    """Rank every scored business type at a single H3 cell so the user can pivot businesses at a liked spot."""
+    basis = ranking_basis(profile)
+    rows: list[dict] = []
+    area_name: str | None = None
+    centroid: LngLat | None = None
+    for bid in region.business_types:
+        item = build_item(region, bid, cell, budget_idr, profile, home=home)
+        if item is None:
+            continue
+        area_name = item["area_name"]
+        centroid = item["centroid"]
+        g = round(ranked_gap(item, basis), 2)
+        per_day = math.ceil(required_customers_per_day(item["break_even_defaults"]))
+        rows.append(
+            {
+                "business_id": bid,
+                "business_name": item["business_name"],
+                "feasibility": item["scores"]["feasibility"],
+                "expected_count": item["scores"]["expected_count"],
+                "existing_count": item["scores"]["existing_count"],
+                "gap": item["scores"]["gap"],
+                "ranked_gap": g,
+                "user_fit": item["user_fit"]["level"],
+                "fit_summary": item["user_fit"]["reasons"][0] if item["user_fit"]["reasons"] else "",
+                "required_customers_per_day": per_day,
+                "permit_risk": item["permit"]["risk_level"],
+                "capital_min_idr": region.business_types[bid]["capital_idr"]["min"],
+            }
+        )
+    if not rows:
+        return None
+    rows.sort(key=lambda r: (FIT_ORDER[r["user_fit"]], -r["ranked_gap"]))
+    return {
+        "h3_index": cell,
+        "area_name": area_name,
+        "centroid": centroid,
+        "ranking_basis": basis,
+        "alternatives": rows,
+    }

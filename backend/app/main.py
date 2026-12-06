@@ -14,16 +14,21 @@ from app import agent, engine
 from app.agent.llm import get_llm
 from app.config import get_settings
 from app.schemas import (
+    AgentDiscussRequest,
     AgentRunRequest,
     AnchorPoint,
     AnchorType,
     BusinessType,
+    CalibrateRequest,
+    CalibrationResult,
     CellLayerResponse,
     CityProfile,
     CompareRequest,
     DossierRequest,
     PoiPoint,
     RecommendationItem,
+    SpotFieldContext,
+    SpotFieldContextRequest,
 )
 from app.store import RegionData, get_regions
 from pipeline.vocabulary import load_vocabulary, normalized_business_types
@@ -211,6 +216,39 @@ def compare(city_id: str, body: CompareRequest) -> dict:
     return _jsonable(result)
 
 
+@app.post("/cities/{city_id}/field-context", response_model=SpotFieldContext, response_model_exclude_none=True)
+def field_context(city_id: str, body: SpotFieldContextRequest) -> dict:
+    region = _region(city_id)
+    _business(region, body.business_id)
+    ctx = engine.build_field_context(
+        region, body.business_id, body.h3_index, body.budget_idr, body.profile, home=body.home
+    )
+    if ctx is None:
+        raise HTTPException(404, "This cell is not scored for this business type.")
+    return _jsonable(ctx)
+
+
+@app.post("/cities/{city_id}/calibrate", response_model=CalibrationResult)
+async def calibrate(city_id: str, body: CalibrateRequest, request: Request) -> dict:
+    region = _region(city_id)
+    _business(region, body.business_id)
+    cal = engine.calibrate_spot(
+        region,
+        body.business_id,
+        body.h3_index,
+        body.budget_idr,
+        body.profile,
+        body.findings,
+        overrides=body.break_even_overrides,
+        home=body.home,
+        language=body.language,
+    )
+    if cal is None:
+        raise HTTPException(404, "This cell is not scored for this business type.")
+    cal = await agent.narrate_calibration(region, body, cal, _client_key(request))
+    return _jsonable(cal)
+
+
 @app.get("/cities/{city_id}/methodology")
 def methodology(city_id: str) -> dict:
     return _region(city_id).methodology
@@ -235,6 +273,25 @@ async def agent_run(body: AgentRunRequest, request: Request) -> StreamingRespons
                 yield f"event: {event['type']}\ndata: {json.dumps(_jsonable(event['data']), ensure_ascii=False)}\n\n"
         except Exception as exc:  # surface failures to the timeline instead of a broken stream
             message = {"message": f"The agent hit an internal error: {type(exc).__name__}."}
+            yield f"event: error\ndata: {json.dumps(message)}\n\n"
+            raise
+
+    return StreamingResponse(
+        events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    )
+
+
+@app.post("/agent/discuss")
+async def agent_discuss(body: AgentDiscussRequest, request: Request) -> StreamingResponse:
+    region = _region(body.city)
+    client_key = _client_key(request)
+
+    async def events() -> AsyncIterator[str]:
+        try:
+            async for event in agent.stream_discussion(region, body, client_key):
+                yield f"event: {event['type']}\ndata: {json.dumps(_jsonable(event['data']), ensure_ascii=False)}\n\n"
+        except Exception as exc:
+            message = {"message": f"The advisor hit an internal error: {type(exc).__name__}."}
             yield f"event: error\ndata: {json.dumps(message)}\n\n"
             raise
 

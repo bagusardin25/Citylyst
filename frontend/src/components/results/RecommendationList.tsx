@@ -1,9 +1,11 @@
 "use client";
 
 import { motion } from "motion/react";
-import { Ban, GitCompareArrows, SearchX } from "lucide-react";
+import { Ban, Bookmark, GitCompareArrows, SearchX } from "lucide-react";
 import { BadgeConfidence, BadgeFit, cx } from "@/components/blueprint/primitives";
 import { gapCss } from "@/components/map/layers";
+import { computeCalibration, hasFieldChanges, spotStorageKey } from "@/lib/calibration";
+import { currentCity } from "@/lib/city";
 import { formatDecimal, formatSigned } from "@/lib/format";
 import { GAP_LABEL, effectiveBasis, rankedGap } from "@/lib/ranking";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
@@ -25,16 +27,24 @@ function RecommendationCard({
   const selected = useWorkspaceStore((s) => s.selected?.id === item.id);
   const selectRecommendation = useWorkspaceStore((s) => s.selectRecommendation);
   const setHoveredRec = useWorkspaceStore((s) => s.setHoveredRec);
+  const toggleShortlist = useWorkspaceStore((s) => s.toggleShortlist);
+  const spotKey = spotStorageKey(currentCity(), item.id);
+  const isSaved = useWorkspaceStore((s) => s.shortlist.some((e) => e.spotKey === spotKey));
+  const findings = useWorkspaceStore((s) => s.fieldFindings[spotKey]);
+  const overrides = useWorkspaceStore((s) => s.breakEvenOverrides[spotKey]);
   const lead = item.rank === 1;
   const shownBasis = effectiveBasis(item, basis);
   const gap = rankedGap(item, shownBasis);
   const spread = item.scores.peer_spread;
+  const verified = hasFieldChanges(findings);
+  const cal = verified && findings ? computeCalibration(item, findings, overrides, basis) : null;
 
   return (
     <motion.li
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.26, ease: EASE, delay: index * 0.05 }}
+      className="relative"
     >
       <button
         type="button"
@@ -73,27 +83,58 @@ function RecommendationCard({
           </span>
           <span className="shrink-0 text-right" title="Estimated extra shops this neighborhood could support">
             <span className="flex items-center justify-end gap-1.5 font-mono text-[17px] font-semibold leading-none text-ink">
-              <span aria-hidden className="size-2.5 border border-strong/25" style={{ background: gapCss(gap) }} />
-              {formatSigned(gap)}
+              <span aria-hidden className="size-2.5 border border-strong/25" style={{ background: gapCss(cal ? cal.adjusted_ranked_gap : gap) }} />
+              {formatSigned(cal ? cal.adjusted_ranked_gap : gap)}
             </span>
-            <span className="mono-label mt-1 block text-ink-3">{GAP_LABEL[shownBasis]}</span>
+            <span className="mono-label mt-1 block text-ink-3">
+              {cal ? "field gap" : GAP_LABEL[shownBasis]}
+            </span>
           </span>
         </span>
         <span className="mt-2 block pl-[30px] text-[12px] leading-snug text-ink-2">
           Demand{" "}
           <span className="font-mono font-medium text-ink">{item.scores.feasibility}/100</span> ·{" "}
           Usually <span className="font-mono text-ink">{formatDecimal(item.scores.expected_count)}</span> nearby,{" "}
-          <span className="font-mono text-ink">{item.scores.existing_count}</span> here
+          <span className="font-mono text-ink">{cal ? cal.adjusted_existing : item.scores.existing_count}</span> here
           {spread && (
             <span className="block text-[11.5px] text-ink-3">
               {spread.peers_with_more} of {item.comparable_areas.peer_count} similar neighborhoods have more
             </span>
           )}
         </span>
-        <span className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-[30px]">
+        <span className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-[30px] pr-7">
           <BadgeFit level={item.user_fit.level} basis={item.user_fit.basis} compact />
           <BadgeConfidence level={item.confidence.level} compact />
+          {cal && (
+            <span
+              className={cx(
+                "mono-label rounded-[2px] px-1.5 py-0.5 text-[9.5px] font-semibold",
+                cal.verdict === "go"
+                  ? "bg-fit text-surface"
+                  : cal.verdict === "reconsider"
+                    ? "bg-avoid text-surface"
+                    : "bg-warn text-surface",
+              )}
+            >
+              Field: {cal.verdict === "reconsider" ? "Hold" : cal.verdict.toUpperCase()}
+            </span>
+          )}
         </span>
+      </button>
+      <button
+        type="button"
+        onClick={() => toggleShortlist(item)}
+        aria-pressed={isSaved}
+        aria-label={isSaved ? `Remove ${item.business_name} in ${item.area_name} from shortlist` : `Save ${item.business_name} in ${item.area_name} to shortlist`}
+        title={isSaved ? "Saved in shortlist" : "Save to shortlist"}
+        className={cx(
+          "absolute bottom-2 right-2 flex size-6 items-center justify-center rounded-bp border transition-colors",
+          isSaved
+            ? "border-strong bg-signal text-ink"
+            : "border-hairline bg-surface/90 text-ink-3 hover:border-strong hover:text-ink",
+        )}
+      >
+        <Bookmark aria-hidden size={11} strokeWidth={2} fill={isSaved ? "currentColor" : "none"} />
       </button>
     </motion.li>
   );

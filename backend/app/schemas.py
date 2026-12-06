@@ -25,7 +25,12 @@ AgentToolName = Literal[
     "check_permit",
     "required_customers",
     "compare",
+    "inspect_area_by_name",
+    "alternatives_at_cell",
+    "simulate_what_if",
 ]
+ZoningCheck = Literal["unchecked", "allowed", "restricted"]
+CalibrationVerdict = Literal["go", "caution", "reconsider"]
 
 
 class SourceCitation(BaseModel):
@@ -302,3 +307,148 @@ class CityProfile(BaseModel):
     # Extra fields; the frontend schema ignores keys it does not know.
     readiness: Readiness | None = None
     data_limitations: list[DataLimitation] = []
+
+
+# ------------------------------------------------------------------ Ground-truth calibration & field survey
+class FieldCompetitor(BaseModel):
+    poi_id: str
+    name: str
+    distance_m: int
+    sources: str
+
+
+class FieldAnchorGroup(BaseModel):
+    type: str
+    count: int
+    names: list[str]
+
+
+class SurveyChecklistItem(BaseModel):
+    id: str
+    category: Literal["competitors", "demand", "rent", "permit"]
+    title: str
+    detail: str
+    action_url: str | None = None
+
+
+class SpotFieldContextRequest(BaseModel):
+    h3_index: str
+    business_id: str
+    budget_idr: float = 0
+    profile: UserProfile = UserProfile()
+    home: LngLat | None = None
+
+
+class SpotFieldContext(BaseModel):
+    h3_index: str
+    business_id: str
+    area_name: str
+    catchment_radius_m: float
+    nearest_competitors: list[FieldCompetitor]
+    nearby_anchors: list[FieldAnchorGroup]
+    checklist: list[SurveyChecklistItem]
+
+
+class FieldFindings(BaseModel):
+    extra_unmapped_competitors: int = Field(default=0, ge=0, le=50)
+    closed_competitor_ids: list[str] = []
+    actual_monthly_rent_idr: float | None = Field(default=None, ge=0)
+    zoning_check: ZoningCheck = "unchecked"
+    checked_items: list[str] = []
+    notes: str = Field(default="", max_length=600)
+
+
+class BreakEvenOverrides(BaseModel):
+    monthly_rent_idr: float | None = Field(default=None, ge=0)
+    avg_ticket_idr: float | None = Field(default=None, gt=0)
+    gross_margin_pct: float | None = Field(default=None, gt=0, le=100)
+    payback_months: float | None = Field(default=None, ge=1, le=120)
+    owner_income_idr: float | None = Field(default=None, ge=0)
+
+
+class CalibrateRequest(BaseModel):
+    h3_index: str
+    business_id: str
+    budget_idr: float
+    profile: UserProfile = UserProfile()
+    home: LngLat | None = None
+    findings: FieldFindings = FieldFindings()
+    break_even_overrides: BreakEvenOverrides | None = None
+    language: Literal["en", "id"] = "en"
+
+
+class SynthesisCitation(BaseModel):
+    step_id: str
+    label: str
+
+
+class AgentSynthesisModel(BaseModel):
+    text: str
+    citations: list[SynthesisCitation] = []
+    flagged_numbers: list[str] = []
+    origin: Literal["template", "llm"] = "template"
+
+
+class CalibrationResult(BaseModel):
+    h3_index: str
+    business_id: str
+    area_name: str
+    raw_existing: int
+    closed_mapped_count: int
+    extra_unmapped_competitors: int
+    adjusted_existing: int
+    expected_count: float
+    raw_gap: float
+    adjusted_gap: float
+    ranking_basis: RankingBasis
+    raw_ranked_gap: float
+    adjusted_ranked_gap: float
+    adjusted_gap_median: float | None = None
+    adjusted_gap_q25: float | None = None
+    effective_rent_idr: float
+    raw_customers_per_day: int
+    adjusted_customers_per_day: int
+    catchment_population: int
+    adjusted_share_pct: float | None = None
+    zoning_check: ZoningCheck
+    verdict: CalibrationVerdict
+    verdict_label: str
+    reasons: list[str]
+    synthesis: AgentSynthesisModel
+
+
+# ------------------------------------------------------------------ Grounded multi-turn discussion
+class DiscussionTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=2000)
+
+
+class DiscussionSelectedSpot(BaseModel):
+    business_id: str
+    h3_index: str
+    area_name: str | None = None
+    break_even_overrides: BreakEvenOverrides | None = None
+    field_findings: FieldFindings | None = None
+
+
+class DiscussionRecommendationRef(BaseModel):
+    rank: int
+    id: str
+    business_id: str
+    business_name: str
+    area_name: str
+    h3_index: str
+
+
+class AgentDiscussRequest(BaseModel):
+    city: str
+    message: str = Field(min_length=1, max_length=1000)
+    mode: AppMode = "recommend"
+    budget_idr: float
+    home: LngLat | None = None
+    max_distance_km: float | None = None
+    business_id: str | None = None
+    profile: UserProfile = UserProfile()
+    history: list[DiscussionTurn] = []
+    recommendations: list[DiscussionRecommendationRef] = []
+    selected: DiscussionSelectedSpot | None = None

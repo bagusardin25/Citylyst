@@ -4,7 +4,9 @@ import { useId, useMemo, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { SourceTag } from "@/components/blueprint/primitives";
 import { requiredCustomers, type BreakEvenInputs } from "@/lib/breakEven";
+import { mergeBreakEvenInputs } from "@/lib/calibration";
 import { formatDistance, formatIdr, formatInt, formatPct, formatUsdApprox } from "@/lib/format";
+import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 
 type SliderKey = "monthly_rent_idr" | "avg_ticket_idr" | "gross_margin_pct" | "payback_months" | "owner_income_idr";
 
@@ -96,15 +98,50 @@ function AssumptionSlider({
 export function BreakEvenCalc({
   defaults,
   catchmentRadiusM,
+  spotKey,
 }: {
   defaults: BreakEvenInputs;
   catchmentRadiusM: number;
+  spotKey?: string;
 }) {
-  const [inputs, setInputs] = useState<BreakEvenInputs>(defaults);
+  const [localInputs, setLocalInputs] = useState<BreakEvenInputs>(defaults);
+  const storedOverrides = useWorkspaceStore((s) => (spotKey ? s.breakEvenOverrides[spotKey] : undefined));
+  const fieldRent = useWorkspaceStore((s) => (spotKey ? s.fieldFindings[spotKey]?.actual_monthly_rent_idr : undefined));
+  const setBreakEvenOverride = useWorkspaceStore((s) => s.setBreakEvenOverride);
+  const resetBreakEvenOverrides = useWorkspaceStore((s) => s.resetBreakEvenOverrides);
+  const updateFieldFindings = useWorkspaceStore((s) => s.updateFieldFindings);
+
+  const inputs = useMemo(
+    () => (spotKey ? mergeBreakEvenInputs(defaults, storedOverrides, fieldRent) : localInputs),
+    [spotKey, defaults, storedOverrides, fieldRent, localInputs],
+  );
   const result = useMemo(() => requiredCustomers(inputs), [inputs]);
-  const meta = defaults.assumptions_meta;
+  const meta = inputs.assumptions_meta;
   const value = (source: BreakEvenInputs, key: SliderKey): number => source[key] ?? 0;
   const changed = SLIDERS.some((slider) => value(inputs, slider.key) !== value(defaults, slider.key));
+
+  function updateSlider(key: SliderKey, nextValue: number) {
+    if (!spotKey) {
+      setLocalInputs((current) => ({ ...current, [key]: nextValue }));
+      return;
+    }
+    if (key === "monthly_rent_idr" && fieldRent !== undefined && fieldRent !== null) {
+      updateFieldFindings(spotKey, { actual_monthly_rent_idr: nextValue });
+    } else {
+      setBreakEvenOverride(spotKey, { [key]: nextValue });
+    }
+  }
+
+  function handleReset() {
+    if (!spotKey) {
+      setLocalInputs(defaults);
+      return;
+    }
+    resetBreakEvenOverrides(spotKey);
+    if (fieldRent !== undefined && fieldRent !== null) {
+      updateFieldFindings(spotKey, { actual_monthly_rent_idr: null });
+    }
+  }
   const income = inputs.owner_income_idr ?? 0;
   const shareWidth = Math.min(100, result.sharePct * 20); // bar spans 0–5% of the catchment
   // Ports, industrial estates and the like have no residents mapped nearby: a share of zero residents is
@@ -166,7 +203,7 @@ export function BreakEvenCalc({
             config={slider}
             value={value(inputs, slider.key)}
             source={meta[slider.key] ?? "assumption"}
-            onChange={(value) => setInputs((current) => ({ ...current, [slider.key]: value }))}
+            onChange={(nextValue) => updateSlider(slider.key, nextValue)}
           />
         ))}
       </div>
@@ -183,8 +220,8 @@ export function BreakEvenCalc({
           },
         ].map((row) => (
           <div key={row.label} className="flex items-center gap-2">
-            <dt className="min-w-0 flex-1 truncate text-[12px] text-ink-2">{row.label}</dt>
-            <dd className="shrink-0">
+            <dt className="min-w-[7.5rem] flex-1 truncate text-[12px] text-ink-2">{row.label}</dt>
+            <dd className="flex min-w-0 justify-end">
               <SourceTag source={row.source ?? "assumption"} />
             </dd>
             <dd className="w-[76px] shrink-0 text-right font-mono text-[12px] text-ink">{row.value}</dd>
@@ -199,7 +236,7 @@ export function BreakEvenCalc({
         <button
           type="button"
           disabled={!changed}
-          onClick={() => setInputs(defaults)}
+          onClick={handleReset}
           className="flex h-7 shrink-0 items-center gap-1 rounded-bp border border-hairline px-2 text-[12px] text-ink-2 hover:border-strong hover:text-ink disabled:opacity-40"
         >
           <RotateCcw aria-hidden size={11} strokeWidth={1.5} />

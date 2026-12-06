@@ -1,10 +1,12 @@
 import { z } from "zod";
 import type {
+  AgentDiscussStreamEvent,
   AgentRunResult,
   AgentStepEvent,
   AgentStreamEvent,
   AnchorPoint,
   BusinessType,
+  CalibrationResult,
   CellLayerResponse,
   CityProfile,
   CitySummary,
@@ -13,6 +15,7 @@ import type {
   RecommendationItem,
   SaturatedItem,
   SpatialCvReport,
+  SpotFieldContext,
 } from "@/types/citylyst";
 
 /**
@@ -41,6 +44,9 @@ export const agentToolSchema = z.enum([
   "check_permit",
   "required_customers",
   "compare",
+  "inspect_area_by_name",
+  "alternatives_at_cell",
+  "simulate_what_if",
 ]);
 
 export const mapActionSchema = z.object({
@@ -387,3 +393,83 @@ export const methodologyReportSchema = z.object({
     }),
   ),
 }) satisfies z.ZodType<MethodologyReport>;
+
+export const spotFieldContextSchema = z.object({
+  h3_index: z.string(),
+  business_id: z.string(),
+  area_name: z.string(),
+  catchment_radius_m: z.number(),
+  nearest_competitors: z.array(
+    z.object({
+      poi_id: z.string(),
+      name: z.string(),
+      distance_m: z.number(),
+      sources: z.string(),
+    }),
+  ),
+  nearby_anchors: z.array(
+    z.object({
+      type: z.string(),
+      count: z.number(),
+      names: z.array(z.string()),
+    }),
+  ),
+  checklist: z.array(
+    z.object({
+      id: z.string(),
+      category: z.enum(["competitors", "demand", "rent", "permit"]),
+      title: z.string(),
+      detail: z.string(),
+      action_url: z.string().optional(),
+    }),
+  ),
+}) satisfies z.ZodType<SpotFieldContext>;
+
+export const calibrationResultSchema = z.object({
+  h3_index: z.string(),
+  business_id: z.string(),
+  area_name: z.string(),
+  raw_existing: z.number(),
+  closed_mapped_count: z.number(),
+  extra_unmapped_competitors: z.number(),
+  adjusted_existing: z.number(),
+  expected_count: z.number(),
+  raw_gap: z.number(),
+  adjusted_gap: z.number(),
+  ranking_basis: z.enum(["mean", "median", "conservative"]),
+  raw_ranked_gap: z.number(),
+  adjusted_ranked_gap: z.number(),
+  adjusted_gap_median: z.number().nullable().optional(),
+  adjusted_gap_q25: z.number().nullable().optional(),
+  effective_rent_idr: z.number(),
+  raw_customers_per_day: z.number(),
+  adjusted_customers_per_day: z.number(),
+  catchment_population: z.number(),
+  adjusted_share_pct: z.number().nullable().optional(),
+  zoning_check: z.enum(["unchecked", "allowed", "restricted"]),
+  verdict: z.enum(["go", "caution", "reconsider"]),
+  verdict_label: z.string(),
+  reasons: z.array(z.string()),
+  synthesis: z.object({
+    text: z.string(),
+    citations: z.array(z.object({ step_id: z.string(), label: z.string() })),
+    flagged_numbers: z.array(z.string()),
+    origin: z.enum(["template", "llm"]),
+  }),
+}) satisfies z.ZodType<CalibrationResult>;
+
+export const agentDiscussStreamEventSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("step"), data: agentStepEventSchema }),
+  z.object({
+    type: z.literal("message"),
+    data: z.object({
+      turn_id: z.string(),
+      text: z.string(),
+      citations: z.array(z.object({ step_id: z.string(), label: z.string() })),
+      flagged_numbers: z.array(z.string()),
+      origin: z.enum(["template", "llm"]),
+      suggested_prompts: z.array(z.string()),
+    }),
+  }),
+  z.object({ type: z.literal("error"), data: z.object({ message: z.string() }) }),
+]) satisfies z.ZodType<AgentDiscussStreamEvent>;

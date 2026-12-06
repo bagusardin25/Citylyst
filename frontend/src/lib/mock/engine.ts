@@ -15,6 +15,8 @@
 
 import { cellToLatLng, gridDisk, latLngToCell, polygonToCells } from "h3-js";
 import type {
+  AgentDiscussRequest,
+  AgentDiscussStreamEvent,
   AgentRunRequest,
   AgentStepEvent,
   AgentStreamEvent,
@@ -23,19 +25,26 @@ import type {
   AnchorPoint,
   AnchorType,
   BusinessType,
+  CalibrateRequest,
+  CalibrationResult,
   CellLayerResponse,
   CityProfile,
   ConfidenceLevel,
   DataCoverageRow,
+  FieldAnchorGroup,
+  FieldCompetitor,
   LngLat,
   MapAction,
   MethodologyReport,
   PoiPoint,
   RecommendationItem,
   SaturatedItem,
+  SpotFieldContext,
+  SurveyChecklistItem,
   UserFitLevel,
   UserProfile,
 } from "@/types/citylyst";
+import { computeCalibration } from "@/lib/calibration";
 import { formatDecimal, formatIdr, formatInt, formatPct, formatSigned, shortH3 } from "@/lib/format";
 import {
   ANCHORS,
@@ -1288,6 +1297,484 @@ export async function* mockAgentStream(
             ]
           : []),
       ]),
+    },
+  };
+}
+
+/* ----------------------------------------------------- mock field context */
+export async function mockFieldContext(params: {
+  h3_index: string;
+  business_id: string;
+  budget_idr: number;
+  profile: UserProfile;
+}): Promise<SpotFieldContext | null> {
+  const grid = await getGrid();
+  const i = grid.index.get(params.h3_index);
+  if (i === undefined) return null;
+  const b = business(params.business_id);
+  const item = buildItem(grid, i, b, { rank: 0, profile: params.profile, budgetIdr: params.budget_idr });
+  const radius = b.catchment_radius_m;
+  const lat = grid.lat[i];
+  const lng = grid.lng[i];
+
+  const nearest: FieldCompetitor[] = grid.competitors[b.id]
+    .map((p) => ({
+      poi_id: p.id,
+      name: p.label,
+      distance_m: Math.round(distKm(lat, lng, p.position[1], p.position[0]) * 1000),
+      sources: "fixture",
+    }))
+    .filter((p) => p.distance_m <= radius + 120)
+    .sort((a, c) => a.distance_m - c.distance_m)
+    .slice(0, 8);
+
+  const byType = new Map<string, string[]>();
+  for (const a of ANCHORS) {
+    if (distKm(lat, lng, a.lat, a.lng) <= 1.2) {
+      const list = byType.get(a.type) ?? [];
+      list.push(a.name);
+      byType.set(a.type, list);
+    }
+  }
+  const nearbyAnchors: FieldAnchorGroup[] = [...byType.entries()].map(([type, names]) => ({
+    type,
+    count: names.length,
+    names: names.slice(0, 4),
+  }));
+
+  const short = b.short_name.toLowerCase();
+  const existing = item.scores.existing_count;
+  const checklist: SurveyChecklistItem[] = [];
+  if (nearest.length > 0) {
+    checklist.push({
+      id: "verify-mapped-rivals",
+      category: "competitors",
+      title: `Verify ${existing} mapped ${short} business${existing === 1 ? "" : "es"} within ${radius} m`,
+      detail: `Nearest mapped is ${nearest[0].name} (~${nearest[0].distance_m} m). Mark any that have permanently closed.`,
+    });
+  }
+  checklist.push({
+    id: "count-unmapped-rivals",
+    category: "competitors",
+    title: `Count unmapped or home-based ${short} shops within ${radius} m`,
+    detail: "Open maps often miss home-based MSMEs and alley kiosks. Walk side streets and add the count below.",
+  });
+
+  const campusNames = byType.get("campus");
+  const busyAnchor = byType.get("office")?.[0] ?? byType.get("market")?.[0] ?? byType.get("station")?.[0];
+  if (campusNames && campusNames.length > 0 && b.student_boost > 0) {
+    checklist.push({
+      id: "check-campus-seasonality",
+      category: "demand",
+      title: `Check weekday vs. break-period traffic near ${campusNames[0]}`,
+      detail: "Student-driven demand dips during semester breaks; confirm whether nearby households keep traffic steady.",
+    });
+  } else if (busyAnchor) {
+    checklist.push({
+      id: "check-anchor-hours",
+      category: "demand",
+      title: `Observe peak vs. off-peak hours around ${busyAnchor}`,
+      detail: "Check 20 minutes of foot and motorbike flow during both weekday peak and weekend hours.",
+    });
+  } else {
+    checklist.push({
+      id: "check-foot-traffic",
+      category: "demand",
+      title: `Observe street traffic and visibility in ${item.area_name}`,
+      detail: "Check road width, motorbike parking space, and peak morning/evening activity along your target street.",
+    });
+  }
+
+  checklist.push({
+    id: "verify-actual-rent",
+    category: "rent",
+    title: `Ask 2–3 nearby kiosks/ruko for actual monthly rent (model assumes ${formatIdr(item.break_even_defaults.monthly_rent_idr)})`,
+    detail: "Confirm deposit terms (annual vs. monthly), electricity/water access, and renovation costs.",
+  });
+  checklist.push({
+    id: "verify-gistaru-zoning",
+    category: "permit",
+    title: `Verify RDTR zoning for KBLI ${item.permit.kbli_code} on GISTARU`,
+    detail: "Digital RDTR could not be verified automatically. Confirm commercial/mixed-use zoning before signing a lease.",
+    action_url: item.permit.gistaru_url,
+  });
+  item.permit.special_requirements.forEach((r, idx) => {
+    checklist.push({
+      id: `special-req-${idx + 1}`,
+      category: "permit",
+      title: `Check special requirement #${idx + 1}`,
+      detail: r.text,
+      ...(r.source_url ? { action_url: r.source_url } : {}),
+    });
+  });
+
+  return {
+    h3_index: params.h3_index,
+    business_id: params.business_id,
+    area_name: item.area_name,
+    catchment_radius_m: radius,
+    nearest_competitors: nearest,
+    nearby_anchors: nearbyAnchors,
+    checklist,
+  };
+}
+
+export async function mockCalibrate(req: CalibrateRequest): Promise<CalibrationResult | null> {
+  const item = await mockDossier({
+    h3_index: req.h3_index,
+    business_id: req.business_id,
+    budget_idr: req.budget_idr,
+    profile: req.profile,
+  });
+  if (!item) return null;
+  return computeCalibration(item, req.findings, req.break_even_overrides);
+}
+
+/* ----------------------------------------------------- mock multi-turn discuss */
+const ID_WORDS =
+  /\b(saya|aku|yang|dan|di|ke|dari|untuk|dengan|apa|usaha|buka|bisnis|punya|modal|juta|ribu|kenapa|kalau|kalo|jika|apakah|gimana|bagaimana|mana|sewa|pesaing|rumahan|bandingkan|risiko|lapangan|izin|daerah|titik|selain)\b/gi;
+
+function isIndonesianQuery(text: string): boolean {
+  return (text.match(ID_WORDS)?.length ?? 0) >= 2;
+}
+
+function parseMockIdr(text: string): number | null {
+  const m = text.match(/(?:rp\.?|idr)?\s*(\d+(?:[.,]\d+)?)\s*(juta|jt|m|million|ribu|rb|k)\b/i);
+  if (!m) return null;
+  const v = Number(m[1].replace(",", "."));
+  const u = m[2].toLowerCase();
+  if (["juta", "jt", "m", "million"].includes(u)) return v * 1_000_000;
+  if (["ribu", "rb", "k"].includes(u)) return v * 1_000;
+  return null;
+}
+
+export async function* mockDiscussStream(
+  req: AgentDiscussRequest,
+  signal?: AbortSignal,
+): AsyncGenerator<AgentDiscussStreamEvent, void, void> {
+  const grid = await getGrid();
+  const turnId = `chat-${hashString(req.message + Date.now()).toString(36)}`;
+  const isId = isIndonesianQuery(req.message);
+  const low = req.message.toLowerCase();
+  let stepIdx = 0;
+
+  async function* emitStep(
+    tool: AgentToolName,
+    label: string,
+    compute: () => StepOutput,
+  ): AsyncGenerator<AgentDiscussStreamEvent, AgentStepEvent, void> {
+    stepIdx += 1;
+    const base = { step_id: `${turnId}-s${stepIdx}`, index: stepIdx, tool, label };
+    yield { type: "step", data: { ...base, status: "running" } };
+    const t0 = performance.now();
+    const out = compute();
+    await sleep(220, signal);
+    const done: AgentStepEvent = {
+      ...base,
+      status: "done",
+      summary: out.summary,
+      duration_ms: Math.round(performance.now() - t0),
+      raw_output: out.raw_output,
+      map_action: out.map_action,
+    };
+    yield { type: "step", data: done };
+    return done;
+  }
+
+  const activeAreas = new Set(req.recommendations.map((r) => r.area_name.toLowerCase()));
+  const otherArea = AREAS.find((a) => !activeAreas.has(a.name.toLowerCase()))?.name ?? "Kali Rungkut";
+  const suggestedPrompts = req.selected
+    ? [
+        isId ? "Uji skenario: +2 pesaing rumahan & sewa naik 30%" : "Stress-test: +2 unmapped rivals & rent +30%",
+        isId ? "Usaha lain apa yang cocok di titik ini?" : "What other businesses fit this spot?",
+        isId ? `Kenapa daerah ${otherArea} nggak masuk top 5?` : `Why wasn't ${otherArea} in the top 5?`,
+      ]
+    : [
+        isId ? "Bandingkan risiko #1 vs #2 untuk pemula" : "Compare risks of #1 vs #2",
+        isId ? "Usaha lain apa yang cocok di titik #1?" : "What other businesses fit spot #1?",
+        isId ? `Kenapa daerah ${otherArea} nggak masuk top 5?` : `Why wasn't ${otherArea} in the top 5?`,
+      ];
+
+  const target = req.selected
+    ? { business_id: req.selected.business_id, h3_index: req.selected.h3_index }
+    : req.recommendations[0]
+      ? { business_id: req.recommendations[0].business_id, h3_index: req.recommendations[0].h3_index }
+      : null;
+
+  // 1. Area lookup
+  const mentionedArea = findAreaByName(req.message);
+  if (
+    mentionedArea &&
+    (/kenapa|mengapa|why|gimana|how about|cek|check|not in|nggak masuk|tidak masuk/i.test(low) ||
+      !req.selected ||
+      !mentionedArea.name.toLowerCase().includes((req.selected.area_name ?? "").toLowerCase()))
+  ) {
+    const bid = req.selected?.business_id ?? req.business_id ?? req.recommendations[0]?.business_id ?? "laundry";
+    const b = business(bid);
+    const layer = grid.layers[bid];
+    let bestIdx = -1;
+    let bestGap = -Infinity;
+    for (let i = 0; i < grid.n; i++) {
+      if (grid.area[i].toLowerCase() === mentionedArea.name.toLowerCase() && layer.gap[i] > bestGap) {
+        bestGap = layer.gap[i];
+        bestIdx = i;
+      }
+    }
+    const step = yield* emitStep("inspect_area_by_name", `inspect_area_by_name(${mentionedArea.name}, ${bid})`, () => {
+      if (bestIdx === -1) {
+        return { summary: `No scored cell found in ${mentionedArea.name}`, raw_output: { found: false } };
+      }
+      const feas = Math.round(layer.feasibility[bestIdx]);
+      const pct = Math.round(layer.percentile[bestIdx]);
+      const exp = Number(layer.expected[bestIdx].toFixed(2));
+      const ex = layer.existing[bestIdx];
+      const gap = Number(layer.gap[bestIdx].toFixed(2));
+      const centroid: LngLat = [Number(grid.lng[bestIdx].toFixed(6)), Number(grid.lat[bestIdx].toFixed(6))];
+      return {
+        summary: `${mentionedArea.name} (${b.name}): feasibility ${feas}/100 · gap ${formatSigned(gap)} (${ex} existing vs ${exp.toFixed(1)} expected)`,
+        raw_output: {
+          found: true,
+          area_name: mentionedArea.name,
+          h3_index: grid.cells[bestIdx],
+          business_id: bid,
+          feasibility: feas,
+          feasibility_percentile: pct,
+          expected_count: exp,
+          existing_count: ex,
+          gap,
+        },
+        map_action: { type: "fly_to", target: centroid, zoom: 14.2, h3_cells: [grid.cells[bestIdx]], business_id: bid },
+      };
+    });
+    const r = step.raw_output as Record<string, number | boolean | string>;
+    const text = r.found
+      ? isId
+        ? `Di ${mentionedArea.name} untuk ${b.name}, kelayakannya ${r.feasibility}/100 (persentil ${r.feasibility_percentile}%) dengan ${r.existing_count} usaha tercatat dibanding perkiraan wajar ${Number(r.expected_count).toFixed(1)} (celah ${formatSigned(Number(r.gap))}). ${Number(r.feasibility_percentile) < FEASIBILITY_THRESHOLD_PCT ? "Skornya belum masuk 25% teratas kota." : Number(r.gap) <= 0.25 ? "Pasokannya sudah mendekati atau melampaui area pembanding." : "Masih ada celah positif, namun area lain di top 5 memiliki celah lebih besar."}`
+        : `In ${mentionedArea.name} for ${b.name}, feasibility is ${r.feasibility}/100 (percentile ${r.feasibility_percentile}%) with ${r.existing_count} mapped shops against ${Number(r.expected_count).toFixed(1)} expected (gap ${formatSigned(Number(r.gap))}). ${Number(r.feasibility_percentile) < FEASIBILITY_THRESHOLD_PCT ? "It sits below the top-quartile demand threshold." : Number(r.gap) <= 0.25 ? "Local supply already meets or exceeds similar areas." : "It is eligible, though the top 5 areas show larger openings."}`
+      : isId
+        ? `Area ${mentionedArea.name} tidak ditemukan di grid simulasi.`
+        : `Could not locate ${mentionedArea.name} in the sample grid.`;
+    yield {
+      type: "message",
+      data: {
+        turn_id: turnId,
+        text,
+        citations: [{ step_id: step.step_id, label: step.tool }],
+        flagged_numbers: [],
+        origin: "template",
+        suggested_prompts: suggestedPrompts,
+      },
+    };
+    return;
+  }
+
+  // 2. Alternatives at cell
+  if (target && /usaha lain|bisnis lain|selain|alternatif|other business|alternative|what else|instead/i.test(low)) {
+    const idx = grid.index.get(target.h3_index);
+    if (idx !== undefined) {
+      const ranked = BUSINESSES.map((b) =>
+        buildItem(grid, idx, b, { rank: 0, profile: req.profile, budgetIdr: req.budget_idr }),
+      ).sort((a, c) => FIT_ORDER[a.user_fit.level] - FIT_ORDER[c.user_fit.level] || c.scores.gap - a.scores.gap);
+      const others = ranked.filter((r) => r.business_id !== target.business_id && r.scores.gap > 0).slice(0, 3);
+      const step = yield* emitStep("alternatives_at_cell", `alternatives_at_cell(cell=${shortH3(target.h3_index)})`, () => ({
+        summary: `${others.length} open alternatives at ${grid.area[idx]} · top: ${others[0]?.business_name ?? "none"}`,
+        raw_output: {
+          h3_index: target.h3_index,
+          area_name: grid.area[idx],
+          alternatives: ranked.map((r) => ({
+            business_id: r.business_id,
+            business_name: r.business_name,
+            gap: r.scores.gap,
+            feasibility: r.scores.feasibility,
+            user_fit: r.user_fit.level,
+            required_customers_per_day: Math.ceil(requiredCustomersPerDay(r.break_even_defaults)),
+          })),
+        },
+        map_action: others[0]
+          ? { type: "highlight_cells", h3_cells: [target.h3_index], business_id: others[0].business_id }
+          : undefined,
+      }));
+      const list = others
+        .map(
+          (o) =>
+            `${o.business_name} (gap ${formatSigned(o.scores.gap)}, ~${Math.ceil(requiredCustomersPerDay(o.break_even_defaults))}/day)`,
+        )
+        .join(", ");
+      const text = others.length
+        ? isId
+          ? `Di titik ${grid.area[idx]} ini, alternatif usaha yang masih punya celah terbuka adalah: ${list}. Peta sudah dialihkan ke layer opsi teratas agar kamu bisa melihat sebaran kompetitornya.`
+          : `At this exact spot in ${grid.area[idx]}, the strongest alternative openings are: ${list}. The map layer has switched to the top alternative.`
+        : isId
+          ? `Di titik ${grid.area[idx]} ini, jenis usaha lain yang dipantau sudah jenuh atau mendekati angka wajar.`
+          : `At this spot in ${grid.area[idx]}, other tracked business types are already near or above peer averages.`;
+      yield {
+        type: "message",
+        data: {
+          turn_id: turnId,
+          text,
+          citations: [{ step_id: step.step_id, label: step.tool }],
+          flagged_numbers: [],
+          origin: "template",
+          suggested_prompts: suggestedPrompts,
+        },
+      };
+      return;
+    }
+  }
+
+  // 3. What-if / stress test / field findings
+  if (
+    target &&
+    /what if|stress|kalau|kalo|sewa|rent|margin|harga|ticket|pesaing|rumahan|informal|unmapped|lapangan|field|verif|re-?evaluat/i.test(
+      low,
+    )
+  ) {
+    const item = await mockDossier({
+      h3_index: target.h3_index,
+      business_id: target.business_id,
+      budget_idr: req.budget_idr,
+      profile: req.profile,
+    });
+    if (item) {
+      const f = req.selected?.field_findings;
+      const ov = req.selected?.break_even_overrides;
+      let extra = f?.extra_unmapped_competitors ?? 0;
+      const mRival = req.message.match(/(?:\+|tambah|ada|extra|unmapped|rumahan)\s*(\d+)/i);
+      if (mRival) extra = Number(mRival[1]);
+      else if (/stress|skenario/i.test(low) && extra === 0) extra = 2;
+
+      let rent = f?.actual_monthly_rent_idr ?? ov?.monthly_rent_idr ?? null;
+      const parsedRent = parseMockIdr(req.message);
+      if (parsedRent && /sewa|rent|kontrak/i.test(low)) rent = parsedRent;
+      const pctMatch = req.message.match(/(?:naik|up|\+)\s*(\d+)\s*%/i);
+      if (pctMatch && /sewa|rent/i.test(low)) {
+        const base = rent ?? item.break_even_defaults.monthly_rent_idr;
+        rent = Math.round(base * (1 + Number(pctMatch[1]) / 100));
+      }
+
+      const cal = computeCalibration(
+        item,
+        {
+          extra_unmapped_competitors: extra,
+          closed_competitor_ids: f?.closed_competitor_ids ?? [],
+          actual_monthly_rent_idr: rent,
+          zoning_check: f?.zoning_check ?? "unchecked",
+          checked_items: f?.checked_items ?? [],
+          notes: f?.notes ?? "",
+        },
+        ov,
+      );
+      const step = yield* emitStep(
+        "simulate_what_if",
+        `simulate_what_if(${item.business_id}, +${extra} rivals${rent ? `, rent=${formatIdr(rent).replace("IDR ", "")}` : ""})`,
+        () => ({
+          summary: `${cal.verdict.toUpperCase()} · adjusted gap ${formatSigned(cal.adjusted_ranked_gap)} · ${cal.adjusted_customers_per_day} customers/day`,
+          raw_output: cal as unknown as Record<string, unknown>,
+        }),
+      );
+      const text = isId
+        ? `Simulasi untuk ${item.business_name} di ${item.area_name}: status ${cal.verdict.toUpperCase()}. Dengan ${cal.adjusted_existing} pesaing aktif (+${extra} rumahan) vs perkiraan wajar ${cal.expected_count.toFixed(1)}, celah terkoreksi menjadi ${formatSigned(cal.adjusted_ranked_gap)}. Dengan sewa ${formatIdr(cal.effective_rent_idr)}/bulan, target balik modalnya ${cal.adjusted_customers_per_day} pelanggan/hari.`
+        : cal.synthesis.text;
+      yield {
+        type: "message",
+        data: {
+          turn_id: turnId,
+          text,
+          citations: [{ step_id: step.step_id, label: step.tool }],
+          flagged_numbers: [],
+          origin: "template",
+          suggested_prompts: suggestedPrompts,
+        },
+      };
+      return;
+    }
+  }
+
+  // 4. Compare #1 vs #2
+  if (req.recommendations.length >= 2 && /compare|banding|versus|\bvs\b|lebih aman|mana yang lebih|risk/i.test(low)) {
+    const [r1, r2] = req.recommendations;
+    const [i1, i2] = await Promise.all([
+      mockDossier({ h3_index: r1.h3_index, business_id: r1.business_id, budget_idr: req.budget_idr, profile: req.profile }),
+      mockDossier({ h3_index: r2.h3_index, business_id: r2.business_id, budget_idr: req.budget_idr, profile: req.profile }),
+    ]);
+    if (i1 && i2) {
+      const c1 = Math.ceil(requiredCustomersPerDay(i1.break_even_defaults));
+      const c2 = Math.ceil(requiredCustomersPerDay(i2.break_even_defaults));
+      const step = yield* emitStep("compare", `compare(#${r1.rank} vs #${r2.rank})`, () => ({
+        summary: `#${r1.rank} ${r1.area_name} (${formatSigned(i1.scores.gap)}, ${c1}/day) vs #${r2.rank} ${r2.area_name} (${formatSigned(i2.scores.gap)}, ${c2}/day)`,
+        raw_output: {
+          a: { area: r1.area_name, business: r1.business_name, gap: i1.scores.gap, per_day: c1, permit: i1.permit.risk_level },
+          b: { area: r2.area_name, business: r2.business_name, gap: i2.scores.gap, per_day: c2, permit: i2.permit.risk_level },
+        },
+        map_action: { type: "highlight_cells", h3_cells: [r1.h3_index, r2.h3_index], business_id: r1.business_id },
+      }));
+      const text = isId
+        ? `#${r1.rank} ${r1.business_name} di ${r1.area_name} punya celah ${formatSigned(i1.scores.gap)}, izin risiko ${i1.permit.risk_level}, dan butuh ${c1} pelanggan/hari. Bandingkan dengan #${r2.rank} ${r2.business_name} di ${r2.area_name} dengan celah ${formatSigned(i2.scores.gap)}, risiko izin ${i2.permit.risk_level}, dan ${c2} pelanggan/hari.`
+        : `#${r1.rank} ${r1.business_name} in ${r1.area_name} has gap ${formatSigned(i1.scores.gap)}, ${i1.permit.risk_level} permit risk, and needs ${c1} customers/day. #${r2.rank} ${r2.business_name} in ${r2.area_name} has gap ${formatSigned(i2.scores.gap)}, ${i2.permit.risk_level} permit risk, and needs ${c2} customers/day.`;
+      yield {
+        type: "message",
+        data: {
+          turn_id: turnId,
+          text,
+          citations: [{ step_id: step.step_id, label: step.tool }],
+          flagged_numbers: [],
+          origin: "template",
+          suggested_prompts: suggestedPrompts,
+        },
+      };
+      return;
+    }
+  }
+
+  // 5. Default grounded spot check
+  if (target) {
+    const item = await mockDossier({
+      h3_index: target.h3_index,
+      business_id: target.business_id,
+      budget_idr: req.budget_idr,
+      profile: req.profile,
+    });
+    if (item) {
+      const step = yield* emitStep("get_similar_areas", `get_similar_areas(${item.business_id}, ${shortH3(item.h3_index)})`, () => ({
+        summary: `${item.comparable_areas.peer_count} peer areas avg ${formatDecimal(item.comparable_areas.peer_avg_existing)} vs ${item.scores.existing_count} mapped`,
+        raw_output: {
+          area: item.area_name,
+          expected: item.scores.expected_count,
+          existing: item.scores.existing_count,
+          gap: item.scores.gap,
+        },
+        map_action: { type: "fly_to", target: item.centroid, zoom: 14.2 },
+      }));
+      const perDay = Math.ceil(requiredCustomersPerDay(item.break_even_defaults));
+      const text = isId
+        ? `Untuk ${item.business_name} di ${item.area_name}, ${item.comparable_areas.peer_count} area mirip rata-rata menampung ${formatDecimal(item.comparable_areas.peer_avg_existing)} usaha dibanding ${item.scores.existing_count} yang tercatat (celah ${formatSigned(item.scores.gap)}). Target balik modal defaultnya ${perDay} pelanggan/hari — kamu bisa menguji skenario pesaing rumahan atau sewa asli langsung di chat ini atau tab Field Check.`
+        : `For ${item.business_name} in ${item.area_name}, ${item.comparable_areas.peer_count} similar areas average ${formatDecimal(item.comparable_areas.peer_avg_existing)} shops against ${item.scores.existing_count} mapped (gap ${formatSigned(item.scores.gap)}). Default break-even is ${perDay} customers/day — try asking a stress-test question or enter field survey findings in the Field Check tab.`;
+      yield {
+        type: "message",
+        data: {
+          turn_id: turnId,
+          text,
+          citations: [{ step_id: step.step_id, label: step.tool }],
+          flagged_numbers: [],
+          origin: "template",
+          suggested_prompts: suggestedPrompts,
+        },
+      };
+      return;
+    }
+  }
+
+  yield {
+    type: "message",
+    data: {
+      turn_id: turnId,
+      text: isId
+        ? "Jalankan analisis terlebih dahulu agar saya bisa membahas lokasi dan datanya denganmu."
+        : "Run a search first so we can discuss specific spots with verified numbers.",
+      citations: [],
+      flagged_numbers: [],
+      origin: "template",
+      suggested_prompts: suggestedPrompts,
     },
   };
 }

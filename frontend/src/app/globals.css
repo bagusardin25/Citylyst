@@ -275,3 +275,29 @@ input[type="range"].bp-range:disabled {
     scroll-behavior: auto !important;
   }
 }
+
+/* ----------------------------------------------------------- print PDF */
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #161513 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .bp-page-break {
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .bp-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
