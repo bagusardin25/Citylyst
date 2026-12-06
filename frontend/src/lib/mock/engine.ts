@@ -1694,7 +1694,7 @@ export async function* mockDiscussStream(
 ): AsyncGenerator<AgentDiscussStreamEvent, void, void> {
   const grid = await getGrid();
   const turnId = `chat-${hashString(req.message + Date.now()).toString(36)}`;
-  const isId = isIndonesianQuery(req.message);
+  const isId = req.locale === "id" ? true : isIndonesianQuery(req.message);
   const low = req.message.toLowerCase();
   let stepIdx = 0;
 

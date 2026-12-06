@@ -12,6 +12,7 @@ export type ConfidenceLevel = "high" | "medium" | "low";
 export type PermitRiskLevel = "low" | "medium_low" | "medium_high" | "high";
 export type ZoningStatus = "allowed" | "restricted" | "not_available";
 export type DataMode = "mock" | "live";
+export type Locale = "en" | "id";
 
 /** `[lng, lat]`, GeoJSON order. */
 export type LngLat = [number, number];
@@ -210,6 +211,7 @@ export interface AgentRunRequest {
   /** M3: the inspected point. */
   point?: LngLat;
   profile: UserProfile;
+  locale?: Locale;
 }
 
 export interface AgentSynthesis {
@@ -534,6 +536,7 @@ export interface AgentDiscussRequest {
   history: DiscussionTurn[];
   recommendations: DiscussionRecommendationRef[];
   selected?: DiscussionSelectedSpot;
+  locale?: Locale;
 }
 
 export interface DiscussionMessagePayload {

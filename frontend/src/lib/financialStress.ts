@@ -53,6 +53,13 @@ const CATEGORY_SPLIT: Record<string, { equip: number; stock: number }> = {
   print_copy: { equip: 0.48, stock: 0.12 },
   moto_repair: { equip: 0.36, stock: 0.26 },
   workshop: { equip: 0.36, stock: 0.26 },
+  beauty_salon: { equip: 0.42, stock: 0.14 },
+  phone_counter: { equip: 0.24, stock: 0.40 },
+  building_supply: { equip: 0.16, stock: 0.50 },
+  digital_printing: { equip: 0.50, stock: 0.12 },
+  vehicle_wash: { equip: 0.46, stock: 0.08 },
+  tutoring: { equip: 0.32, stock: 0.08 },
+  pet_shop: { equip: 0.24, stock: 0.40 },
 };
 
 export function defaultCapitalAllocation(

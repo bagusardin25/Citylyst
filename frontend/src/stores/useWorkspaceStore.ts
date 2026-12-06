@@ -3,6 +3,7 @@ import type { Basemap } from "@/components/map/BlueprintMap";
 import { ApiError, api } from "@/lib/api/client";
 import { EMPTY_FIELD_FINDINGS, spotStorageKey } from "@/lib/calibration";
 import { cityMeta, currentCity } from "@/lib/city";
+import { loadSavedLocale, mrAQueryForLocale, saveLocale } from "@/lib/i18n";
 import { expandFieldFindings, type ShareSpotPayload } from "@/lib/shareSpot";
 import { playSfx, setSfxEnabled } from "@/lib/sound/sfx";
 import type {
@@ -18,6 +19,7 @@ import type {
   DiscussionMessage,
   FieldFindings,
   LngLat,
+  Locale,
   MapAction,
   RecommendationItem,
   RiskTolerance,
@@ -51,6 +53,7 @@ export function mrAQueryText(): string {
 }
 
 interface WorkspaceState {
+  locale: Locale;
   mode: AppMode;
   view3d: boolean;
   sfxEnabled: boolean;
@@ -114,6 +117,7 @@ interface WorkspaceState {
   discussionLiveSteps: AgentStepEvent[];
   discussionSuggestions: string[];
 
+  setLocale: (locale: Locale) => void;
   setMode: (mode: AppMode) => void;
   toggle3d: () => void;
   toggleSfx: () => void;
@@ -342,6 +346,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
   }
 
   return {
+    locale: "en",
     mode: "recommend",
     view3d: false,
     sfxEnabled: false,
@@ -396,6 +401,12 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     discussionLiveSteps: [],
     discussionSuggestions: [],
 
+    setLocale: (locale) => {
+      if (locale === get().locale) return;
+      saveLocale(locale);
+      playSfx("tick");
+      set({ locale });
+    },
     setMode: (mode) => {
       if (mode === get().mode) return;
       controller?.abort();
@@ -481,7 +492,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     applyMrAPreset: () =>
       set({
         mode: "recommend",
-        queryText: mrAQueryText(),
+        queryText: mrAQueryForLocale(cityMeta().label, get().locale),
         budgetIdr: MR_A_PRESET.budgetIdr,
         home: null,
         homeLabel: null,
@@ -509,6 +520,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
               : undefined,
         point: state.mode === "inspect_point" ? (state.inspectPoint ?? undefined) : undefined,
         profile: state.profile,
+        locale: state.locale,
         ...overrides,
       };
       await execute(request);
@@ -610,7 +622,10 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
 
     hydrateLocalWorkspace: () => {
       const persisted = loadPersisted();
+      const savedLocale = loadSavedLocale();
+      if (typeof document !== "undefined") document.documentElement.lang = savedLocale;
       set({
+        locale: savedLocale,
         breakEvenOverrides: persisted.breakEvenOverrides,
         capitalAllocations: persisted.capitalAllocations,
         fieldFindings: persisted.fieldFindings,
@@ -835,6 +850,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
               field_findings: selectedKey ? state.fieldFindings[selectedKey] : undefined,
             }
           : undefined,
+        locale: state.locale,
       };
 
       set((s) => ({
