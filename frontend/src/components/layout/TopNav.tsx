@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ArrowUpRight, Box, Square, Volume2, VolumeX } from "lucide-react";
+import { ArrowUpRight, Bookmark, Box, Square, Volume2, VolumeX } from "lucide-react";
 import { buttonClass, cx } from "@/components/blueprint/primitives";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import { CitySwitcher } from "./CitySwitcher";
@@ -26,6 +26,7 @@ export function SfxToggle() {
       type="button"
       onClick={toggleSfx}
       aria-pressed={sfxEnabled}
+      aria-label="Interface sounds"
       title={sfxEnabled ? "Turn interface sounds off" : "Turn interface sounds on (off by default)"}
       className={cx(
         "mono-label inline-flex h-8 items-center gap-1.5 rounded-bp border px-2 transition-colors duration-200 ease-bp",
@@ -33,9 +34,8 @@ export function SfxToggle() {
       )}
     >
       <Icon aria-hidden size={13} strokeWidth={1.5} />
-      <span>
-        Sound<span className="hidden sm:inline">: {sfxEnabled ? "On" : "Off"}</span>
-      </span>
+      {/* Icon only on a phone: with the label, the bar ran 9 px past a 375 px screen and cut off "Guide". */}
+      <span className="hidden sm:inline">Sound: {sfxEnabled ? "On" : "Off"}</span>
     </button>
   );
 }
@@ -111,12 +111,39 @@ export function ModeSwitcher({ className }: { className?: string }) {
  * Shared top bar. `variant="workspace"` adds the mode switcher and map
  * controls; on narrow screens the switcher drops to a second row.
  */
+export function ShortlistButton() {
+  const count = useWorkspaceStore((s) => s.shortlist.length);
+  const setShortlistOpen = useWorkspaceStore((s) => s.setShortlistOpen);
+  return (
+    <button
+      type="button"
+      onClick={() => setShortlistOpen(true)}
+      title="Open saved shortlist & export Launch Blueprints"
+      className={cx(
+        "mono-label inline-flex h-8 items-center gap-1.5 rounded-bp border px-2 transition-colors duration-200 ease-bp",
+        count > 0
+          ? "border-strong bg-signal-soft text-ink hover:bg-signal"
+          : "border-hairline bg-surface text-ink-2 hover:border-strong hover:text-ink",
+      )}
+    >
+      <Bookmark aria-hidden size={12} strokeWidth={1.75} fill={count > 0 ? "currentColor" : "none"} />
+      <span className="hidden sm:inline">Shortlist</span>
+      {count > 0 && (
+        <span className="inline-flex size-4 items-center justify-center rounded-[2px] bg-ink font-mono text-[10px] font-semibold text-surface">
+          {count}
+        </span>
+      )}
+    </button>
+  );
+}
+
 export function TopNav({ variant = "site", active }: { variant?: "site" | "workspace"; active?: "home" | "methodology" }) {
   const isWorkspace = variant === "workspace";
   let right: ReactNode;
   if (isWorkspace) {
     right = (
       <>
+        <ShortlistButton />
         <ViewToggle />
         <SfxToggle />
         <Link

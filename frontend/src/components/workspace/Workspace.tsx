@@ -12,6 +12,7 @@ import { TopNav } from "@/components/layout/TopNav";
 import { CompareModal } from "@/components/results/CompareModal";
 import { InspectorDrawer } from "@/components/results/InspectorDrawer";
 import { RecommendationList } from "@/components/results/RecommendationList";
+import { ShortlistModal } from "@/components/results/ShortlistModal";
 import { cityMeta } from "@/lib/city";
 import { api } from "@/lib/api/client";
 import { useIsDesktop, useMounted, usePrefersReducedMotion } from "@/lib/hooks";
@@ -75,8 +76,20 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
       setSnap("half");
     }
   }, [runStatus, result]);
+  // Out of the way while the person aims at the map, then back where it was: once the pin is down they go on with
+  // the form (distance, then run), which a sheet left at peek hid behind its tab row.
+  const snapBeforePin = useRef<SheetSnap | null>(null);
   useEffect(() => {
-    if (pinMode) setSnap("peek");
+    if (pinMode) {
+      setSnap((current) => {
+        snapBeforePin.current = current;
+        return "peek";
+      });
+    } else if (snapBeforePin.current) {
+      const previous = snapBeforePin.current;
+      snapBeforePin.current = null;
+      setSnap(previous === "peek" ? "half" : previous);
+    }
   }, [pinMode]);
   useEffect(() => {
     if (openStepId) {
@@ -157,7 +170,7 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
         )}
         {tab === "inspector" && selected && <InspectorDrawer key={selected.id} item={selected} />}
       </div>
-      {tab === "results" && result && <FollowUpBar />}
+      {(tab === "results" || tab === "inspector") && result && <FollowUpBar />}
     </section>
   );
 }
@@ -175,6 +188,7 @@ export function Workspace() {
   const presetHandled = useRef(false);
 
   useEffect(() => {
+    useWorkspaceStore.getState().hydrateLocalWorkspace();
     let alive = true;
     Promise.all([api.cityProfile(), api.businessTypes()])
       .then(([profile, types]) => {
@@ -270,6 +284,7 @@ export function Workspace() {
       )}
 
       <CompareModal />
+      <ShortlistModal />
     </div>
   );
 }
