@@ -23,10 +23,13 @@ from app.schemas import (
     CalibrationResult,
     CellLayerResponse,
     CityProfile,
+    CompareCitiesRequest,
+    CompareCitiesResponse,
     CompareRequest,
     DossierRequest,
     PoiPoint,
     RecommendationItem,
+    SearchPlaceResult,
     SpotFieldContext,
     SpotFieldContextRequest,
 )
@@ -155,6 +158,27 @@ def anchors(city_id: str) -> list[dict]:
         }
         for a in shown.itertuples(index=False)
     ]
+
+
+@app.get("/cities/{city_id}/search", response_model=list[SearchPlaceResult])
+def search_places(city_id: str, q: str = Query(default=""), limit: int = Query(default=8, ge=1, le=20)) -> list[dict]:
+    """Fast local search over districts, kelurahan, kecamatan, campuses, markets, malls, and transit stations."""
+    region = _region(city_id)
+    return _jsonable(engine.search_places(region, query=q, limit=limit))
+
+
+@app.post("/compare-cities", response_model=CompareCitiesResponse)
+def compare_cities_endpoint(body: CompareCitiesRequest) -> dict:
+    """Compare open opportunities and service deserts across all built cities."""
+    regions = get_regions()
+    if not regions:
+        raise HTTPException(404, "No regions loaded.")
+    if body.business_id:
+        any_region = next(iter(regions.values()))
+        _business(any_region, body.business_id)
+    return _jsonable(
+        engine.compare_cities(regions, body.business_id, body.budget_idr, body.profile, city_ids=body.cities)
+    )
 
 
 @app.get("/cities/{city_id}/cells", response_model=CellLayerResponse)

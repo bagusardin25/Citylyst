@@ -253,6 +253,195 @@ async def stream(run: Run) -> AsyncIterator[dict]:
         }
         return
 
+    # ------------------------------------------------------------------ M4: Service Desert (Gurun Layanan)
+    if req.mode == "service_desert":
+        async for ev in run.step(tools.city_profile(region)):
+            yield ev
+        city_profile = run.last
+
+        home = req.home
+        max_km = req.max_distance_km or 3
+        within = (lambda lat, lng: engine.haversine_km(lat, lng, home[1], home[0]) <= max_km) if home else None
+
+        if req.business_id and req.business_id in types:
+            scoped = [req.business_id]
+        else:
+            essentials = [bid for bid in engine.ESSENTIAL_DESERT_TYPES if bid in types]
+            scoped = [
+                bid
+                for bid in essentials
+                if req.budget_idr <= 0 or types[bid]["capital_idr"]["min"] <= req.budget_idr
+            ]
+            if not scoped:
+                scoped = essentials
+
+        pool = []
+        nearest_map: dict[str, int | None] = {}
+        for bid in scoped:
+            cells = engine.service_desert_cells(
+                region,
+                bid,
+                limit=5 if req.business_id else 2,
+                min_sep_km=1.4 if req.business_id else 1.2,
+                within=within,
+            )
+            for cell in cells:
+                item = engine.build_item(region, bid, cell, req.budget_idr, req.profile, home=home)
+                if item:
+                    dist_m = engine.nearest_provider_distance_m(region, bid, cell)
+                    nearest_map[item["id"]] = dist_m
+                    pop = int(round(item["break_even_defaults"]["catchment_population"]))
+                    rad = int(round(item["catchment_radius_m"]))
+                    dist_note = (
+                        f" Nearest mapped one is ~{dist_m / 1000:.1f} km away."
+                        if dist_m and dist_m >= 1000
+                        else (f" Nearest mapped one is ~{dist_m} m away." if dist_m else "")
+                    )
+                    item["risks"] = [
+                        f"Service desert lead: {pop:,} residents within {rad} m with 0 mapped "
+                        f"{types[bid]['short_name'].lower()} providers.{dist_note} "
+                        "Walk the area to verify informal shops.",
+                        *item["risks"],
+                    ]
+                    pool.append(item)
+
+        pool.sort(
+            key=lambda r: (
+                FIT_ORDER[r["user_fit"]["level"]],
+                -(r["break_even_defaults"]["catchment_population"] * max(r["scores"]["expected_count"], 0.5)),
+            )
+        )
+        recommendations = [dict(r, rank=i + 1) for i, r in enumerate(pool[:5])]
+        n_cells = len(next(iter(region.scores.values())))
+        evaluated = n_cells * len(scoped)
+
+        top_desert_pop = (
+            int(round(recommendations[0]["break_even_defaults"]["catchment_population"])) if recommendations else 0
+        )
+        score_spec = tools.Step(
+            "score_locations",
+            f"score_locations(service_desert, {req.business_id or 'essential services'})",
+            lambda: {
+                "summary": (
+                    f"{len(recommendations)} populated service-desert zones found · "
+                    f"top: {recommendations[0]['area_name']} ({top_desert_pop:,} residents, 0 mapped)"
+                    if recommendations
+                    else f"{evaluated:,} cell × service pairs checked · no zero-supply desert matched filters"
+                ),
+                "raw_output": {
+                    "filters": {
+                        "mode": "service_desert",
+                        "business_id": req.business_id or "essential dispersed services",
+                        "budget_idr": req.budget_idr,
+                        "home": home,
+                        "max_distance_km": max_km if home else None,
+                        "rule": "existing_count == 0 and populated catchment (anti-commercial-hub bias)",
+                    },
+                    "evaluated_pairs": evaluated,
+                    "top": [
+                        {
+                            "rank": r["rank"],
+                            "business_id": r["business_id"],
+                            "area_name": r["area_name"],
+                            "h3_index": r["h3_index"],
+                            "underserved_residents": int(round(r["break_even_defaults"]["catchment_population"])),
+                            "nearest_mapped_provider_m": nearest_map.get(r["id"]),
+                            "expected_count": r["scores"]["expected_count"],
+                            "existing_count": 0,
+                            "gap": r["scores"]["gap"],
+                            "feasibility": r["scores"]["feasibility"],
+                            "confidence": r["confidence"]["level"],
+                        }
+                        for r in recommendations
+                    ],
+                },
+                "map_action": (
+                    {
+                        "type": "highlight_cells",
+                        "h3_cells": [r["h3_index"] for r in recommendations],
+                        "business_id": recommendations[0]["business_id"],
+                    }
+                    if recommendations
+                    else None
+                ),
+            },
+        )
+        async for ev in run.step(score_spec):
+            yield ev
+        score_step = run.last
+
+        if not recommendations:
+            yield {
+                "type": "result",
+                "data": {
+                    **run.base_result(),
+                    "heatmap_business_id": req.business_id,
+                    "recommendations": [],
+                    "avoid": [],
+                    "synthesis": None,
+                    "empty": {
+                        "reason": "No populated zero-supply service desert matched your filters.",
+                        "suggestions": [
+                            "Try 'All essential services' instead of a single category.",
+                            "Widen or remove your distance-from-home pin.",
+                        ],
+                    },
+                },
+            }
+            return
+
+        top = recommendations[0]
+        async for ev in run.step(tools.similar_areas(top)):
+            yield ev
+        similar = run.last
+        async for ev in run.step(tools.demand(region, top["h3_index"])):
+            yield ev
+        demand_step = run.last
+        async for ev in run.step(tools.permit(top)):
+            yield ev
+        permit = run.last
+        async for ev in run.step(tools.break_even(top)):
+            yield ev
+        break_even = run.last
+
+        pop_top = int(round(top["break_even_defaults"]["catchment_population"]))
+        rad_top = int(round(top["catchment_radius_m"]))
+        nearest_m = nearest_map.get(top["id"])
+        nearest_clause = (
+            f" (nearest mapped provider is about {nearest_m / 1000:.1f} km away)"
+            if nearest_m and nearest_m >= 1000
+            else (f" (nearest mapped provider is about {nearest_m} m away)" if nearest_m else "")
+        )
+        per_day = required_customers_per_day(top["break_even_defaults"])
+        parts_text = [
+            (
+                f"The most underserved zone is {top['area_name']} for {top['business_name'].lower()}: "
+                f"{pop_top:,} residents live within {rad_top} m with 0 mapped providers{nearest_clause}, "
+                f"while similar areas average {top['comparable_areas']['peer_avg_existing']:.1f}.",
+                score_step,
+            ),
+            (_break_even_sentence(top, per_day), break_even),
+            (
+                f"Licensing is {top['permit']['license_summary'].split(' — ')[0].lower()}; "
+                "open maps under-count home-based shops, so walk the neighborhood and check RDTR zoning on GISTARU.",
+                permit,
+            ),
+        ]
+        if not region.is_ready:
+            parts_text.insert(0, (_limited_sentence(run), city_profile))
+        _ = (similar, demand_step)
+        yield {
+            "type": "result",
+            "data": {
+                **run.base_result(),
+                "heatmap_business_id": top["business_id"],
+                "recommendations": recommendations,
+                "avoid": [],
+                "synthesis": synthesis(parts_text),
+            },
+        }
+        return
+
     # ------------------------------------------------------------------ M1 / M2: city-wide
     async for ev in run.step(tools.city_profile(region)):
         yield ev

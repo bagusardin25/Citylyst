@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 LngLat = tuple[float, float]
-AppMode = Literal["recommend", "inspect_point", "find_location"]
+AppMode = Literal["recommend", "inspect_point", "find_location", "service_desert"]
 CompetitionPattern = Literal["dispersed", "clustered"]
 UserFitLevel = Literal["good_fit", "conditional_fit", "low_fit"]
 ConfidenceLevel = Literal["high", "medium", "low"]
@@ -28,6 +28,7 @@ AgentToolName = Literal[
     "inspect_area_by_name",
     "alternatives_at_cell",
     "simulate_what_if",
+    "compare_cities",
 ]
 ZoningCheck = Literal["unchecked", "allowed", "restricted"]
 CalibrationVerdict = Literal["go", "caution", "reconsider"]
@@ -452,3 +453,52 @@ class AgentDiscussRequest(BaseModel):
     history: list[DiscussionTurn] = []
     recommendations: list[DiscussionRecommendationRef] = []
     selected: DiscussionSelectedSpot | None = None
+
+
+# ------------------------------------------------------------------ Location search & cross-city benchmark
+class SearchPlaceResult(BaseModel):
+    id: str
+    name: str
+    kind: str
+    subtitle: str
+    position: LngLat
+    h3_index: str | None = None
+
+
+class CompareCitiesRequest(BaseModel):
+    business_id: str | None = None
+    budget_idr: float = 50_000_000
+    profile: UserProfile = UserProfile()
+    cities: list[str] | None = None
+
+
+class CityBenchmarkLead(BaseModel):
+    business_id: str
+    business_name: str
+    area_name: str
+    h3_index: str
+    feasibility: float
+    expected_count: float
+    existing_count: int
+    gap: float
+    ranked_gap: float
+    required_customers_per_day: int
+
+
+class CityBenchmarkRow(BaseModel):
+    city_id: str
+    city_name: str
+    readiness: Literal["ready", "limited_data"]
+    population: int
+    cell_count: int
+    open_cells: int
+    desert_cells: int
+    top_lead: CityBenchmarkLead | None = None
+
+
+class CompareCitiesResponse(BaseModel):
+    budget_idr: float
+    business_id: str | None = None
+    ranking_basis: RankingBasis
+    cities: list[CityBenchmarkRow]
+    note: str
