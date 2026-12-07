@@ -56,6 +56,16 @@ def test_income_rent_and_ranges_are_not_the_budget():
     assert money_mentions(normalize("maks 3 km, balik modal 12 bulan")) == []
 
 
+def test_small_m_shorthand_is_million_for_monthly_amounts():
+    # "Rp1,5M" as a budget is miliar, but nobody pays miliar in monthly rent or targets it as monthly income.
+    money = parse_money(normalize("Set capital to Rp40M and rent Rp4M a month"))
+    assert money["budget_idr"] == 40e6
+    assert money["rent_idr"] == 4e6
+    assert parse_money(normalize("sewa Rp3M sebulan"))["rent_idr"] == 3e6
+    assert parse_money(normalize("target income Rp2M a month"))["income_idr"] == 2e6
+    assert parse_money(normalize("modal 1,5M"))["budget_idr"] == 1.5e9
+
+
 def test_the_three_sentences_from_the_brief():
     lumajang = parse("Saya punya dana 20 juta, kira-kira cocok bangun usaha apa ya di kota saya, Lumajang?")
     assert (lumajang["city_id"], lumajang["city_source"], lumajang["budget_idr"]) == ("lumajang", "text", 20e6)

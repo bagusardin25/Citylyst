@@ -145,7 +145,11 @@ def money_mentions(text: str) -> list[dict]:
         amount = _scale_value(value, unit, has_currency)
         if amount is None:
             continue
-        found.append({"value": amount, "start": m.start(), "end": m.end()})
+        mention = {"value": amount, "start": m.start(), "end": m.end()}
+        if unit == "m" and value < 5:
+            # Read as miliar above; a monthly amount (rent, income) may still mean million, see parse_money.
+            mention["million_reading"] = value * 1e6
+        found.append(mention)
 
     tokens = list(re.finditer(r"[a-z]+", text))
     i = 0
@@ -232,9 +236,10 @@ def parse_money(text: str) -> dict:
                         budget_range = (lo, hi)
                         budget = hi
         elif kind == "income" and income is None:
-            income = m["value"]
+            income = m.get("million_reading", m["value"])
         elif kind == "rent" and rent is None:
-            rent = m["value"]
+            # "rent Rp4M a month" is Rp4 million: a micro business never pays miliar in monthly rent.
+            rent = m.get("million_reading", m["value"])
     # "30-50 juta" with the unit only after the second number: the first is a bare digit, not a mention
     if budget is not None and budget_range is None:
         bare = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:-|–|sampai|hingga|s/d)\s*(\d+(?:[.,]\d+)?)\s*(juta|jt|miliar|milyar)", text)

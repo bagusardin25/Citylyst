@@ -156,6 +156,13 @@ def test_discuss_competitor_analysis_with_rank_reference(client, spots):
         ("margin 45% lalu balik modal 2 tahun", {"gross_margin_pct": 45, "payback_months": 24}, [], [], False),
         ("sesuaikan strategi untuk usaha sampingan", {}, ["strategy"], [], True),
         ("set capital to Rp80M and remove the roadmap", {"initial_capital_idr": 80_000_000}, [], ["roadmap"], False),
+        (
+            "Set capital to Rp40M and rent Rp4M a month",
+            {"initial_capital_idr": 40_000_000, "monthly_rent_idr": 4_000_000},
+            [],
+            [],
+            False,
+        ),
     ],
 )
 def test_read_instruction(text, overrides, show, hide, strategy):
