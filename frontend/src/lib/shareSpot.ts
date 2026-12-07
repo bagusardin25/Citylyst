@@ -1,4 +1,4 @@
-import type { BreakEvenOverrides, CapitalAllocationOverrides, FieldFindings, ZoningCheck } from "@/types/citylyst";
+import type { BreakEvenOverrides, CapitalAllocationOverrides, FieldFindings, Locale, ZoningCheck } from "@/types/citylyst";
 
 export interface ShareSpotPayload {
   v: 1;
@@ -170,10 +170,15 @@ export function buildWhatsAppShareUrl(
     customersPerDay: number;
     verdictLabel?: string;
   },
+  locale: Locale = "en",
 ): string {
-  const verdictLine = meta.verdictLabel ? `\nStatus cek lapangan: ${meta.verdictLabel}` : "";
   const message =
-    `Cek peluang usaha di Citylyst: ${meta.businessName} di ${meta.areaName}, ${meta.cityLabel} ` +
-    `(target balik modal ~${meta.customersPerDay} pelanggan/hari).${verdictLine}\n${shareUrl}`;
+    locale === "id"
+      ? `Cek peluang usaha di Citylyst: ${meta.businessName} di ${meta.areaName}, ${meta.cityLabel} ` +
+        `(target balik modal ~${meta.customersPerDay} pelanggan/hari).` +
+        `${meta.verdictLabel ? `\nStatus cek lapangan: ${meta.verdictLabel}` : ""}\n${shareUrl}`
+      : `Check this business spot on Citylyst: ${meta.businessName} in ${meta.areaName}, ${meta.cityLabel} ` +
+        `(break-even target ~${meta.customersPerDay} customers/day).` +
+        `${meta.verdictLabel ? `\nField check status: ${meta.verdictLabel}` : ""}\n${shareUrl}`;
   return `https://wa.me/?text=${encodeURIComponent(message)}`;
 }

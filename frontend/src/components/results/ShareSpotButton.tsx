@@ -32,7 +32,7 @@ export function ShareSpotButton({
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  const { t, bi, bizName } = useI18n();
+  const { locale, t, bi, bizName } = useI18n();
 
   const city = cityId ?? currentCity();
   const spotKey = spotStorageKey(city, item.id);
@@ -69,14 +69,25 @@ export function ShareSpotButton({
       findings?.actual_monthly_rent_idr,
     );
     const perDay = Math.ceil(requiredCustomers(effectiveBe).perDay);
-    const cal = hasFieldChanges(findings) && findings ? computeCalibration(item, findings, overrides, runBasis) : null;
-    const whatsappUrl = buildWhatsAppShareUrl(shareUrl, {
-      businessName: bizName(item.business_id, item.business_name),
-      areaName: item.area_name,
-      cityLabel: cityMeta(city).label,
-      customersPerDay: perDay,
-      verdictLabel: cal ? cal.verdict.toUpperCase() : undefined,
-    });
+    const cal = hasFieldChanges(findings) && findings ? computeCalibration(item, findings, overrides, runBasis, locale) : null;
+    const verdictLabel = cal
+      ? cal.verdict === "go"
+        ? bi("GO AHEAD", "LAYAK LANJUT")
+        : cal.verdict === "reconsider"
+          ? bi("RECONSIDER", "PERTIMBANGKAN ULANG")
+          : bi("CAUTION", "PERLU HATI-HATI")
+      : undefined;
+    const whatsappUrl = buildWhatsAppShareUrl(
+      shareUrl,
+      {
+        businessName: bizName(item.business_id, item.business_name),
+        areaName: item.area_name,
+        cityLabel: cityMeta(city).label,
+        customersPerDay: perDay,
+        verdictLabel,
+      },
+      locale,
+    );
     return { shareUrl, whatsappUrl };
   }
 

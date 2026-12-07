@@ -5,6 +5,20 @@
 # Artefacts come from one of two places:
 #   1. data/processed/<region>/api/ in the build context (local `docker build`, `railway up --no-gitignore`)
 #   2. CITYLYST_ARTIFACTS_URL at startup (a tarball from scripts/package_artifacts.py)
+
+# Artefact stage: keep only the api/ folders that carry a manifest. Railway's builder accepts cache mounts
+# only, so the build context comes in by COPY rather than a bind mount. `data*` matches nothing when the
+# context has no data/ folder; pyproject.toml keeps the COPY valid then, and /out stays empty.
+FROM python:3.12-slim AS artifacts
+COPY pyproject.toml data* /ctx/
+RUN mkdir -p /out; \
+    for api in /ctx/processed/*/api; do \
+      [ -f "$api/manifest.json" ] || continue; \
+      region=$(basename "$(dirname "$api")"); \
+      mkdir -p "/out/$region" && cp -r "$api" "/out/$region/"; \
+    done; \
+    ls /out
+
 FROM python:3.12-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.11 /uv /uvx /bin/
@@ -25,16 +39,8 @@ COPY pipeline ./pipeline
 COPY configs ./configs
 RUN uv sync --frozen --no-default-groups
 
-# Bundle artefacts when the build context has them; keep only the api/ folders.
-RUN --mount=type=bind,source=.,target=/ctx \
-    if [ -d /ctx/data/processed ]; then \
-      for api in /ctx/data/processed/*/api; do \
-        [ -f "$api/manifest.json" ] || continue; \
-        region=$(basename "$(dirname "$api")"); \
-        mkdir -p "/app/data/processed/$region" && cp -r "$api" "/app/data/processed/$region/"; \
-      done; \
-    fi; \
-    mkdir -p /app/data/processed; ls /app/data/processed
+# Bundled artefacts (possibly none; see the artifacts stage).
+COPY --from=artifacts /out /app/data/processed
 
 RUN useradd --create-home --uid 1000 citylyst && chown -R citylyst /app/data
 USER citylyst

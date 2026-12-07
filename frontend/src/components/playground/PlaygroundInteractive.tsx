@@ -3,43 +3,55 @@
 import { useState } from "react";
 import { Button, Chip, MonoLabel } from "@/components/blueprint/primitives";
 import { playSfx, type SfxName } from "@/lib/sound/sfx";
+import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
-
-const SOUNDS: { name: SfxName; label: string; note: string }[] = [
-  { name: "tick", label: "tick", note: "select a hexagon or tab" },
-  { name: "step", label: "step", note: "an agent step completes" },
-  { name: "ready", label: "ready", note: "ranking is ready" },
-];
 
 export function PlaygroundInteractive() {
   const sfxEnabled = useWorkspaceStore((s) => s.sfxEnabled);
-  const [chips, setChips] = useState<string[]>(["Part-time"]);
+  const { bi } = useI18n();
+  const [chips, setChips] = useState<string[]>(["part_time"]);
   const [value, setValue] = useState(40);
+
+  const chipOptions = [
+    { id: "full_time", label: bi("Full-time", "Penuh waktu") },
+    { id: "part_time", label: bi("Part-time", "Paruh waktu") },
+    { id: "passive", label: bi("Passive", "Pasif") },
+  ];
+
+  const sounds: { name: SfxName; label: string; note: string }[] = [
+    { name: "tick", label: "tick", note: bi("select a hexagon or tab", "pilih heksagon atau tab") },
+    { name: "step", label: "step", note: bi("an agent step completes", "satu langkah agen selesai") },
+    { name: "ready", label: "ready", note: bi("ranking is ready", "peringkat siap ditampilkan") },
+  ];
 
   return (
     <div className="mt-4 grid gap-4 md:grid-cols-3">
       <div className="border border-hairline bg-surface p-3">
-        <MonoLabel>Chips</MonoLabel>
+        <MonoLabel>{bi("Chips", "Pilihan (Chip)")}</MonoLabel>
         <div className="mt-2 flex flex-wrap gap-1.5">
-          {["Full-time", "Part-time", "Passive"].map((label) => (
+          {chipOptions.map((opt) => (
             <Chip
-              key={label}
-              pressed={chips.includes(label)}
-              onClick={() => setChips((current) => (current.includes(label) ? current.filter((c) => c !== label) : [...current, label]))}
+              key={opt.id}
+              pressed={chips.includes(opt.id)}
+              onClick={() =>
+                setChips((current) =>
+                  current.includes(opt.id) ? current.filter((c) => c !== opt.id) : [...current, opt.id],
+                )
+              }
             >
-              {label}
+              {opt.label}
             </Chip>
           ))}
         </div>
       </div>
       <div className="border border-hairline bg-surface p-3">
         <div className="flex items-baseline justify-between">
-          <MonoLabel as="label">Range slider</MonoLabel>
+          <MonoLabel as="label">{bi("Range slider", "Penggeser nilai")}</MonoLabel>
           <span className="font-mono text-[12px]">{value}%</span>
         </div>
         <input
           type="range"
-          aria-label="Sample range"
+          aria-label={bi("Sample range", "Contoh penggeser")}
           min={0}
           max={100}
           value={value}
@@ -49,9 +61,14 @@ export function PlaygroundInteractive() {
         />
       </div>
       <div className="border border-hairline bg-surface p-3">
-        <MonoLabel>Micro-sounds · {sfxEnabled ? "on" : "off — enable SFX in the top bar"}</MonoLabel>
+        <MonoLabel>
+          {bi("Micro-sounds", "Suara mikro")} ·{" "}
+          {sfxEnabled
+            ? bi("on", "nyala")
+            : bi("off — enable SFX in the top bar", "mati — aktifkan suara di bilah atas")}
+        </MonoLabel>
         <div className="mt-2 flex flex-wrap gap-1.5">
-          {SOUNDS.map((sound) => (
+          {sounds.map((sound) => (
             <Button
               key={sound.name}
               size="sm"

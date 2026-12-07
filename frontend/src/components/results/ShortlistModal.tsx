@@ -143,6 +143,7 @@ export function ShortlistModal() {
                             findings ?? EMPTY_FIELD_FINDINGS,
                             overrides,
                             entry.rankingBasis,
+                            locale,
                           )
                         : null;
                       const basis = effectiveBasis(entry.item, entry.rankingBasis);

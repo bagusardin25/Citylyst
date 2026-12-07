@@ -91,3 +91,28 @@ def test_discuss_endpoint_respects_id_locale():
     msg = messages[0]
     assert prompts.text_language(msg["text"]) == "Indonesian"
     assert any("?" in s or "Uji" in s or "Bandingkan" in s for s in msg["suggested_prompts"])
+
+
+def test_agent_run_template_respects_id_locale(monkeypatch):
+    monkeypatch.setattr("app.agent.orchestrator.get_llm", lambda: None)
+    res = client.post(
+        "/agent/run",
+        json={
+            "mode": "recommend",
+            "city": "surabaya",
+            "budget_idr": 50_000_000,
+            "locale": "id",
+        },
+    )
+    assert res.status_code == 200
+    events = [
+        json.loads(line[6:])
+        for line in res.text.splitlines()
+        if line.startswith("data: ")
+    ]
+    results = [e for e in events if "recommendations" in e]
+    assert len(results) == 1
+    syn = results[0]["synthesis"]
+    assert syn is not None
+    assert syn["origin"] == "template"
+    assert prompts.text_language(syn["text"]) == "Indonesian"

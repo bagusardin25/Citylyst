@@ -3,6 +3,7 @@
 import { ArrowUpRight, MapPinOff } from "lucide-react";
 import { cx } from "@/components/blueprint/primitives";
 import { IS_FIXTURE } from "@/lib/api/client";
+import { localizeLicenseSummary, localizeSpecialRequirement } from "@/lib/i18nData";
 import { useI18n } from "@/lib/useI18n";
 import type { PermitRiskLevel, RecommendationItem, ZoningStatus } from "@/types/citylyst";
 
@@ -93,7 +94,9 @@ export function PermitCard({ permit }: { permit: RecommendationItem["permit"] })
             <span key={step} className={cx("h-1.5", step <= risk.step ? "bg-ink" : "bg-subtle")} />
           ))}
         </div>
-        <p className="mt-1.5 text-[12.5px] leading-snug text-ink-2">{permit.license_summary}</p>
+        <p className="mt-1.5 text-[12.5px] leading-snug text-ink-2">
+          {localizeLicenseSummary(permit.license_summary, permit.risk_level, locale)}
+        </p>
         <p className="mt-0.5 text-[11.5px] leading-snug text-ink-3">
           {bi(
             "OSS-RBA is the national risk-based online licensing system. NIB is the business ID number it issues.",
@@ -110,7 +113,7 @@ export function PermitCard({ permit }: { permit: RecommendationItem["permit"] })
               <li key={requirement.text} className="flex gap-1.5 text-[12.5px] leading-snug text-ink-2">
                 <span aria-hidden className="mt-[7px] size-1 shrink-0 bg-warn" />
                 <span>
-                  {requirement.text}
+                  {localizeSpecialRequirement(requirement.text, locale)}
                   {requirement.source_url && (
                     <>
                       {" "}

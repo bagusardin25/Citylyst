@@ -99,7 +99,10 @@ export function MonoLabel({
 
 /* ----------------------------------------------------------------- Badges */
 
-const FIT_META: Record<UserFitLevel, { label: string; compactLabel: string; className: string; dot: string; tip: string }> = {
+const FIT_META: Record<
+  UserFitLevel,
+  { label: string; compactLabel: string; className: string; dot: string; tip: string; tipId: string }
+> = {
   good_fit: {
     label: "Great fit for you",
     compactLabel: "Great fit",
@@ -107,6 +110,7 @@ const FIT_META: Record<UserFitLevel, { label: string; compactLabel: string; clas
     dot: "bg-fit",
     // Not "matches your experience": many types need no particular skill, so nothing was matched.
     tip: "Fits your budget, and nothing in your profile works against it.",
+    tipId: "Sesuai dengan modalmu, dan tidak ada kendala pada profilmu.",
   },
   conditional_fit: {
     label: "Fit with conditions",
@@ -114,6 +118,7 @@ const FIT_META: Record<UserFitLevel, { label: string; compactLabel: string; clas
     className: "border-warn/50 text-warn-text",
     dot: "bg-warn",
     tip: "Viable with extra steps, staff, or a specific licence.",
+    tipId: "Layak dijalankan dengan langkah tambahan, tenaga kerja, atau izin khusus.",
   },
   low_fit: {
     label: "Tougher fit",
@@ -121,6 +126,7 @@ const FIT_META: Record<UserFitLevel, { label: string; compactLabel: string; clas
     className: "border-avoid/40 text-avoid",
     dot: "bg-avoid",
     tip: "Does not match your stated budget, time, or risk comfort.",
+    tipId: "Kurang sesuai dengan modal, waktu, atau toleransi risiko yang dipilih.",
   },
 };
 
@@ -129,6 +135,7 @@ const BUDGET_ONLY_FIT = {
   label: "Fits your budget",
   compactLabel: "Fits budget",
   tip: "Only your budget was checked. Add your time, risk and skills for a personal fit check.",
+  tipId: "Baru modal yang dicek. Tambahkan waktu, risiko, dan keahlian untuk cek kecocokan personal.",
 };
 
 export function BadgeFit({
@@ -146,7 +153,7 @@ export function BadgeFit({
   const label = locale === "id" ? localizeFitLabel(level, basis, "id") : compact ? meta.compactLabel : meta.label;
   return (
     <span
-      title={meta.tip}
+      title={locale === "id" ? meta.tipId : meta.tip}
       className={cx(
         "mono-label inline-flex items-center gap-1.5 rounded-bp border bg-surface whitespace-nowrap",
         compact ? "px-1.5 py-0.5" : "px-2 py-1",
@@ -161,7 +168,7 @@ export function BadgeFit({
 
 const CONFIDENCE_META: Record<
   ConfidenceLevel,
-  { label: string; compactLabel: string; className: string; bars: number; tip: string }
+  { label: string; compactLabel: string; className: string; bars: number; tip: string; tipId: string }
 > = {
   high: {
     label: "High data confidence",
@@ -169,6 +176,7 @@ const CONFIDENCE_META: Record<
     className: "border-fit/40 text-fit",
     bars: 3,
     tip: "Open maps cover this area well.",
+    tipId: "Peta data terbuka mencakup area ini dengan baik.",
   },
   medium: {
     label: "Medium data confidence",
@@ -176,6 +184,7 @@ const CONFIDENCE_META: Record<
     className: "border-warn/50 text-warn-text",
     bars: 2,
     tip: "Moderate map coverage — verify nearby shops on foot.",
+    tipId: "Cakupan peta cukup — tetap cek usaha sekitar secara langsung.",
   },
   low: {
     label: "Low data confidence",
@@ -183,6 +192,7 @@ const CONFIDENCE_META: Record<
     className: "border-avoid/40 text-avoid",
     bars: 1,
     tip: "Sparse public mapping here — check the street yourself before deciding.",
+    tipId: "Pemetaan publik di sini masih tipis — survei jalanan secara langsung sebelum memutuskan.",
   },
 };
 
@@ -199,7 +209,7 @@ export function BadgeConfidence({
   const label = locale === "id" ? localizeConfidenceLabel(level, "id") : compact ? meta.compactLabel : meta.label;
   return (
     <span
-      title={meta.tip}
+      title={locale === "id" ? meta.tipId : meta.tip}
       className={cx(
         "mono-label inline-flex items-center gap-1.5 rounded-bp border bg-surface whitespace-nowrap",
         compact ? "px-1.5 py-0.5" : "px-2 py-1",
@@ -237,6 +247,7 @@ export function SourceTag({
 }) {
   const isAssumption = source === "assumption";
   const isUserAdjusted = source === "user adjusted";
+  const isFieldVerified = source === "field verified";
   // Values the person gave in their profile ("your budget", "your target", "your own premises").
   const isYours = source.startsWith("your ");
   const isUnset = source === "not set";
@@ -249,26 +260,32 @@ export function SourceTag({
         "mono-label inline-flex min-w-0 max-w-full items-center rounded-bp border px-1.5 py-0.5 whitespace-nowrap",
         isAssumption
           ? "border-dashed border-warn/70 text-warn-text"
-          : "border-hairline bg-subtle text-ink-3",
+          : isFieldVerified
+            ? "border-fit/50 bg-fit/10 text-fit"
+            : "border-hairline bg-subtle text-ink-3",
       )}
       title={
         isAssumption
           ? isId
             ? "Perkiraan yang bisa kamu ubah sendiri"
             : "Editable estimate, not sourced data"
-          : isUserAdjusted
+          : isFieldVerified
             ? isId
-              ? "Diubah langsung oleh kamu"
-              : "Adjusted by you"
-            : isYours
+              ? "Diverifikasi langsung dari survei lapangan"
+              : "Verified directly from field survey"
+            : isUserAdjusted
               ? isId
-                ? `Dari profilmu: ${source.slice(5)}`
-                : `From your profile: ${source.slice(5)}`
-              : isUnset
+                ? "Diubah langsung oleh kamu"
+                : "Adjusted by you"
+              : isYours
                 ? isId
-                  ? "Belum diatur di profil"
-                  : "Not set in your profile"
-                : `${isId ? "Sumber" : "Source"}: ${source}`
+                  ? `Dari profilmu: ${source.slice(5)}`
+                  : `From your profile: ${source.slice(5)}`
+                : isUnset
+                  ? isId
+                    ? "Belum diatur di profil"
+                    : "Not set in your profile"
+                  : `${isId ? "Sumber" : "Source"}: ${source}`
       }
     >
       <span className="truncate">
@@ -276,19 +293,23 @@ export function SourceTag({
           ? isId
             ? "Perkiraan"
             : "Estimate"
-          : isUserAdjusted
+          : isFieldVerified
             ? isId
-              ? "Diubah"
-              : "Edited"
-            : isYours
+              ? "Survei"
+              : "Surveyed"
+            : isUserAdjusted
               ? isId
-                ? "Kamu"
-                : "You"
-              : isUnset
+                ? "Diubah"
+                : "Edited"
+              : isYours
                 ? isId
-                  ? "Belum diatur"
-                  : "Not set"
-                : `${isId ? "Sumber" : "Src"}: ${source}${asOf ? ` · ${asOf}` : ""}`}
+                  ? "Kamu"
+                  : "You"
+                : isUnset
+                  ? isId
+                    ? "Belum diatur"
+                    : "Not set"
+                  : `${isId ? "Sumber" : "Src"}: ${source}${asOf ? ` · ${asOf}` : ""}`}
       </span>
     </span>
   );

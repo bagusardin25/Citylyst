@@ -138,4 +138,23 @@ describe("ground-truth field calibration", () => {
     assert.ok(phases[1].steps.some((s) => s.includes("Wastewater")));
     assert.ok(phases[2].steps.some((s) => s.includes("36 customers/day")));
   });
+
+  test("calibration and launch roadmap support Indonesian locale", () => {
+    const spot = makeSpot();
+    const calId = computeCalibration(
+      spot,
+      { ...EMPTY_FIELD_FINDINGS, zoning_check: "allowed" },
+      undefined,
+      "median",
+      "id",
+    );
+    assert.equal(calId.verdict, "go");
+    assert.match(calId.verdict_label, /Layak Lanjut/i);
+    assert.match(calId.synthesis.text, /Hasil kalibrasi lapangan/i);
+
+    const phasesId = buildLaunchRoadmap(spot, 36, calId, "id");
+    assert.equal(phasesId[0].window, "Hari 1–7");
+    assert.ok(phasesId[1].steps.some((s) => s.includes("Air limbah")));
+    assert.ok(phasesId[2].steps.some((s) => s.includes("36 pelanggan/hari")));
+  });
 });

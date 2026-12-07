@@ -6,6 +6,7 @@ import { AlertTriangle, Check, ChevronDown, ChevronRight, Cpu, RotateCcw, Shield
 import { Button, MonoLabel, cx } from "@/components/blueprint/primitives";
 import { IS_FIXTURE } from "@/lib/api/client";
 import { formatDuration } from "@/lib/format";
+import { localizeStepSummary } from "@/lib/i18nData";
 import { formatModelBadge } from "@/lib/llmDisplay";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
@@ -202,7 +203,7 @@ function StepRow({ step, last }: { step: AgentStepEvent; last: boolean }) {
             !open && "truncate",
           )}
         >
-          {step.status === "running" ? bi("Checking…", "Sedang mengecek…") : (step.summary ?? "")}
+          {step.status === "running" ? bi("Checking…", "Sedang mengecek…") : localizeStepSummary(step.summary, locale)}
         </span>
       </button>
       <AnimatePresence initial={false}>

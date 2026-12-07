@@ -3,7 +3,7 @@ import type { Basemap } from "@/components/map/BlueprintMap";
 import { ApiError, api } from "@/lib/api/client";
 import { EMPTY_FIELD_FINDINGS, spotStorageKey } from "@/lib/calibration";
 import { cityMeta, currentCity } from "@/lib/city";
-import { loadSavedLocale, mrAQueryForLocale, saveLocale } from "@/lib/i18n";
+import { loadSavedLocale, localizeBusinessName, mrAQueryForLocale, saveLocale } from "@/lib/i18n";
 import { expandFieldFindings, type ShareSpotPayload } from "@/lib/shareSpot";
 import { playSfx, setSfxEnabled } from "@/lib/sound/sfx";
 import type {
@@ -332,7 +332,13 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       );
       // A stream that ends without a result or an error is still a failure.
       if (!local.signal.aborted && get().runStatus === "running") {
-        set({ runStatus: "error", runError: "The agent stopped before returning a result." });
+        set({
+          runStatus: "error",
+          runError:
+            get().locale === "id"
+              ? "Agen berhenti sebelum mengembalikan hasil."
+              : "The agent stopped before returning a result.",
+        });
       }
     } catch (error) {
       if (local.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) return;
@@ -341,7 +347,9 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         runError:
           error instanceof ApiError
             ? error.message
-            : "Something went wrong while running the analysis. Your map and inputs are untouched.",
+            : get().locale === "id"
+              ? "Terjadi kendala saat menjalankan analisis. Peta dan pengaturanmu tidak berubah."
+              : "Something went wrong while running the analysis. Your map and inputs are untouched.",
       });
     }
   }
@@ -597,7 +605,12 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
           if (businessOverride) get().flyTo(item.centroid, 14.4, 15);
         }
       } catch {
-        set({ notice: "Could not load that neighborhood. Try again." });
+        set({
+          notice:
+            get().locale === "id"
+              ? "Gagal memuat rincian lingkungan tersebut. Coba lagi."
+              : "Could not load that neighborhood. Try again.",
+        });
       } finally {
         set({ selecting: false });
       }
@@ -683,11 +696,18 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
           profile: get().profile,
         });
         if (!item) {
-          set({ notice: "That shared spot could not be found in this city." });
+          set({
+            notice:
+              get().locale === "id"
+                ? "Lokasi yang dibagikan tidak ditemukan di kota ini."
+                : "That shared spot could not be found in this city.",
+          });
           return;
         }
         const spotKey = spotStorageKey(city, item.id);
         const expandedField = expandFieldFindings(payload.ff);
+        const loc = get().locale;
+        const bizLabel = localizeBusinessName(item.business_id, item.business_name, loc);
         set((state) => ({
           selected: item,
           inspectorTab: expandedField ? "verify" : "overview",
@@ -701,12 +721,20 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
           fieldFindings: expandedField
             ? { ...state.fieldFindings, [spotKey]: expandedField }
             : state.fieldFindings,
-          notice: `Opened shared analysis for ${item.business_name} in ${item.area_name}${expandedField ? " (includes sender's field verification)" : ""}.`,
+          notice:
+            loc === "id"
+              ? `Membuka analisis bersama untuk ${bizLabel} di ${item.area_name}${expandedField ? " (termasuk catatan survei pengirim)" : ""}.`
+              : `Opened shared analysis for ${bizLabel} in ${item.area_name}${expandedField ? " (includes sender's field verification)" : ""}.`,
         }));
         persistCurrent();
         get().flyTo(item.centroid, 14.4, 15);
       } catch {
-        set({ notice: "Could not load the shared spot link. Try again." });
+        set({
+          notice:
+            get().locale === "id"
+              ? "Gagal memuat tautan lokasi bersama. Coba lagi."
+              : "Could not load the shared spot link. Try again.",
+        });
       } finally {
         set({ selecting: false });
       }
@@ -760,11 +788,16 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       const city = currentCity();
       const key = spotStorageKey(city, item.id);
       const exists = get().shortlist.some((e) => e.spotKey === key);
+      const loc = get().locale;
+      const bizLabel = localizeBusinessName(item.business_id, item.business_name, loc);
       playSfx("tick");
       if (exists) {
         set((state) => ({
           shortlist: state.shortlist.filter((e) => e.spotKey !== key),
-          notice: `Removed ${item.business_name} · ${item.area_name} from shortlist.`,
+          notice:
+            loc === "id"
+              ? `${bizLabel} · ${item.area_name} dihapus dari daftar tersimpan.`
+              : `Removed ${bizLabel} · ${item.area_name} from shortlist.`,
         }));
       } else {
         const entry: ShortlistEntry = {
@@ -777,7 +810,10 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         };
         set((state) => ({
           shortlist: [entry, ...state.shortlist].slice(0, 6),
-          notice: `Saved ${item.business_name} · ${item.area_name} to shortlist.`,
+          notice:
+            loc === "id"
+              ? `${bizLabel} · ${item.area_name} disimpan ke daftar tersimpan.`
+              : `Saved ${bizLabel} · ${item.area_name} to shortlist.`,
         }));
       }
       persistCurrent();
@@ -913,7 +949,10 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         if (!local.signal.aborted && !receivedMessage && get().discussionStatus === "streaming") {
           set({
             discussionStatus: "error",
-            discussionError: "The advisor stopped before answering. Try asking again.",
+            discussionError:
+              get().locale === "id"
+                ? "Penasihat AI berhenti sebelum menjawab. Silakan tanyakan lagi."
+                : "The advisor stopped before answering. Try asking again.",
             discussionLiveSteps: [],
           });
         }
@@ -922,7 +961,11 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         set({
           discussionStatus: "error",
           discussionError:
-            error instanceof ApiError ? error.message : "Could not reach the advisor right now. Try again.",
+            error instanceof ApiError
+              ? error.message
+              : get().locale === "id"
+                ? "Tidak dapat menghubungi penasihat AI saat ini. Coba lagi."
+                : "Could not reach the advisor right now. Try again.",
           discussionLiveSteps: [],
         });
       }

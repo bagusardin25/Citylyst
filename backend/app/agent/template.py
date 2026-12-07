@@ -13,9 +13,18 @@ from collections.abc import AsyncIterator
 import h3
 
 from app import engine
-from app.agent import tools
+from app.agent import prompts, tools
 from app.agent.run import Run
 from app.engine import FIT_ORDER, fmt_idr, fmt_signed, required_customers_per_day
+
+_RISK_ID = {"low": "rendah", "medium": "seimbang", "high": "tinggi"}
+_LICENSE_RISK_ID = {
+    "low": "risiko rendah",
+    "medium_low": "risiko menengah rendah",
+    "medium_high": "risiko menengah tinggi",
+    "high": "risiko tinggi",
+}
+_GAP_LABEL_ID = {"mean": "ruang buka", "median": "celah median", "conservative": "celah aman"}
 
 
 def synthesis(parts: list[tuple[str, dict | None]]) -> dict:
@@ -38,17 +47,29 @@ def _spread_fields(item: dict, basis: str) -> dict:
     return fields
 
 
-def _peers_clause(item: dict) -> str:
+def _peers_clause(item: dict, is_id: bool = False) -> str:
     spread = item["scores"].get("peer_spread")
     if not spread:
         return "."
     n, more = item["comparable_areas"]["peer_count"], spread["peers_with_more"]
+    if is_id:
+        return f"; {'semua' if more == n else f'{more} dari'} {n} area mirip memiliki lebih banyak usaha daripada area ini."
     return f"; {'all' if more == n else f'{more} of the'} {n} have more than this area."
 
 
-def _basis_sentence(item: dict, basis: str, risk: str | None, drops_low_confidence: bool) -> str | None:
+def _basis_sentence(
+    item: dict, basis: str, risk: str | None, drops_low_confidence: bool, is_id: bool = False
+) -> str | None:
     if basis == "mean" or not item["scores"].get("peer_spread"):
         return None
+    if is_id:
+        quantile = "kuartil bawah" if basis == "conservative" else "nilai tengah (median)"
+        risk_lbl = _RISK_ID.get(risk or "", risk or "seimbang")
+        return (
+            f"Dengan toleransi risiko {risk_lbl}, peluang diurutkan memakai {quantile} area mirip alih-alih rata-rata "
+            f"({engine.ranked_expected(item, basis):.1f}, celah {fmt_signed(engine.ranked_gap(item, basis))})"
+            + (", dan blok berkeyakinan rendah disaring." if drops_low_confidence else ".")
+        )
     quantile = "lower quartile" if basis == "conservative" else "median"
     return (
         f"With {risk} risk tolerance, leads are ranked on the {quantile} of similar areas instead of their average "
@@ -57,9 +78,21 @@ def _basis_sentence(item: dict, basis: str, risk: str | None, drops_low_confiden
     )
 
 
-def _break_even_sentence(item: dict, per_day: float) -> str:
+def _break_even_sentence(item: dict, per_day: float, is_id: bool = False) -> str:
     d = item["break_even_defaults"]
     income = d.get("owner_income_idr") or 0
+    if is_id:
+        goal = f"Untuk balik modal {fmt_idr(d['initial_capital_idr'])} dalam {d['payback_months']} bulan"
+        if income:
+            goal += f" serta menghasilkan {fmt_idr(income)} per bulan"
+        tail = (
+            "."
+            if d["catchment_population"] > 0
+            else ", dan tidak ada penduduk tercatat di sekitar sehingga pelanggan berasal dari pekerja atau lalu-lalang."
+        )
+        if d["monthly_rent_idr"] == 0 and d["assumptions_meta"].get("monthly_rent_idr") == "your own premises":
+            tail = " (tanpa biaya sewa karena di tempat sendiri)" + tail
+        return f"{goal}, dibutuhkan sekitar {math.ceil(per_day)} pelanggan/hari pada asumsi bawaan{tail}"
     goal = f"To pay back {fmt_idr(d['initial_capital_idr'])} in {d['payback_months']} months"
     if income:
         goal += f" and pay you {fmt_idr(income)} a month"
@@ -73,7 +106,12 @@ def _break_even_sentence(item: dict, per_day: float) -> str:
     return f"{goal}, it needs about {math.ceil(per_day)} customers a day under the default assumptions{tail}"
 
 
-def _limited_sentence(run: Run) -> str:
+def _limited_sentence(run: Run, is_id: bool = False) -> str:
+    if is_id:
+        return (
+            f"Data untuk {run.region.city['name']} masih terbatas, jadi jadikan hasil berikut sebagai petunjuk awal "
+            "untuk dicek di lapangan, bukan rekomendasi final."
+        )
     return (
         f"Data for {run.region.city['name']} is still limited, so read what follows as leads to check on the ground, "
         "not recommendations."
@@ -84,6 +122,7 @@ async def stream(run: Run) -> AsyncIterator[dict]:
     region, req = run.region, run.req
     city = region.city
     types = region.business_types
+    is_id = prompts.narrative_language(req.query_text, req.locale) == "Indonesian"
 
     # ------------------------------------------------------------------ M3: inspect a point
     if req.mode == "inspect_point":
@@ -215,31 +254,58 @@ async def stream(run: Run) -> AsyncIterator[dict]:
         async for ev in run.step(tools.permit(top)):
             yield ev
         permit = run.last
-        parts_text = [
-            (
-                f"At this point in {area}, {top['business_name'].lower()} has the largest share of its expected supply "
-                f"still missing: similar areas support about {top['scores']['expected_count']:.1f}, and "
-                f"{top['scores']['existing_count']} operate here (gap {fmt_signed(top['scores']['gap'])})"
-                f"{_peers_clause(top)}",
-                score_step,
-            ),
-            (
-                f"Licensing for it is {top['permit']['license_summary'].split(' — ')[0].lower()}; zoning could not be "
-                "checked because RDTR data is not available.",
-                permit,
-            ),
-        ]
-        if basis_text := _basis_sentence(top, basis, req.profile.risk, drops_low_confidence=False):
-            parts_text.insert(1, (basis_text, score_step))
-        if avoid:
-            parts_text.append(
+        if is_id:
+            lic_id = _LICENSE_RISK_ID.get(top["permit"]["risk_level"], top["permit"]["risk_level"])
+            parts_text = [
                 (
-                    f"{avoid[0]['business_name']} is the most crowded option here (gap {fmt_signed(avoid[0]['gap'])}).",
+                    f"Di titik {area} ini, {top['business_name'].lower()} memiliki porsi ruang buka terbesar: "
+                    f"area serupa menampung sekitar {top['scores']['expected_count']:.1f}, sedangkan baru ada "
+                    f"{top['scores']['existing_count']} yang beroperasi di sini (celah {fmt_signed(top['scores']['gap'])})"
+                    f"{_peers_clause(top, is_id=True)}",
                     score_step,
+                ),
+                (
+                    f"Tingkat perizinannya {lic_id}; zonasi belum dapat dicek otomatis karena data RDTR belum tersedia.",
+                    permit,
+                ),
+            ]
+            if basis_text := _basis_sentence(top, basis, req.profile.risk, drops_low_confidence=False, is_id=True):
+                parts_text.insert(1, (basis_text, score_step))
+            if avoid:
+                parts_text.append(
+                    (
+                        f"{avoid[0]['business_name']} adalah opsi yang paling padat di sini (celah {fmt_signed(avoid[0]['gap'])}).",
+                        score_step,
+                    )
                 )
-            )
-        if not region.is_ready:
-            parts_text.insert(0, (_limited_sentence(run), score_step))
+            if not region.is_ready:
+                parts_text.insert(0, (_limited_sentence(run, is_id=True), score_step))
+        else:
+            parts_text = [
+                (
+                    f"At this point in {area}, {top['business_name'].lower()} has the largest share of its expected supply "
+                    f"still missing: similar areas support about {top['scores']['expected_count']:.1f}, and "
+                    f"{top['scores']['existing_count']} operate here (gap {fmt_signed(top['scores']['gap'])})"
+                    f"{_peers_clause(top)}",
+                    score_step,
+                ),
+                (
+                    f"Licensing for it is {top['permit']['license_summary'].split(' — ')[0].lower()}; zoning could not be "
+                    "checked because RDTR data is not available.",
+                    permit,
+                ),
+            ]
+            if basis_text := _basis_sentence(top, basis, req.profile.risk, drops_low_confidence=False):
+                parts_text.insert(1, (basis_text, score_step))
+            if avoid:
+                parts_text.append(
+                    (
+                        f"{avoid[0]['business_name']} is the most crowded option here (gap {fmt_signed(avoid[0]['gap'])}).",
+                        score_step,
+                    )
+                )
+            if not region.is_ready:
+                parts_text.insert(0, (_limited_sentence(run), score_step))
         yield {
             "type": "result",
             "data": {
@@ -407,28 +473,52 @@ async def stream(run: Run) -> AsyncIterator[dict]:
         pop_top = int(round(top["break_even_defaults"]["catchment_population"]))
         rad_top = int(round(top["catchment_radius_m"]))
         nearest_m = nearest_map.get(top["id"])
-        nearest_clause = (
-            f" (nearest mapped provider is about {nearest_m / 1000:.1f} km away)"
-            if nearest_m and nearest_m >= 1000
-            else (f" (nearest mapped provider is about {nearest_m} m away)" if nearest_m else "")
-        )
         per_day = required_customers_per_day(top["break_even_defaults"])
-        parts_text = [
-            (
-                f"The most underserved zone is {top['area_name']} for {top['business_name'].lower()}: "
-                f"{pop_top:,} residents live within {rad_top} m with 0 mapped providers{nearest_clause}, "
-                f"while similar areas average {top['comparable_areas']['peer_avg_existing']:.1f}.",
-                score_step,
-            ),
-            (_break_even_sentence(top, per_day), break_even),
-            (
-                f"Licensing is {top['permit']['license_summary'].split(' — ')[0].lower()}; "
-                "open maps under-count home-based shops, so walk the neighborhood and check RDTR zoning on GISTARU.",
-                permit,
-            ),
-        ]
-        if not region.is_ready:
-            parts_text.insert(0, (_limited_sentence(run), city_profile))
+        if is_id:
+            nearest_clause_id = (
+                f" (usaha sejenis terdekat sekitar {nearest_m / 1000:.1f} km)"
+                if nearest_m and nearest_m >= 1000
+                else (f" (usaha sejenis terdekat sekitar {nearest_m} m)" if nearest_m else "")
+            )
+            lic_id = _LICENSE_RISK_ID.get(top["permit"]["risk_level"], top["permit"]["risk_level"])
+            parts_text = [
+                (
+                    f"Zona yang paling belum terlayani adalah {top['area_name']} untuk {top['business_name'].lower()}: "
+                    f"ada {pop_top:,} warga dalam radius {rad_top} m dengan 0 penyedia tercatat{nearest_clause_id}, "
+                    f"sedangkan area serupa rata-rata memiliki {top['comparable_areas']['peer_avg_existing']:.1f}.",
+                    score_step,
+                ),
+                (_break_even_sentence(top, per_day, is_id=True), break_even),
+                (
+                    f"Tingkat perizinannya {lic_id}; peta terbuka bisa melewatkan usaha rumahan, jadi survei langsung "
+                    "lingkungan sekitar dan cek zonasi RDTR di GISTARU.",
+                    permit,
+                ),
+            ]
+            if not region.is_ready:
+                parts_text.insert(0, (_limited_sentence(run, is_id=True), city_profile))
+        else:
+            nearest_clause = (
+                f" (nearest mapped provider is about {nearest_m / 1000:.1f} km away)"
+                if nearest_m and nearest_m >= 1000
+                else (f" (nearest mapped provider is about {nearest_m} m away)" if nearest_m else "")
+            )
+            parts_text = [
+                (
+                    f"The most underserved zone is {top['area_name']} for {top['business_name'].lower()}: "
+                    f"{pop_top:,} residents live within {rad_top} m with 0 mapped providers{nearest_clause}, "
+                    f"while similar areas average {top['comparable_areas']['peer_avg_existing']:.1f}.",
+                    score_step,
+                ),
+                (_break_even_sentence(top, per_day), break_even),
+                (
+                    f"Licensing is {top['permit']['license_summary'].split(' — ')[0].lower()}; "
+                    "open maps under-count home-based shops, so walk the neighborhood and check RDTR zoning on GISTARU.",
+                    permit,
+                ),
+            ]
+            if not region.is_ready:
+                parts_text.insert(0, (_limited_sentence(run), city_profile))
         _ = (similar, demand_step)
         yield {
             "type": "result",
@@ -626,67 +716,132 @@ async def stream(run: Run) -> AsyncIterator[dict]:
     break_even = run.last
     per_day = required_customers_per_day(top["break_even_defaults"])
     ca = top["comparable_areas"]
-    parts_text = [
-        (
-            f"The strongest lead is {top['business_name'].lower()} in {top['area_name']}: "
-            f"{ca['peer_count']} similar areas average {ca['peer_avg_existing']:.1f} of them, and "
-            f"{top['scores']['existing_count']} operate here "
-            f"(gap {fmt_signed(top['scores']['gap'])}){_peers_clause(top)}",
-            similar,
-        ),
-        (
-            f"It ranks in the top {max(1, 100 - top['scores']['feasibility_percentile'])}% of the city for feasibility "
-            f"({top['scores']['feasibility']}/100).",
-            score_step,
-        ),
-        (
-            _break_even_sentence(top, per_day),
-            break_even,
-        ),
-        (
-            f"Licensing is {top['permit']['license_summary'].split(' — ')[0].lower()}; zoning is unverified "
-            "because RDTR data is not available.",
-            permit,
-        ),
-    ]
-    if basis_text := _basis_sentence(top, basis, req.profile.risk, drops_low_confidence=basis == "conservative"):
-        parts_text.insert(1, (basis_text, score_step))
-    if nearest:
-        parts_text.insert(
-            1,
+    if is_id:
+        lic_id = _LICENSE_RISK_ID.get(top["permit"]["risk_level"], top["permit"]["risk_level"])
+        parts_text = [
             (
-                f"The closest existing one is {nearest[0]['name']}, about {nearest[0]['distance_m']} m from the "
-                "cell centre.",
-                competitors,
+                f"Peluang terkuat adalah {top['business_name'].lower()} di {top['area_name']}: "
+                f"{ca['peer_count']} area serupa rata-rata memiliki {ca['peer_avg_existing']:.1f} usaha, dan "
+                f"baru ada {top['scores']['existing_count']} yang beroperasi di sini "
+                f"(celah {fmt_signed(top['scores']['gap'])}){_peers_clause(top, is_id=True)}",
+                similar,
             ),
-        )
-    if not region.is_ready:
-        parts_text.insert(0, (_limited_sentence(run), city_profile))
-    if own and not any(r["h3_index"] == own for r in recommendations):
-        parts_text.append(
             (
-                f"At your own premises the strongest option is {own_best['business_name'].lower()} "
-                f"({engine.BASIS_GAP_LABEL[basis]} {fmt_signed(engine.ranked_gap(own_best, basis))}), "
-                "but it did not make the top five."
-                if own_best
-                else "None of the business types in your budget has an open gap at your own premises.",
+                f"Area ini masuk {max(1, 100 - top['scores']['feasibility_percentile'])}% teratas kota untuk "
+                f"permintaan lokal ({top['scores']['feasibility']}/100).",
                 score_step,
-            )
-        )
-    if saturated_step and avoid:
-        worst = avoid[0]
-        twin = worst.get("same_name_as")
-        where = (
-            f"at a different spot in {worst['area_name']}, {twin['distance_km']:g} km from #{twin['rank']}"
-            if twin
-            else f"around {worst['area_name']}"
-        )
-        parts_text.append(
+            ),
             (
-                f"Avoid {worst['business_name'].lower()} {where} (gap {fmt_signed(worst['gap'])}).",
-                saturated_step,
+                _break_even_sentence(top, per_day, is_id=True),
+                break_even,
+            ),
+            (
+                f"Tingkat perizinannya {lic_id}; zonasi belum terverifikasi otomatis karena data RDTR belum tersedia.",
+                permit,
+            ),
+        ]
+        if basis_text := _basis_sentence(
+            top, basis, req.profile.risk, drops_low_confidence=basis == "conservative", is_id=True
+        ):
+            parts_text.insert(1, (basis_text, score_step))
+        if nearest:
+            parts_text.insert(
+                1,
+                (
+                    f"Pesaing terdekat yang tercatat adalah {nearest[0]['name']}, sekitar {nearest[0]['distance_m']} m "
+                    "dari pusat blok.",
+                    competitors,
+                ),
             )
-        )
+        if not region.is_ready:
+            parts_text.insert(0, (_limited_sentence(run, is_id=True), city_profile))
+        if own and not any(r["h3_index"] == own for r in recommendations):
+            parts_text.append(
+                (
+                    f"Di tempat milikmu sendiri, opsi terkuat adalah {own_best['business_name'].lower()} "
+                    f"({_GAP_LABEL_ID[basis]} {fmt_signed(engine.ranked_gap(own_best, basis))}), "
+                    "namun belum masuk 5 besar kota."
+                    if own_best
+                    else "Belum ada jenis usaha sesuai modalmu yang memiliki ruang buka positif di tempat milikmu sendiri.",
+                    score_step,
+                )
+            )
+        if saturated_step and avoid:
+            worst = avoid[0]
+            twin = worst.get("same_name_as")
+            where = (
+                f"di titik berbeda di {worst['area_name']}, berjarak {twin['distance_km']:g} km dari #{twin['rank']}"
+                if twin
+                else f"di sekitar {worst['area_name']}"
+            )
+            parts_text.append(
+                (
+                    f"Hindari {worst['business_name'].lower()} {where} (celah {fmt_signed(worst['gap'])}).",
+                    saturated_step,
+                )
+            )
+    else:
+        parts_text = [
+            (
+                f"The strongest lead is {top['business_name'].lower()} in {top['area_name']}: "
+                f"{ca['peer_count']} similar areas average {ca['peer_avg_existing']:.1f} of them, and "
+                f"{top['scores']['existing_count']} operate here "
+                f"(gap {fmt_signed(top['scores']['gap'])}){_peers_clause(top)}",
+                similar,
+            ),
+            (
+                f"It ranks in the top {max(1, 100 - top['scores']['feasibility_percentile'])}% of the city for feasibility "
+                f"({top['scores']['feasibility']}/100).",
+                score_step,
+            ),
+            (
+                _break_even_sentence(top, per_day),
+                break_even,
+            ),
+            (
+                f"Licensing is {top['permit']['license_summary'].split(' — ')[0].lower()}; zoning is unverified "
+                "because RDTR data is not available.",
+                permit,
+            ),
+        ]
+        if basis_text := _basis_sentence(top, basis, req.profile.risk, drops_low_confidence=basis == "conservative"):
+            parts_text.insert(1, (basis_text, score_step))
+        if nearest:
+            parts_text.insert(
+                1,
+                (
+                    f"The closest existing one is {nearest[0]['name']}, about {nearest[0]['distance_m']} m from the "
+                    "cell centre.",
+                    competitors,
+                ),
+            )
+        if not region.is_ready:
+            parts_text.insert(0, (_limited_sentence(run), city_profile))
+        if own and not any(r["h3_index"] == own for r in recommendations):
+            parts_text.append(
+                (
+                    f"At your own premises the strongest option is {own_best['business_name'].lower()} "
+                    f"({engine.BASIS_GAP_LABEL[basis]} {fmt_signed(engine.ranked_gap(own_best, basis))}), "
+                    "but it did not make the top five."
+                    if own_best
+                    else "None of the business types in your budget has an open gap at your own premises.",
+                    score_step,
+                )
+            )
+        if saturated_step and avoid:
+            worst = avoid[0]
+            twin = worst.get("same_name_as")
+            where = (
+                f"at a different spot in {worst['area_name']}, {twin['distance_km']:g} km from #{twin['rank']}"
+                if twin
+                else f"around {worst['area_name']}"
+            )
+            parts_text.append(
+                (
+                    f"Avoid {worst['business_name'].lower()} {where} (gap {fmt_signed(worst['gap'])}).",
+                    saturated_step,
+                )
+            )
     yield {
         "type": "result",
         "data": {

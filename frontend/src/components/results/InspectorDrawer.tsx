@@ -29,6 +29,13 @@ import { cityMeta, currentCity } from "@/lib/city";
 import { prepareBlueprintUrl } from "@/lib/exportBlueprint";
 import { formatDecimal, formatDistance, formatSigned } from "@/lib/format";
 import { localizeGapLabel, localizePattern } from "@/lib/i18n";
+import {
+  localizeConfidenceReason,
+  localizeFactor,
+  localizeFitReason,
+  localizeRiskText,
+  localizeSourceLicense,
+} from "@/lib/i18nData";
 import { effectiveBasis, rankedGap } from "@/lib/ranking";
 import { useI18n } from "@/lib/useI18n";
 import { type InspectorTab, useWorkspaceStore } from "@/stores/useWorkspaceStore";
@@ -75,16 +82,16 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
   const overrides = useWorkspaceStore((s) => s.breakEvenOverrides[spotKey]);
   const serverCal = useWorkspaceStore((s) => s.calibrationResults[spotKey]);
 
-  const isSaved = shortlist.some((e) => e.spotKey === spotKey);
-  const calibrated = hasFieldChanges(findings);
-  const liveCalibration = useMemo(
-    () => (calibrated && findings ? serverCal ?? computeCalibration(item, findings, overrides, runBasis) : null),
-    [calibrated, findings, serverCal, item, overrides, runBasis],
-  );
-
   const [exporting, setExporting] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const { locale, t, bi, bizName } = useI18n();
+
+  const isSaved = shortlist.some((e) => e.spotKey === spotKey);
+  const calibrated = hasFieldChanges(findings);
+  const liveCalibration = useMemo(
+    () => (calibrated && findings ? serverCal ?? computeCalibration(item, findings, overrides, runBasis, locale) : null),
+    [calibrated, findings, serverCal, item, overrides, runBasis, locale],
+  );
 
   const spread = item.scores.peer_spread;
   const rankBasis = effectiveBasis(item, runBasis);
@@ -250,14 +257,16 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
                   <ul className="mt-1 space-y-0.5">
                     {item.user_fit.reasons.map((reason) => (
                       <li key={reason} className="text-[12.5px] leading-snug text-ink-2">
-                        {reason}
+                        {localizeFitReason(reason, locale)}
                       </li>
                     ))}
                   </ul>
                 </div>
                 <div className="border-t border-hairline pt-2">
                   <BadgeConfidence level={item.confidence.level} locale={locale} />
-                  <p className="mt-1 text-[12px] leading-snug text-ink-2">{item.confidence.reason}</p>
+                  <p className="mt-1 text-[12px] leading-snug text-ink-2">
+                    {localizeConfidenceReason(item.confidence.reason, locale)}
+                  </p>
                 </div>
               </div>
             </section>
@@ -315,22 +324,25 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
                     {bi("What drives demand here", "Faktor pendorong permintaan di sini")}
                   </p>
                   <ul className="mt-1.5 space-y-1.5">
-                    {item.comparable_areas.top_factors.map((factor) => (
-                      <li key={factor.factor}>
-                        <div className="flex items-baseline justify-between gap-2">
-                          <span className="min-w-0 truncate text-[12.5px] text-ink-2">{factor.factor}</span>
-                          <span className="shrink-0 font-mono text-[11.5px] text-ink">{factor.value_label}</span>
-                        </div>
-                        <div className="mt-0.5 flex items-center gap-2">
-                          <span className="h-1 flex-1 bg-subtle">
-                            <span className="block h-full bg-ink" style={{ width: `${factor.weight_pct}%` }} />
-                          </span>
-                          <span className="w-8 shrink-0 text-right font-mono text-[10.5px] text-ink-3">
-                            {factor.weight_pct}%
-                          </span>
-                        </div>
-                      </li>
-                    ))}
+                    {item.comparable_areas.top_factors.map((factor) => {
+                      const localized = localizeFactor(factor.factor, factor.value_label, locale);
+                      return (
+                        <li key={factor.factor}>
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span className="min-w-0 truncate text-[12.5px] text-ink-2">{localized.factor}</span>
+                            <span className="shrink-0 font-mono text-[11.5px] text-ink">{localized.valueLabel}</span>
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-2">
+                            <span className="h-1 flex-1 bg-subtle">
+                              <span className="block h-full bg-ink" style={{ width: `${factor.weight_pct}%` }} />
+                            </span>
+                            <span className="w-8 shrink-0 text-right font-mono text-[10.5px] text-ink-3">
+                              {factor.weight_pct}%
+                            </span>
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               )}
@@ -348,7 +360,7 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
                   {item.risks.map((risk) => (
                     <li key={risk} className="flex gap-2 text-[12.5px] leading-snug text-ink-2">
                       <span aria-hidden className="mt-[7px] size-1 shrink-0 rounded-full bg-ink" />
-                      {risk}
+                      {localizeRiskText(risk, locale)}
                     </li>
                   ))}
                 </ul>
@@ -464,7 +476,9 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
                             citation.source
                           )}
                         </span>
-                        <span className="shrink-0 font-mono text-[10px] text-ink-3">{citation.license}</span>
+                        <span className="shrink-0 font-mono text-[10px] text-ink-3">
+                          {localizeSourceLicense(citation.license, locale)}
+                        </span>
                         <span className="w-14 shrink-0 text-right font-mono text-[10px] text-ink-2">
                           {citation.as_of}
                         </span>
