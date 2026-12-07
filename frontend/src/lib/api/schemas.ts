@@ -213,6 +213,9 @@ export const agentRunResultSchema = z.object({
       citations: z.array(z.object({ step_id: z.string(), label: z.string() })),
       flagged_numbers: z.array(z.string()),
       origin: z.enum(["template", "llm"]),
+      provider: z.string().nullable().optional(),
+      model: z.string().nullable().optional(),
+      latency_ms: z.number().nullable().optional(),
     })
     .nullable(),
   inspected_point: z
@@ -458,6 +461,9 @@ export const calibrationResultSchema = z.object({
     citations: z.array(z.object({ step_id: z.string(), label: z.string() })),
     flagged_numbers: z.array(z.string()),
     origin: z.enum(["template", "llm"]),
+    provider: z.string().nullable().optional(),
+    model: z.string().nullable().optional(),
+    latency_ms: z.number().nullable().optional(),
   }),
 }) satisfies z.ZodType<CalibrationResult>;
 
@@ -471,11 +477,22 @@ export const agentDiscussStreamEventSchema = z.discriminatedUnion("type", [
       citations: z.array(z.object({ step_id: z.string(), label: z.string() })),
       flagged_numbers: z.array(z.string()),
       origin: z.enum(["template", "llm"]),
+      provider: z.string().nullable().optional(),
+      model: z.string().nullable().optional(),
+      latency_ms: z.number().nullable().optional(),
       suggested_prompts: z.array(z.string()),
     }),
   }),
   z.object({ type: z.literal("error"), data: z.object({ message: z.string() }) }),
 ]) satisfies z.ZodType<AgentDiscussStreamEvent>;
+
+export const healthResponseSchema = z.object({
+  status: z.string(),
+  agent: z.object({
+    narration: z.enum(["llm", "template"]),
+    providers: z.string().nullable(),
+  }),
+});
 
 export const searchPlaceResultSchema = z.object({
   id: z.string(),

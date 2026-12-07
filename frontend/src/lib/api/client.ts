@@ -2,6 +2,7 @@ import type { z } from "zod";
 import type {
   AgentDiscussRequest,
   AgentDiscussStreamEvent,
+  AgentHealthStatus,
   AgentRunRequest,
   AgentStreamEvent,
   AnchorPoint,
@@ -31,6 +32,7 @@ import {
   cityProfileSchema,
   citySummarySchema,
   compareCitiesResponseSchema,
+  healthResponseSchema,
   methodologyReportSchema,
   poiPointSchema,
   recommendationItemSchema,
@@ -114,7 +116,23 @@ export interface DossierParams {
   home?: LngLat;
 }
 
+let healthPromise: Promise<AgentHealthStatus | null> | null = null;
+
 export const api = {
+  /** Active backend LLM status (`GET /health`). Returns null in fixture mode or when unreachable. */
+  agentHealth(): Promise<AgentHealthStatus | null> {
+    if (IS_FIXTURE) return Promise.resolve(null);
+    if (!healthPromise) {
+      healthPromise = request(`/health`, healthResponseSchema)
+        .then((res) => res.agent)
+        .catch(() => {
+          healthPromise = null;
+          return null;
+        });
+    }
+    return healthPromise;
+  },
+
   /** Cities the backend has built. Fixture mode only has Surabaya. */
   async cities(): Promise<CitySummary[]> {
     if (IS_FIXTURE) return [{ id: DEFAULT_CITY, name: "Kota Surabaya", readiness: "ready" }];

@@ -226,11 +226,21 @@ export function BadgeConfidence({
  * Provenance marker for a number. `assumption` renders dashed so an editable
  * guess can never be mistaken for a sourced fact.
  */
-export function SourceTag({ source, asOf }: { source: "assumption" | string; asOf?: string }) {
+export function SourceTag({
+  source,
+  asOf,
+  locale = "en",
+}: {
+  source: "assumption" | string;
+  asOf?: string;
+  locale?: Locale;
+}) {
   const isAssumption = source === "assumption";
+  const isUserAdjusted = source === "user adjusted";
   // Values the person gave in their profile ("your budget", "your target", "your own premises").
   const isYours = source.startsWith("your ");
   const isUnset = source === "not set";
+  const isId = locale === "id";
   return (
     <span
       className={cx(
@@ -243,16 +253,42 @@ export function SourceTag({ source, asOf }: { source: "assumption" | string; asO
       )}
       title={
         isAssumption
-          ? "Editable assumption, not sourced data"
-          : isYours
-            ? `From your profile: ${source.slice(5)}`
-            : isUnset
-              ? "Not set in your profile"
-              : `Source: ${source}`
+          ? isId
+            ? "Perkiraan yang bisa kamu ubah sendiri"
+            : "Editable estimate, not sourced data"
+          : isUserAdjusted
+            ? isId
+              ? "Diubah langsung oleh kamu"
+              : "Adjusted by you"
+            : isYours
+              ? isId
+                ? `Dari profilmu: ${source.slice(5)}`
+                : `From your profile: ${source.slice(5)}`
+              : isUnset
+                ? isId
+                  ? "Belum diatur di profil"
+                  : "Not set in your profile"
+                : `${isId ? "Sumber" : "Source"}: ${source}`
       }
     >
       <span className="truncate">
-        {isAssumption ? "Assumption" : isYours ? "You" : isUnset ? "Not set" : `Src: ${source}${asOf ? ` · ${asOf}` : ""}`}
+        {isAssumption
+          ? isId
+            ? "Perkiraan"
+            : "Estimate"
+          : isUserAdjusted
+            ? isId
+              ? "Diubah"
+              : "Edited"
+            : isYours
+              ? isId
+                ? "Kamu"
+                : "You"
+              : isUnset
+                ? isId
+                  ? "Belum diatur"
+                  : "Not set"
+                : `${isId ? "Sumber" : "Src"}: ${source}${asOf ? ` · ${asOf}` : ""}`}
       </span>
     </span>
   );
@@ -362,17 +398,31 @@ export function Chip({
  * Shown wherever fixture data is on screen, so a recording or a judge can
  * never mistake synthetic numbers for measured ones.
  */
-export function FixtureBadge({ className, label = "Sample data" }: { className?: string; label?: string }) {
+export function FixtureBadge({
+  className,
+  label,
+  locale = "en",
+}: {
+  className?: string;
+  label?: string;
+  locale?: Locale;
+}) {
+  const isId = locale === "id";
+  const text = label ?? (isId ? "Data contoh" : "Sample data");
   return (
     <span
       className={cx(
         "mono-label inline-flex items-center gap-1.5 rounded-bp border border-dashed border-strong bg-surface px-1.5 py-0.5 text-ink",
         className,
       )}
-      title="Illustrative sample numbers on a real neighborhood map. Replaced by live city data when connected."
+      title={
+        isId
+          ? "Angka contoh ilustrasi di atas peta kota asli. Diganti data kota live saat tersambung."
+          : "Illustrative sample numbers on a real neighborhood map. Replaced by live city data when connected."
+      }
     >
       <span aria-hidden className="size-1.5 bg-signal" />
-      {label}
+      {text}
     </span>
   );
 }

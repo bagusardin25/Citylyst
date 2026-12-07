@@ -32,47 +32,50 @@ import type { CalibrationVerdict, RecommendationItem, ZoningCheck } from "@/type
 
 const VERDICT_STYLE: Record<
   CalibrationVerdict,
-  { border: string; bg: string; badge: string; label: string; Icon: typeof CheckCircle2 }
+  { border: string; bg: string; badge: string; labelEn: string; labelId: string; Icon: typeof CheckCircle2 }
 > = {
   go: {
     border: "border-fit",
     bg: "bg-fit/10",
     badge: "bg-fit text-surface",
-    label: "GO",
+    labelEn: "GO AHEAD",
+    labelId: "LAYAK LANJUT",
     Icon: CheckCircle2,
   },
   caution: {
     border: "border-warn",
     bg: "bg-warn/10",
     badge: "bg-warn text-surface",
-    label: "CAUTION",
+    labelEn: "PROCEED WITH CARE",
+    labelId: "PERLU HATI-HATI",
     Icon: AlertTriangle,
   },
   reconsider: {
     border: "border-avoid",
     bg: "bg-avoid/10",
     badge: "bg-avoid text-surface",
-    label: "RECONSIDER",
+    labelEn: "RECONSIDER",
+    labelId: "PERTIMBANGKAN ULANG",
     Icon: XCircle,
   },
 };
 
-const CATEGORY_LABEL: Record<string, string> = {
-  competitors: "RIVALS",
-  demand: "DEMAND",
-  rent: "RENT",
-  permit: "PERMIT",
+const CATEGORY_LABEL: Record<string, { en: string; id: string }> = {
+  competitors: { en: "RIVALS", id: "PESAING" },
+  demand: { en: "DEMAND", id: "RAMAI" },
+  rent: { en: "RENT", id: "SEWA" },
+  permit: { en: "PERMIT", id: "IZIN" },
 };
 
-const ZONING_OPTIONS: { value: ZoningCheck; label: string }[] = [
-  { value: "unchecked", label: "Unchecked" },
-  { value: "allowed", label: "Allowed" },
-  { value: "restricted", label: "Restricted" },
+const ZONING_OPTIONS: { value: ZoningCheck; en: string; id: string }[] = [
+  { value: "unchecked", en: "Not checked", id: "Belum dicek" },
+  { value: "allowed", en: "Allowed", id: "Diizinkan" },
+  { value: "restricted", en: "Restricted", id: "Dibatasi" },
 ];
 
 /**
- * Ground-Truth Calibration studio ("Cek Lapangan -> Hitung Ulang"):
- * Turns open-data limitations into an interactive human-in-the-loop verification workflow.
+ * Ground-Truth Field Check studio ("Cek Lapangan -> Hitung Ulang"):
+ * Lets everyday users enter what they saw on the street and recompute the verdict immediately.
  */
 export function FieldCalibrationPanel({
   item,
@@ -142,7 +145,8 @@ export function FieldCalibrationPanel({
   const style = VERDICT_STYLE[cal.verdict];
   const VerdictIcon = style.Icon;
   const modified = hasFieldChanges(storedFindings);
-  const effectiveRent = findings.actual_monthly_rent_idr ?? overrides?.monthly_rent_idr ?? item.break_even_defaults.monthly_rent_idr;
+  const effectiveRent =
+    findings.actual_monthly_rent_idr ?? overrides?.monthly_rent_idr ?? item.break_even_defaults.monthly_rent_idr;
   const checkedCount = findings.checked_items.length;
   const totalChecklist = fieldContext?.checklist.length ?? 0;
 
@@ -184,27 +188,21 @@ export function FieldCalibrationPanel({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* ------------------------------------------------- Verdict & Recalculation */}
-      <section aria-label={bi("Calibrated verdict", "Hasil kalibrasi lapangan")}>
+      <section aria-label={bi("Field check result", "Hasil pengecekan lapangan")}>
         <div className={cx("border p-3", style.border, style.bg)}>
           <div className="flex items-center justify-between gap-2">
             <span className={cx("mono-label inline-flex items-center gap-1 px-1.5 py-0.5 font-semibold", style.badge)}>
               <VerdictIcon aria-hidden size={11} strokeWidth={2} />
-              {locale === "id"
-                ? cal.verdict === "go"
-                  ? "LANJUT"
-                  : cal.verdict === "reconsider"
-                    ? "PERTIMBANGKAN ULANG"
-                    : "HATI-HATI"
-                : style.label}
+              {locale === "id" ? style.labelId : style.labelEn}
             </span>
             <span
               className="mono-label inline-flex items-center gap-1 text-fit"
-              title={bi("Recomputed deterministically from your field inputs", "Dihitung ulang secara deterministik dari temuan lapanganmu")}
+              title={bi("Recalculated directly from your field inputs", "Dihitung ulang langsung dari temuan lapanganmu")}
             >
               <ShieldCheck aria-hidden size={12} strokeWidth={2} />
-              {cal.synthesis.origin === "llm" ? bi("AI verified", "Terverifikasi AI") : bi("Direct from math", "Hitungan langsung")}
+              {cal.synthesis.origin === "llm" ? bi("AI verified", "Terverifikasi AI") : bi("Live math", "Hitungan langsung")}
             </span>
           </div>
           <p className="mt-1.5 text-[13.5px] font-semibold leading-snug text-ink">{cal.verdict_label}</p>
@@ -212,13 +210,13 @@ export function FieldCalibrationPanel({
           {/* Before vs After strip */}
           <div className="mt-2.5 grid grid-cols-3 gap-1.5 border-y border-strong/15 py-2">
             <div>
-              <p className="mono-label text-[9.5px] text-ink-3">Active rivals</p>
+              <p className="mono-label text-[9.5px] text-ink-3">{bi("Active rivals", "Pesaing aktif")}</p>
               <p className="mt-0.5 font-mono text-[14px] font-semibold text-ink">
                 <span className="text-ink-3 line-through">{cal.raw_existing}</span> → {cal.adjusted_existing}
               </p>
             </div>
             <div>
-              <p className="mono-label text-[9.5px] text-ink-3">Calibrated gap</p>
+              <p className="mono-label text-[9.5px] text-ink-3">{bi("Updated room", "Ruang terbaru")}</p>
               <p
                 className={cx(
                   "mt-0.5 font-mono text-[14px] font-semibold",
@@ -227,14 +225,18 @@ export function FieldCalibrationPanel({
               >
                 {formatSigned(cal.adjusted_ranked_gap)}
               </p>
-              <p className="font-mono text-[10px] text-ink-3">was {formatSigned(cal.raw_ranked_gap)}</p>
+              <p className="font-mono text-[10px] text-ink-3">
+                {bi("was", "awal")} {formatSigned(cal.raw_ranked_gap)}
+              </p>
             </div>
             <div>
-              <p className="mono-label text-[9.5px] text-ink-3">Break-even</p>
+              <p className="mono-label text-[9.5px] text-ink-3">{bi("Target / day", "Target / hari")}</p>
               <p className="mt-0.5 font-mono text-[14px] font-semibold text-ink">
-                {cal.adjusted_customers_per_day}/day
+                {cal.adjusted_customers_per_day}/{bi("day", "hr")}
               </p>
-              <p className="font-mono text-[10px] text-ink-3">was {cal.raw_customers_per_day}/day</p>
+              <p className="font-mono text-[10px] text-ink-3">
+                {bi("was", "awal")} {cal.raw_customers_per_day}/{bi("day", "hr")}
+              </p>
             </div>
           </div>
 
@@ -257,7 +259,9 @@ export function FieldCalibrationPanel({
                 className="mt-1.5 inline-flex items-center gap-1 text-[11.5px] font-medium text-blueprint hover:underline disabled:opacity-50"
               >
                 <Sparkles aria-hidden size={12} strokeWidth={1.75} />
-                {verifyingAi ? "Verifying with advisor…" : "Refresh verified AI summary"}
+                {verifyingAi
+                  ? bi("Updating summary…", "Memperbarui ringkasan…")
+                  : bi("Refresh AI summary", "Perbarui ringkasan AI")}
               </button>
             )}
           </div>
@@ -269,24 +273,27 @@ export function FieldCalibrationPanel({
             variant="secondary"
             onClick={() =>
               void sendDiscussion(
-                "Re-evaluate this spot using my current field findings and rent assumption.",
+                bi(
+                  "Re-evaluate this spot using my current field findings and rent assumption.",
+                  "Evaluasi ulang lokasi ini berdasarkan hasil survei lapangan dan harga sewaku saat ini.",
+                ),
               )
             }
           >
             <MessageSquare aria-hidden size={12} strokeWidth={1.75} />
-            Discuss findings
+            {bi("Ask advisor", "Diskusikan AI")}
           </Button>
           <Button size="sm" variant="primary" onClick={onExportBlueprint}>
             <FileText aria-hidden size={12} strokeWidth={1.75} />
-            Export Blueprint
+            {bi("Print plan (PDF)", "Cetak rencana (PDF)")}
           </Button>
         </div>
       </section>
 
       {/* ------------------------------------------------- [1] Enter Field Findings */}
-      <section aria-label="Enter field findings">
+      <section aria-label={bi("Enter what you saw on the street", "Catat temuan lapangan")}>
         <div className="flex items-center justify-between gap-2">
-          <SectionHeading index="1" title="Enter field findings" />
+          <SectionHeading index="1" title={bi("What you saw on the street", "Catat temuan di lapangan")} />
           {modified && (
             <button
               type="button"
@@ -299,21 +306,30 @@ export function FieldCalibrationPanel({
           )}
         </div>
         <p className="mt-1.5 text-[12px] leading-snug text-ink-2">
-          Open maps miss home-based MSMEs and actual kiosk rents. Enter what you saw on the street to recompute the
-          opportunity immediately.
+          {bi(
+            "Online maps often miss home-based shops and real kiosk rents. Enter what you saw on site to update the math right away.",
+            "Peta online sering melewatkan usaha rumahan dan harga sewa asli. Masukkan temuan langsungmu agar hitungan langsung diperbarui.",
+          )}
         </p>
 
-        <div className="mt-3 space-y-3 border border-hairline bg-canvas p-3">
+        <div className="mt-2.5 space-y-3 border border-hairline bg-canvas p-3">
           {/* Unmapped rivals stepper */}
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-[12.5px] font-medium text-ink">Unmapped / home-based rivals found</p>
-              <p className="text-[11px] text-ink-3">Shops operating within {formatDistance(item.catchment_radius_m)} not on the map</p>
+              <p className="text-[12.5px] font-medium text-ink">
+                {bi("Unlisted / home-based rivals", "Pesaing rumahan yang belum di peta")}
+              </p>
+              <p className="text-[11px] text-ink-3">
+                {bi(
+                  `Shops within ${formatDistance(item.catchment_radius_m)} not shown on map`,
+                  `Usaha sejenis dalam ${formatDistance(item.catchment_radius_m)} yang belum tercatat`,
+                )}
+              </p>
             </div>
             <div className="flex shrink-0 items-center border border-strong bg-surface">
               <button
                 type="button"
-                aria-label="Decrease unmapped rivals"
+                aria-label={bi("Decrease unlisted rivals", "Kurangi jumlah pesaing rumahan")}
                 disabled={findings.extra_unmapped_competitors <= 0}
                 onClick={() =>
                   updateFieldFindings(spotKey, {
@@ -329,7 +345,7 @@ export function FieldCalibrationPanel({
               </span>
               <button
                 type="button"
-                aria-label="Increase unmapped rivals"
+                aria-label={bi("Increase unlisted rivals", "Tambah jumlah pesaing rumahan")}
                 onClick={() =>
                   updateFieldFindings(spotKey, {
                     extra_unmapped_competitors: Math.min(30, findings.extra_unmapped_competitors + 1),
@@ -346,13 +362,13 @@ export function FieldCalibrationPanel({
           <div className="border-t border-hairline pt-2.5">
             <div className="flex items-baseline justify-between gap-2">
               <label htmlFor={`field-rent-${spotKey}`} className="text-[12.5px] font-medium text-ink">
-                Actual monthly rent quoted
+                {bi("Real monthly rent asked", "Harga sewa asli di lokasi / bulan")}
               </label>
               <span className="font-mono text-[12.5px] font-semibold text-ink">
                 {formatIdr(effectiveRent)}
                 {findings.actual_monthly_rent_idr !== null && (
                   <span className="ml-1.5 rounded-[2px] bg-fit/15 px-1 py-0.5 text-[9.5px] uppercase text-fit">
-                    field
+                    {bi("surveyed", "survei")}
                   </span>
                 )}
               </span>
@@ -371,27 +387,29 @@ export function FieldCalibrationPanel({
               }}
             />
             <div className="flex items-center justify-between font-mono text-[10px] text-ink-3">
-              <span>IDR 0 (own space)</span>
-              <span>Model default: {formatIdr(item.break_even_defaults.monthly_rent_idr)}</span>
-              <span>IDR 15M</span>
+              <span>{bi("Rp0 (own space)", "Rp0 (milik sendiri)")}</span>
+              <span>
+                {bi("Estimate:", "Perkiraan:")} {formatIdr(item.break_even_defaults.monthly_rent_idr)}
+              </span>
+              <span>Rp15 {bi("M", "jt")}</span>
             </div>
           </div>
 
           {/* Zoning check */}
           <div className="border-t border-hairline pt-2.5">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[12.5px] font-medium text-ink">GISTARU zoning (RDTR) result</p>
+              <p className="text-[12.5px] font-medium text-ink">{bi("GISTARU zoning check", "Hasil cek zonasi GISTARU")}</p>
               <a
                 href={item.permit.gistaru_url}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-0.5 text-[11.5px] font-medium text-blueprint hover:underline"
               >
-                Open GISTARU
+                {bi("Open GISTARU", "Buka GISTARU")}
                 <ArrowUpRight aria-hidden size={11} />
               </a>
             </div>
-            <div role="group" aria-label="GISTARU zoning check" className="mt-1.5 grid grid-cols-3 gap-1">
+            <div role="group" aria-label={bi("GISTARU zoning check", "Hasil cek zonasi GISTARU")} className="mt-1.5 grid grid-cols-3 gap-1">
               {ZONING_OPTIONS.map((opt) => {
                 const active = findings.zoning_check === opt.value;
                 return (
@@ -411,7 +429,7 @@ export function FieldCalibrationPanel({
                         : "border-hairline bg-surface text-ink-2 hover:border-strong hover:text-ink",
                     )}
                   >
-                    {opt.label}
+                    {locale === "id" ? opt.id : opt.en}
                   </button>
                 );
               })}
@@ -421,14 +439,20 @@ export function FieldCalibrationPanel({
           {/* Field notes */}
           <div className="border-t border-hairline pt-2.5">
             <label htmlFor={`field-notes-${spotKey}`} className="text-[12.5px] font-medium text-ink">
-              Street notes <span className="font-normal text-ink-3">(included in exported Blueprint)</span>
+              {bi("Your notes", "Catatan lapangan")}{" "}
+              <span className="font-normal text-ink-3">
+                {bi("(included in printed plan)", "(ikut tercetak di PDF)")}
+              </span>
             </label>
             <textarea
               id={`field-notes-${spotKey}`}
               rows={2}
               value={findings.notes}
               onChange={(e) => updateFieldFindings(spotKey, { notes: e.target.value })}
-              placeholder="e.g., Corner kiosk fits 5 motorbikes, busy 4–9 PM, water drainage available."
+              placeholder={bi(
+                "e.g. Corner kiosk fits 5 motorbikes, busy 4–9 PM, water drainage available.",
+                "mis. Kios pojok muat parkir 5 motor, ramai jam 16–21, saluran air lancar.",
+              )}
               className="mt-1 w-full rounded-bp border border-hairline bg-surface px-2.5 py-1.5 text-[12.5px] text-ink outline-none placeholder:text-ink-3 focus:border-strong"
             />
           </div>
@@ -436,14 +460,19 @@ export function FieldCalibrationPanel({
       </section>
 
       {/* ------------------------------------------------- [2] Mapped Competitors Verification */}
-      <section aria-label="Verify mapped competitors">
-        <SectionHeading index="2" title="Verify mapped competitors" />
+      <section aria-label={bi("Verify listed competitors", "Cek pesaing yang tercatat di peta")}>
+        <SectionHeading index="2" title={bi("Verify listed competitors", "Cek pesaing yang ada di peta")} />
         {loadingContext ? (
-          <p className="mono-label bp-pulse mt-2 text-ink-3">Loading nearby mapped competitors…</p>
+          <p className="mono-label bp-pulse mt-2 text-ink-3">
+            {bi("Loading nearby competitors…", "Memuat daftar pesaing sekitar…")}
+          </p>
         ) : fieldContext && fieldContext.nearest_competitors.length > 0 ? (
           <>
             <p className="mt-1.5 text-[12px] text-ink-2">
-              Tap any mapped rival that has permanently closed on the ground to remove it from the count.
+              {bi(
+                "Tap any competitor below if it has permanently closed so it is removed from the count.",
+                "Klik jika ada pesaing di bawah yang ternyata sudah tutup permanen agar tidak ikut dihitung.",
+              )}
             </p>
             <ul className="mt-2 divide-y divide-hairline border border-hairline bg-surface">
               {fieldContext.nearest_competitors.map((comp) => {
@@ -468,7 +497,7 @@ export function FieldCalibrationPanel({
                           : "border-hairline bg-canvas text-ink-2 hover:border-strong hover:text-ink",
                       )}
                     >
-                      {isClosed ? "Closed (−1)" : "Still open"}
+                      {isClosed ? bi("Closed (−1)", "Tutup (−1)") : bi("Still open", "Masih buka")}
                     </button>
                   </li>
                 );
@@ -477,16 +506,18 @@ export function FieldCalibrationPanel({
           </>
         ) : (
           <p className="mt-2 text-[12px] leading-snug text-ink-2">
-            No competitors are mapped within {formatDistance(item.catchment_radius_m)}. Walk side streets carefully —
-            open datasets frequently miss informal MSMEs.
+            {bi(
+              `No competitors are listed on the map within ${formatDistance(item.catchment_radius_m)}. Walk nearby streets to check for small home-based shops.`,
+              `Belum ada pesaing tercatat di peta dalam radius ${formatDistance(item.catchment_radius_m)}. Coba berkeliling gang sekitar untuk mengecek usaha rumahan.`,
+            )}
           </p>
         )}
       </section>
 
       {/* ------------------------------------------------- [3] Tailored Survey Checklist */}
-      <section aria-label="Field survey checklist">
+      <section aria-label={bi("On-site checklist", "Daftar cek survei lokasi")}>
         <div className="flex items-center justify-between gap-2">
-          <SectionHeading index="3" title="Spot survey checklist" />
+          <SectionHeading index="3" title={bi("On-site checklist", "Daftar cek saat survei")} />
           {totalChecklist > 0 && (
             <span className="mono-label inline-flex items-center gap-1 text-ink-3">
               <ClipboardCheck aria-hidden size={12} />
@@ -495,11 +526,14 @@ export function FieldCalibrationPanel({
           )}
         </div>
         {loadingContext ? (
-          <p className="mono-label bp-pulse mt-2 text-ink-3">Building tailored checklist…</p>
+          <p className="mono-label bp-pulse mt-2 text-ink-3">
+            {bi("Preparing checklist…", "Menyiapkan daftar cek…")}
+          </p>
         ) : fieldContext && fieldContext.checklist.length > 0 ? (
           <ul className="mt-2 space-y-1.5">
             {fieldContext.checklist.map((task) => {
               const done = findings.checked_items.includes(task.id);
+              const cat = CATEGORY_LABEL[task.category];
               return (
                 <li key={task.id} className="border border-hairline bg-surface p-2.5">
                   <div className="flex items-start gap-2">
@@ -518,7 +552,7 @@ export function FieldCalibrationPanel({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <span className="mono-label rounded-[2px] bg-subtle px-1 py-0.5 text-[9.5px] text-ink-2">
-                          {CATEGORY_LABEL[task.category] ?? task.category}
+                          {cat ? (locale === "id" ? cat.id : cat.en) : task.category}
                         </span>
                         <p className={cx("text-[12.5px] font-medium leading-snug", done ? "text-ink-3 line-through" : "text-ink")}>
                           {task.title}
@@ -532,7 +566,7 @@ export function FieldCalibrationPanel({
                           rel="noreferrer"
                           className="mt-1 inline-flex items-center gap-0.5 text-[11.5px] font-medium text-blueprint hover:underline"
                         >
-                          Open official portal
+                          {bi("Open official portal", "Buka situs resmi")}
                           <ArrowUpRight aria-hidden size={11} />
                         </a>
                       )}
@@ -543,7 +577,9 @@ export function FieldCalibrationPanel({
             })}
           </ul>
         ) : (
-          <p className="mt-2 text-[12px] text-ink-3">No checklist items available for this cell.</p>
+          <p className="mt-2 text-[12px] text-ink-3">
+            {bi("No checklist items available for this area.", "Belum ada daftar cek untuk area ini.")}
+          </p>
         )}
       </section>
     </div>

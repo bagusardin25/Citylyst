@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "motion/react";
-import { Ban, Bookmark, GitCompareArrows, SearchX } from "lucide-react";
+import { Ban, Bookmark, ChevronRight, GitCompareArrows, SearchX } from "lucide-react";
 import { BadgeConfidence, BadgeFit, cx } from "@/components/blueprint/primitives";
 import { gapCss } from "@/components/map/layers";
 import { computeCalibration, hasFieldChanges, spotStorageKey } from "@/lib/calibration";
@@ -40,11 +40,12 @@ function RecommendationCard({
   const lead = item.rank === 1;
   const shownBasis = effectiveBasis(item, basis);
   const gap = rankedGap(item, shownBasis);
-  const spread = item.scores.peer_spread;
   const verified = hasFieldChanges(findings);
   const cal = verified && findings ? computeCalibration(item, findings, overrides, basis) : null;
   const displayName = bizName(item.business_id, item.business_name);
   const patternCopy = localizePattern(item.competition_pattern, locale);
+  const activeGap = cal ? cal.adjusted_ranked_gap : gap;
+  const existingCount = cal ? cal.adjusted_existing : item.scores.existing_count;
 
   return (
     <motion.li
@@ -62,11 +63,12 @@ function RecommendationCard({
         onBlur={() => setHoveredRec(null)}
         aria-pressed={selected}
         className={cx(
-          "group relative block w-full border px-2.5 py-2 text-left transition-colors duration-200 ease-bp",
-          selected ? "border-strong" : "border-hairline hover:border-strong",
-          lead ? "bg-signal-soft" : "bg-surface",
+          "group relative block w-full border px-3 py-2.5 text-left transition-colors duration-200 ease-bp",
+          selected ? "border-strong ring-1 ring-strong/20" : "border-hairline hover:border-strong",
+          lead ? "bg-signal-soft/75" : "bg-surface",
         )}
       >
+        {/* Title row */}
         <span className="flex items-start gap-2.5">
           <span
             className={cx(
@@ -80,40 +82,60 @@ function RecommendationCard({
             <span className="block truncate text-[14px] font-semibold leading-tight text-ink">
               {displayName}
             </span>
-            <span className="block truncate text-[12.5px] text-ink-2">
+            <span className="mt-0.5 block truncate text-[12.5px] text-ink-2">
               {pointMode ? patternCopy.short : item.area_name}
             </span>
           </span>
+          <ChevronRight
+            aria-hidden
+            size={15}
+            strokeWidth={1.75}
+            className={cx(
+              "mt-0.5 shrink-0 transition-transform duration-150 ease-bp",
+              selected ? "translate-x-0.5 text-ink" : "text-ink-3 group-hover:translate-x-0.5 group-hover:text-ink",
+            )}
+          />
+        </span>
+
+        {/* Plain-language score summary */}
+        <span className="mt-2 grid grid-cols-2 gap-1.5 pl-[30px]">
+          <span className="rounded-[2px] border border-hairline/80 bg-surface/90 px-2 py-1">
+            <span className="block text-[10.5px] text-ink-3">{t("results.demand")}</span>
+            <span className="font-mono text-[13.5px] font-semibold text-ink">{item.scores.feasibility}/100</span>
+          </span>
           <span
-            className="shrink-0 text-right"
+            className="rounded-[2px] border border-hairline/80 bg-surface/90 px-2 py-1"
             title={bi(
-              "Estimated extra shops this neighborhood could support",
-              "Perkiraan tambahan usaha yang masih bisa ditampung lingkungan ini",
+              "Estimated extra shops this neighborhood could support compared with similar areas",
+              "Perkiraan tambahan usaha yang masih bisa ditampung dibanding area mirip",
             )}
           >
-            <span className="flex items-center justify-end gap-1.5 font-mono text-[17px] font-semibold leading-none text-ink">
-              <span aria-hidden className="size-2.5 border border-strong/25" style={{ background: gapCss(cal ? cal.adjusted_ranked_gap : gap) }} />
-              {formatSigned(cal ? cal.adjusted_ranked_gap : gap)}
-            </span>
-            <span className="mono-label mt-1 block text-ink-3">
+            <span className="block text-[10.5px] text-ink-3">
               {cal ? t("results.fieldGap") : localizeGapLabel(shownBasis, locale)}
+            </span>
+            <span className="flex items-center gap-1.5 font-mono text-[13.5px] font-semibold text-ink">
+              <span
+                aria-hidden
+                className="size-2 shrink-0 border border-strong/25"
+                style={{ background: gapCss(activeGap) }}
+              />
+              {formatSigned(activeGap)}
             </span>
           </span>
         </span>
-        <span className="mt-2 block pl-[30px] text-[12px] leading-snug text-ink-2">
-          {t("results.demand")}{" "}
-          <span className="font-mono font-medium text-ink">{item.scores.feasibility}/100</span> ·{" "}
-          {t("results.usually")} <span className="font-mono text-ink">{formatDecimal(item.scores.expected_count)}</span>{" "}
-          {t("results.nearby")},{" "}
-          <span className="font-mono text-ink">{cal ? cal.adjusted_existing : item.scores.existing_count}</span>{" "}
-          {t("results.here")}
-          {spread && (
-            <span className="block text-[11.5px] text-ink-3">
-              {t("results.peersMore", { more: spread.peers_with_more, total: item.comparable_areas.peer_count })}
-            </span>
-          )}
+
+        {/* Human translation of the numbers */}
+        <span className="mt-1.5 block pl-[30px] text-[12px] leading-snug text-ink-2">
+          {existingCount === 0
+            ? bi("None mapped here yet", "Belum ada yang tercatat di sini")
+            : bi(`${existingCount} here now`, `Baru ada ${existingCount} di sini`)}{" "}
+          <span className="text-ink-3">
+            ({bi("similar areas avg.", "area mirip rata-rata")} {formatDecimal(item.scores.expected_count)})
+          </span>
         </span>
-        <span className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-[30px] pr-7">
+
+        {/* Badges */}
+        <span className="mt-2 flex flex-wrap items-center gap-1.5 pl-[30px] pr-7">
           {desertMode && (
             <span className="mono-label rounded-[2px] border border-blueprint/40 bg-blueprint/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-blueprint">
               {t("results.zeroMapped", { pop: formatInt(item.break_even_defaults.catchment_population) })}
@@ -132,23 +154,29 @@ function RecommendationCard({
                     : "bg-warn text-surface",
               )}
             >
-              {bi("Field:", "Survei:")} {cal.verdict === "reconsider" ? bi("Hold", "Tahan") : cal.verdict.toUpperCase()}
+              {bi("Survey:", "Survei:")}{" "}
+              {cal.verdict === "reconsider"
+                ? bi("Hold", "Tahan")
+                : cal.verdict === "go"
+                  ? bi("Go", "Lanjut")
+                  : bi("Caution", "Hati-hati")}
             </span>
           )}
         </span>
       </button>
+
       <button
         type="button"
         onClick={() => toggleShortlist(item)}
         aria-pressed={isSaved}
         aria-label={
           isSaved
-            ? bi(`Remove ${displayName} in ${item.area_name} from shortlist`, `Hapus ${displayName} di ${item.area_name} dari simpanan`)
-            : bi(`Save ${displayName} in ${item.area_name} to shortlist`, `Simpan ${displayName} di ${item.area_name} ke daftar simpanan`)
+            ? bi(`Remove ${displayName} in ${item.area_name} from saved list`, `Hapus ${displayName} di ${item.area_name} dari daftar tersimpan`)
+            : bi(`Save ${displayName} in ${item.area_name}`, `Simpan ${displayName} di ${item.area_name}`)
         }
-        title={isSaved ? bi("Saved in shortlist", "Tersimpan di daftar") : bi("Save to shortlist", "Simpan ke daftar")}
+        title={isSaved ? bi("Saved", "Tersimpan") : bi("Save spot", "Simpan lokasi")}
         className={cx(
-          "absolute bottom-2 right-2 flex size-6 items-center justify-center rounded-bp border transition-colors",
+          "absolute bottom-2.5 right-2.5 flex size-6 items-center justify-center rounded-bp border transition-colors",
           isSaved
             ? "border-strong bg-signal text-ink"
             : "border-hairline bg-surface/90 text-ink-3 hover:border-strong hover:text-ink",
@@ -172,7 +200,8 @@ function AvoidRow({ item }: { item: SaturatedItem }) {
       >
         <span className="flex items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
-            {bizName(item.business_id, item.business_name)} <span className="font-normal text-ink-2">· {item.area_name}</span>
+            {bizName(item.business_id, item.business_name)}{" "}
+            <span className="font-normal text-ink-2">· {item.area_name}</span>
           </span>
           <span className="shrink-0 font-mono text-[13px] font-semibold text-ink">{formatSigned(item.gap)}</span>
         </span>
@@ -184,9 +213,13 @@ function AvoidRow({ item }: { item: SaturatedItem }) {
 
 function Skeleton() {
   return (
-    <ul aria-hidden className="space-y-1.5">
+    <ul aria-hidden className="space-y-2">
       {[0, 1, 2].map((i) => (
-        <li key={i} className="bp-pulse h-[86px] border border-hairline bg-subtle" style={{ animationDelay: `${i * 140}ms` }} />
+        <li
+          key={i}
+          className="bp-pulse h-[108px] border border-hairline bg-subtle"
+          style={{ animationDelay: `${i * 140}ms` }}
+        />
       ))}
     </ul>
   );
@@ -194,7 +227,7 @@ function Skeleton() {
 
 /**
  * Top 5 business × area combinations, plus the separate "avoid" list.
- * Hovering a card lights its hexagon; clicking opens the dossier.
+ * Hovering a card lights its hexagon; clicking opens the 4-tab location inspector.
  */
 export function RecommendationList() {
   const result = useWorkspaceStore((s) => s.result);
@@ -218,7 +251,7 @@ export function RecommendationList() {
             `Paling cocok di ${result?.inspected_point?.area_name ?? "titik ini"}`,
           )
         : desertMode
-          ? bi("Service deserts · 0 mapped", "Zona kosong · 0 tercatat")
+          ? bi("Underserved areas · 0 rivals", "Area minim pesaing · 0 tercatat")
           : bi("Best areas for this business", "Area terbaik untuk usaha ini");
 
   return (
@@ -238,11 +271,11 @@ export function RecommendationList() {
         )}
       </div>
       {result && result.recommendations.length > 0 && (
-        <div className="-mt-1 mb-2">
-          <p className="text-[11.5px] leading-snug text-ink-3">
+        <div className="-mt-1 mb-2.5">
+          <p className="text-[12px] leading-snug text-ink-3">
             {bi(
-              "Tap any card to see permits, risks, stress tests, and daily customer goals.",
-              "Klik kartu untuk melihat izin, risiko, stress test, dan target pelanggan harian.",
+              "Pick any card to check daily customer targets, permits, and risks.",
+              "Pilih salah satu kartu untuk melihat hitungan modal, izin, dan risiko.",
             )}
           </p>
           {basis && basis !== "mean" && result.ranking?.note && (
@@ -272,7 +305,7 @@ export function RecommendationList() {
       )}
 
       {result && result.recommendations.length > 0 && (
-        <ol className="space-y-1.5">
+        <ol className="space-y-2">
           {result.recommendations.map((item, index) => (
             <RecommendationCard
               key={item.id}

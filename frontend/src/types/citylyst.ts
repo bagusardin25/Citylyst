@@ -222,6 +222,17 @@ export interface AgentSynthesis {
   flagged_numbers: string[];
   /** "template" = deterministic fixture text, "llm" = live model output. */
   origin: "template" | "llm";
+  /** Live LLM provider name (e.g. "openai", "deepseek", "anthropic", "openrouter"). */
+  provider?: string | null;
+  /** Exact model identifier that produced this response. */
+  model?: string | null;
+  /** End-to-end LLM latency in milliseconds. */
+  latency_ms?: number | null;
+}
+
+export interface AgentHealthStatus {
+  narration: "llm" | "template";
+  providers: string | null;
 }
 
 export interface AgentRunResult {
@@ -545,6 +556,9 @@ export interface DiscussionMessagePayload {
   citations: { step_id: string; label: string }[];
   flagged_numbers: string[];
   origin: "template" | "llm";
+  provider?: string | null;
+  model?: string | null;
+  latency_ms?: number | null;
   suggested_prompts: string[];
 }
 
@@ -561,6 +575,9 @@ export interface DiscussionMessage {
   citations?: { step_id: string; label: string }[];
   flagged_numbers?: string[];
   origin?: "template" | "llm";
+  provider?: string | null;
+  model?: string | null;
+  latency_ms?: number | null;
   spotKey?: string;
   createdAt: string;
 }

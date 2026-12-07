@@ -9,6 +9,7 @@ import { Button, cx } from "@/components/blueprint/primitives";
 import { api } from "@/lib/api/client";
 import { cityMeta } from "@/lib/city";
 import { useFade, usePrefersReducedMotion } from "@/lib/hooks";
+import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { AnchorPoint, BusinessType, HexCell, LngLat, PoiPoint } from "@/types/citylyst";
 import { BlueprintMap } from "./BlueprintMap";
@@ -139,6 +140,7 @@ export default function CityMapCanvas({
   const setHoveredRec = useWorkspaceStore((s) => s.setHoveredRec);
   const applyMrAPreset = useWorkspaceStore((s) => s.applyMrAPreset);
   const run = useWorkspaceStore((s) => s.run);
+  const { bi, bizShort, bizName } = useI18n();
 
   const [layerData, setLayerData] = useState<{ businessId: string; cells: HexCell[]; competitors: PoiPoint[] } | null>(
     null,
@@ -583,7 +585,7 @@ export default function CityMapCanvas({
   }, [calloutItem, calloutRaise, columnScale, compact, mapReady, settled]);
 
   const layerLabel = activeBusiness
-    ? `${activeBusiness.short_name} · room to open${showCells ? "" : " (hidden)"}`
+    ? `${bizShort(activeBusiness.id, activeBusiness.short_name)}${showCells ? "" : bi(" (hidden)", " (mati)")}`
     : null;
   const legendVisible = Boolean(activeLayer) && showCells;
   // The legend's note follows what is on screen: flat fills, street-zoom outlines, or 3D columns.
@@ -687,7 +689,7 @@ export default function CityMapCanvas({
           <HexCallout
             key={calloutItem.id}
             position={calloutItem.centroid}
-            title={`${calloutItem.rank > 0 ? `#${calloutItem.rank} · ` : ""}${calloutItem.business_name}`}
+            title={`${calloutItem.rank > 0 ? `#${calloutItem.rank} · ` : ""}${bizName(calloutItem.business_id, calloutItem.business_name)}`}
             expected={calloutItem.scores.expected_count}
             existing={calloutItem.scores.existing_count}
             gap={calloutItem.scores.gap}
@@ -705,51 +707,81 @@ export default function CityMapCanvas({
         layerLabel={layerLabel}
         loading={layerLoading}
         pointer={pointer}
-        defaultOpen={!compact}
+        defaultOpen={false}
         legendView={compact && legendVisible ? legendView : null}
         onLayoutChange={bumpSettled}
       />
       {!compact && <MapLegend visible={legendVisible} view={legendView} />}
 
       {showEmptyPrompt && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-8 z-10 flex justify-center px-4">
-          <div className="pointer-events-auto flex max-w-[440px] items-center gap-3 border border-strong bg-surface/95 px-3.5 py-2.5 shadow-float backdrop-blur-[2px]">
-            <div className="min-w-0 flex-1">
-              <p className="text-[13px] font-semibold text-ink">Ready to explore {cityMeta().label}</p>
-              <p className="text-[12px] leading-snug text-ink-2">
-                Set your budget on the left, or try Mr. A&apos;s Rp50M example to light up the map.
-              </p>
+        <div className="pointer-events-none absolute inset-x-0 bottom-7 z-10 flex justify-center px-4">
+          <div className="pointer-events-auto w-full max-w-[540px] border border-strong bg-surface/95 p-3.5 shadow-float backdrop-blur-[2px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-[13.5px] font-semibold text-ink">
+                  {bi(`Start exploring ${cityMeta().label} in 3 steps`, `Mulai jelajahi ${cityMeta().label} dalam 3 langkah`)}
+                </p>
+                <p className="text-[12px] text-ink-2">
+                  {bi(
+                    "Set your budget on the left, or try Mr. A's Rp50M story to see how it works.",
+                    "Atur modal di panel kiri, atau coba contoh Pak A (Rp50 jt) untuk melihat hasilnya langsung.",
+                  )}
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => {
+                  applyMrAPreset();
+                  void run();
+                }}
+              >
+                <Play aria-hidden size={12} strokeWidth={1.75} />
+                {bi("Try Mr. A's story", "Coba contoh Pak A")}
+              </Button>
             </div>
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={() => {
-                applyMrAPreset();
-                void run();
-              }}
-            >
-              <Play aria-hidden size={12} strokeWidth={1.75} />
-              Try example
-            </Button>
+            <ol className="mt-2.5 grid grid-cols-3 gap-2 border-t border-hairline pt-2.5 text-[11.5px] leading-snug text-ink-2">
+              <li className="flex items-start gap-1.5">
+                <span className="mt-px flex size-4 shrink-0 items-center justify-center rounded-[2px] bg-ink font-mono text-[10px] font-semibold text-surface">
+                  1
+                </span>
+                <span>{bi("Enter your budget on the left", "Atur modal awal di panel kiri")}</span>
+              </li>
+              <li className="flex items-start gap-1.5">
+                <span className="mt-px flex size-4 shrink-0 items-center justify-center rounded-[2px] bg-signal font-mono text-[10px] font-semibold text-ink">
+                  2
+                </span>
+                <span>{bi("Orange areas show open room", "Area oranye = masih banyak peluang")}</span>
+              </li>
+              <li className="flex items-start gap-1.5">
+                <span className="mt-px flex size-4 shrink-0 items-center justify-center rounded-[2px] border border-strong bg-surface font-mono text-[10px] font-semibold text-ink">
+                  3
+                </span>
+                <span>{bi("Click a spot for math & permits", "Klik lokasi untuk cek modal & izin")}</span>
+              </li>
+            </ol>
           </div>
         </div>
       )}
 
       {layerError && (
         <div className="absolute left-1/2 top-3 z-10 -translate-x-1/2 border border-avoid/50 bg-surface px-3 py-1.5 text-[12.5px] text-avoid shadow-float">
-          Could not load the map overlay. Your ranked list is unaffected.
+          {bi(
+            "Could not load the map overlay. Your ranked list is unaffected.",
+            "Lapisan warna peta gagal dimuat. Daftar rekomendasi tetap bisa dilihat.",
+          )}
         </div>
       )}
 
       {pinMode && (
         <div className="absolute left-1/2 top-3 z-10 -translate-x-1/2 border border-blueprint bg-surface px-3 py-1.5 text-[12.5px] font-medium text-blueprint shadow-float">
-          Click anywhere on the map to pin your home
+          {bi("Click anywhere on the map to pin your home", "Klik titik mana saja di peta untuk menandai rumahmu")}
         </div>
       )}
 
       {mode === "inspect_point" && !inspectPoint && !pinMode && (
         <div className="absolute left-1/2 top-3 z-10 -translate-x-1/2 border border-strong bg-surface px-3 py-1.5 text-[12.5px] font-medium text-ink shadow-float">
-          Click any spot on the map to see what fits there
+          {bi("Click any spot on the map to see what fits there", "Klik titik mana saja di peta untuk melihat usaha yang cocok")}
         </div>
       )}
 

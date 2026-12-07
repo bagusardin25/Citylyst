@@ -40,6 +40,7 @@ export interface CameraCommand {
 }
 
 export type RunStatus = "idle" | "running" | "done" | "error";
+export type InspectorTab = "overview" | "finance" | "permits" | "verify";
 
 export const MR_A_PRESET = {
   label: "Mr. A — IDR 50M",
@@ -91,7 +92,7 @@ interface WorkspaceState {
   /** Bumped when a search brings a different hexagon layer to the map, so it sweeps in. */
   cellRevealNonce: number;
   selected: RecommendationItem | null;
-  inspectorTab: "dossier" | "verify";
+  inspectorTab: InspectorTab;
   selecting: boolean;
   hoveredRecId: string | null;
   peerFlash: { origin: LngLat; cells: string[] } | null;
@@ -146,8 +147,8 @@ interface WorkspaceState {
   runServiceDeserts: (businessId?: string | null) => Promise<void>;
   setCityBenchmarkOpen: (open: boolean) => void;
 
-  selectRecommendation: (item: RecommendationItem | null, tab?: "dossier" | "verify") => void;
-  setInspectorTab: (tab: "dossier" | "verify") => void;
+  selectRecommendation: (item: RecommendationItem | null, tab?: InspectorTab) => void;
+  setInspectorTab: (tab: InspectorTab) => void;
   selectCell: (h3Index: string, businessOverride?: string) => Promise<void>;
   setHoveredRec: (id: string | null) => void;
   flyTo: (center: LngLat, zoom: number, bearing?: number) => void;
@@ -279,7 +280,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       lastRequest: request,
       result: null,
       selected: null,
-      inspectorTab: "dossier",
+      inspectorTab: "overview",
       peerFlash: null,
       notice: null,
       compare: null,
@@ -377,7 +378,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     heatmapBusinessId: null,
     cellRevealNonce: 0,
     selected: null,
-    inspectorTab: "dossier",
+    inspectorTab: "overview",
     selecting: false,
     hoveredRecId: null,
     peerFlash: null,
@@ -420,7 +421,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         runError: null,
         result: null,
         selected: null,
-        inspectorTab: "dossier",
+        inspectorTab: "overview",
         peerFlash: null,
         notice: null,
         compare: null,
@@ -552,9 +553,9 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     },
     setCityBenchmarkOpen: (cityBenchmarkOpen) => set({ cityBenchmarkOpen }),
 
-    selectRecommendation: (item, tab = "dossier") => {
+    selectRecommendation: (item, tab = "overview") => {
       if (!item) {
-        set({ selected: null, inspectorTab: "dossier", showPeers: false });
+        set({ selected: null, inspectorTab: "overview", showPeers: false });
         return;
       }
       playSfx("tick");
@@ -591,7 +592,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         });
         if (item) {
           playSfx("tick");
-          set({ selected: item, inspectorTab: "dossier", showPeers: false, peerFlash: null });
+          set({ selected: item, inspectorTab: "overview", showPeers: false, peerFlash: null });
           // Jumping to a cell from a list (not from a map click) needs the camera to follow.
           if (businessOverride) get().flyTo(item.centroid, 14.4, 15);
         }
@@ -689,7 +690,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         const expandedField = expandFieldFindings(payload.ff);
         set((state) => ({
           selected: item,
-          inspectorTab: expandedField ? "verify" : "dossier",
+          inspectorTab: expandedField ? "verify" : "overview",
           heatmapBusinessId: item.business_id,
           breakEvenOverrides: payload.ov
             ? { ...state.breakEvenOverrides, [spotKey]: payload.ov }
@@ -890,6 +891,9 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
                 citations: payload.citations,
                 flagged_numbers: payload.flagged_numbers,
                 origin: payload.origin,
+                provider: payload.provider ?? null,
+                model: payload.model ?? null,
+                latency_ms: payload.latency_ms ?? null,
                 spotKey: selectedKey,
                 createdAt: new Date().toISOString(),
               };

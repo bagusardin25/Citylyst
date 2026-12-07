@@ -5,6 +5,7 @@ import "./globals.css";
 const jakarta = Plus_Jakarta_Sans({
   variable: "--font-jakarta",
   subsets: ["latin"],
+  style: ["normal", "italic"],
   display: "swap",
 });
 
@@ -16,8 +17,8 @@ const jetbrains = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "Citylyst — Find the business your city is missing",
-    template: "%s · Citylyst",
+    default: "Citylyst | Spatial AI Business Site Advisor",
+    template: "%s | Citylyst",
   },
   description:
     "A spatial AI agent that scores every 175 m hexagon of a city for business feasibility and unmet supply, using open data and transparent, auditable math.",

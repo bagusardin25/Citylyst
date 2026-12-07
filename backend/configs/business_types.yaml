@@ -395,6 +395,9 @@ business_types:
     name: Parcel drop-off agent (agen ekspedisi)
     short_name: Parcel agent
     sector: jasa
+    # 53202 is the agent that only receives parcels; 53201 is the courier that also carries them.
+    kbli: { code: "53202", title: "Aktivitas Agen Kurir", status: draft }
+    permit_risk: medium_low
     demand_scale: neighborhood
     catchment_m: { initial: 800, learned: null }
     pattern: { initial: dispersed, learned: null }
@@ -402,10 +405,18 @@ business_types:
     drivers: [msme_density, residents, students_university]
     anchors: [market, campus]
     substitutes: []
+    # Agent fee, PC, label printer, scale, shelves, signage. Ticket = average shipping fee per parcel;
+    # margin = the agent's commission on it.
+    capital_idr: { min: 10000000, max: 35000000, source: assumption }
+    money: { avg_ticket_idr: 22000, gross_margin_pct: 25, monthly_rent_idr: 2000000, other_monthly_costs_idr: 1500000, source: assumption }
     time_need: full_time
     risk_class: low
     special_requirements:
       - Usually run as a partnership with a courier company; check its agent terms.
+      - Sources disagree on the OSS risk level of KBLI 53202 (medium-low or medium-high); confirm it in OSS before registering.
+    # Not in scope (tested 2026-12-07): coverage ready in Surabaya only, and the spatial block CV lift vs
+    # population is 0.76 in Surabaya and 0.83 in Malang (random holdout 1.13 / 0.76), so the model would not
+    # find these agents better than population density does.
 
   - id: pet_shop
     <<: *defaults
@@ -432,6 +443,8 @@ business_types:
     name: Small gym / fitness studio
     short_name: Gym
     sector: rekreasi_pariwisata
+    kbli: { code: "93116", title: "Fasilitas Pusat Kebugaran/Fitness Center", status: draft }
+    permit_risk: medium_low
     demand_scale: neighborhood
     catchment_m: { initial: 1500, learned: null }
     pattern: { initial: clustered, learned: null }
@@ -439,9 +452,16 @@ business_types:
     drivers: [age_18_40, office_workers, night_lights]
     anchors: [office, campus]
     substitutes: []
+    # Mostly equipment. Ticket = revenue per visit (a ~Rp200k monthly membership used ~8 times, or a day pass).
+    capital_idr: { min: 150000000, max: 400000000, source: assumption }
+    money: { avg_ticket_idr: 25000, gross_margin_pct: 70, monthly_rent_idr: 7000000, other_monthly_costs_idr: 6000000, source: assumption }
     time_need: full_time
     risk_class: high
     assets_required: [owns_space]
+    special_requirements:
+      - Confirm the OSS risk level of KBLI 93116 and that the floor can carry heavy equipment.
+    # Not in scope (tested 2026-12-07): spatial block CV lift vs population 0.83 in Surabaya; Malang passes
+    # (1.13) but only 72 gyms are mapped there (coverage "limited").
 
   - id: warkop
     <<: *defaults
@@ -1637,6 +1657,9 @@ business_types:
     drivers: [students_university_migrant, factory_workers, hospital_staff, office_workers]
     anchors: [campus, industrial, hospital, office]
     substitutes: []
+    # Strongest candidate to add next (tested 2026-12-07): coverage ready in Surabaya and Malang, random
+    # holdout lift vs population 1.22 / 1.64, spatial block CV lift 1.17 / 1.13. Blocked only on economics:
+    # the engine's break-even counts customers per day, and a kos needs occupied rooms per month.
     revenue_model: per_unit
     time_need: passive
     risk_class: low

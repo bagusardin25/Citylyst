@@ -4,38 +4,38 @@ import { useEffect, useState } from "react";
 import { ChevronDown, Layers, Map as MapIcon, Maximize, Satellite, type LucideIcon } from "lucide-react";
 import { PlaceSearchBox } from "@/components/agent/PlaceSearchBox";
 import { FixtureBadge, cx } from "@/components/blueprint/primitives";
+import { ViewToggle } from "@/components/layout/TopNav";
 import { IS_FIXTURE } from "@/lib/api/client";
-import { formatCoord } from "@/lib/format";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { Basemap } from "./BlueprintMap";
 import { GAP_STOPS } from "./layers";
 import { usePointer, type PointerStore } from "./MapTooltip";
 
-const BASEMAPS: { id: Basemap; label: string; title: string; Icon: LucideIcon }[] = [
-  { id: "map", label: "Map", title: "Street map", Icon: MapIcon },
-  { id: "satellite", label: "Satellite", title: "Aerial imagery with street names on top", Icon: Satellite },
+const BASEMAPS: { id: Basemap; titleEn: string; titleId: string; Icon: LucideIcon }[] = [
+  { id: "map", titleEn: "Street map", titleId: "Peta jalan", Icon: MapIcon },
+  { id: "satellite", titleEn: "Satellite view", titleId: "Tampilan satelit", Icon: Satellite },
 ];
 
-/** Street atlas or aerial imagery under the data layers. Always visible, even when the panel is folded. */
+/** Street atlas or aerial imagery under the data layers. */
 function BasemapSwitch() {
   const basemap = useWorkspaceStore((s) => s.basemap);
   const setBasemap = useWorkspaceStore((s) => s.setBasemap);
-  const { t, bi } = useI18n();
+  const { locale, t, bi } = useI18n();
   return (
     <div
       role="group"
       aria-label={bi("Base map", "Peta dasar")}
       className="inline-flex h-7 overflow-hidden rounded-bp border border-hairline bg-surface shadow-float"
     >
-      {BASEMAPS.map(({ id, title, Icon }) => {
+      {BASEMAPS.map(({ id, titleEn, titleId, Icon }) => {
         const active = basemap === id;
         const label = id === "map" ? t("hud.basemapMap") : t("hud.basemapSat");
         return (
           <button
             key={id}
             type="button"
-            title={title}
+            title={locale === "id" ? titleId : titleEn}
             aria-pressed={active}
             onClick={() => setBasemap(id)}
             className={cx(
@@ -82,13 +82,7 @@ function LayerToggle({
 /** How the hexagons are being drawn right now, which decides what the legend has to explain. */
 export type LegendView = "flat" | "outline" | "columns";
 
-const LEGEND_NOTE: Record<LegendView, string> = {
-  flat: "In 3D, taller bars mean stronger demand.",
-  outline: "Up close, areas are drawn as outlines so you can read the streets. Colors mean the same.",
-  columns: "Taller bars mean stronger demand. Bars are see-through so you can read the streets.",
-};
-
-/** The colour scale and the note under it, shared by the desktop legend and the mobile panel. */
+/** The colour scale and plain-language note under it, shared by the desktop legend and mobile panel. */
 function LegendScale({ view }: { view: LegendView }) {
   const { bi } = useI18n();
   const gradient = GAP_STOPS.map((stop, i) => {
@@ -96,48 +90,51 @@ function LegendScale({ view }: { view: LegendView }) {
     return `rgb(${r} ${g} ${b}) ${(i / (GAP_STOPS.length - 1)) * 100}%`;
   }).join(", ");
 
+  const note =
+    view === "columns"
+      ? bi(
+          "Taller 3D bars mean stronger local demand. Faded areas have lower demand.",
+          "Kolom 3D lebih tinggi berarti permintaan warga lebih kuat. Area pudar = permintaan lebih rendah.",
+        )
+      : view === "outline"
+        ? bi(
+            "Zoomed in: areas are outlined so street names stay readable.",
+            "Saat diperbesar, area tampil sebagai garis tepi agar nama jalan tetap terbaca.",
+          )
+        : bi(
+            "Orange areas have high demand with room for new shops. Faded areas have lower demand.",
+            "Warna oranye menandakan permintaan tinggi dan masih banyak ruang buka. Area pudar = permintaan lebih rendah.",
+          );
+
   return (
     <>
       <div className="flex items-baseline justify-between">
-        <span className="mono-label text-ink">{bi("Room to open", "Ruang buka")}</span>
-        <span className="mono-label text-ink-3">{bi("typical − existing", "wajar − ada")}</span>
+        <span className="mono-label text-ink">{bi("Opportunity color", "Warna peluang")}</span>
+        <span className="text-[10.5px] text-ink-3">{bi("Room to open", "Ruang buka")}</span>
       </div>
       <div
         aria-hidden
         className="mt-1.5 h-2 border border-hairline"
         style={{ background: `linear-gradient(to right, ${gradient})` }}
       />
-      <div className="mt-1 flex justify-between font-mono text-[10px] text-ink-3">
-        {GAP_STOPS.map((stop) => (
-          <span key={stop.gap}>{stop.label}</span>
-        ))}
-      </div>
-      <div className="mt-0.5 flex justify-between text-[10.5px] text-ink-2">
+      <div className="mt-1 flex justify-between text-[11px] font-medium text-ink-2">
         <span>{bi("Crowded", "Padat")}</span>
         <span>{bi("Balanced", "Seimbang")}</span>
-        <span>{bi("More room", "Peluang")}</span>
+        <span>{bi("More room", "Peluang besar")}</span>
       </div>
-      <p className="mt-1.5 border-t border-hairline pt-1.5 text-[11px] leading-snug text-ink-3">
-        {bi(
-          `Faded areas have lower local demand (outside the city's top 25%). ${LEGEND_NOTE[view]}`,
-          "Area pudar punya permintaan lokal lebih rendah (di luar 25% teratas kota).",
-        )}
-      </p>
+      <p className="mt-1.5 border-t border-hairline pt-1.5 text-[11px] leading-snug text-ink-3">{note}</p>
     </>
   );
 }
 
-/** The line naming whatever is under the pointer. It alone re-renders as the pointer moves. */
-function PointerReadout({ pointer }: { pointer: PointerStore }) {
+/** Shows only the clean neighborhood name under the pointer (no confusing GPS decimals). */
+function PointerAreaReadout({ pointer }: { pointer: PointerStore }) {
   const at = usePointer(pointer);
   const { bi } = useI18n();
+  if (!at?.cell) return null;
   return (
-    <p className="mt-1.5 truncate border-t border-hairline pt-1.5 font-mono text-[10.5px] text-ink-3">
-      {at
-        ? at.cell
-          ? `${at.cell.area_name} · ${formatCoord(at.lat, at.lng, 3)}`
-          : formatCoord(at.lat, at.lng, 4)
-        : bi("Hover the map to preview any area", "Arahkan kursor ke peta untuk melihat nama area")}
+    <p className="mt-1.5 truncate border-t border-hairline pt-1.5 text-[11.5px] text-ink-2">
+      {bi("Area:", "Area:")} <span className="font-medium text-ink">{at.cell.area_name}</span>
     </p>
   );
 }
@@ -146,7 +143,7 @@ export function MapHud({
   layerLabel,
   loading,
   pointer,
-  defaultOpen = true,
+  defaultOpen = false,
   legendView = null,
   onLayoutChange,
 }: {
@@ -167,7 +164,7 @@ export function MapHud({
   const flyTo = useWorkspaceStore((s) => s.flyTo);
   const mode = useWorkspaceStore((s) => s.mode);
   const inspectAt = useWorkspaceStore((s) => s.inspectAt);
-  const { t, bi } = useI18n();
+  const { locale, t, bi } = useI18n();
   const [open, setOpen] = useState(defaultOpen);
   const hasLegend = Boolean(legendView);
 
@@ -177,7 +174,8 @@ export function MapHud({
 
   return (
     <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-2">
-      <div data-map-obstacle className="pointer-events-auto w-[272px] max-w-full shadow-float">
+      {/* Single clean map place search */}
+      <div data-map-obstacle className="pointer-events-auto w-[280px] max-w-full shadow-float">
         <PlaceSearchBox
           compact
           clearOnSelect={false}
@@ -191,105 +189,135 @@ export function MapHud({
           }}
         />
       </div>
-      <div
-        data-map-obstacle
-        className="pointer-events-auto w-[272px] max-w-full border border-hairline bg-surface/95 shadow-float backdrop-blur-[2px]"
-      >
+
+      {/* Compact consolidated map toolbar */}
+      <div data-map-obstacle className="pointer-events-auto flex flex-wrap items-center gap-1.5">
         <button
           type="button"
           onClick={() => setOpen((value) => !value)}
           aria-expanded={open}
-          className="flex w-full items-center gap-2 px-2.5 py-2 text-left"
+          title={bi("Toggle map layers", "Atur lapisan peta")}
+          className={cx(
+            "mono-label inline-flex h-7 max-w-[200px] items-center gap-1.5 rounded-bp border px-2 shadow-float transition-colors duration-150 ease-bp",
+            open
+              ? "border-strong bg-ink text-surface"
+              : "border-hairline bg-surface text-ink hover:border-strong",
+          )}
         >
-          <Layers aria-hidden size={14} strokeWidth={1.5} className="shrink-0 text-ink-3" />
-          <span className="min-w-0 flex-1">
-            <span className="mono-label block text-ink-3">{bi("Map view", "Lapisan peta")}</span>
-            <span className="block truncate text-[12.5px] font-medium text-ink">
-              {loading ? bi("Loading map…", "Memuat peta…") : (layerLabel ?? bi("Run a search to color the map", "Jalankan pencarian untuk mewarnai peta"))}
-            </span>
+          <Layers aria-hidden size={11} strokeWidth={1.75} className="shrink-0" />
+          <span className="truncate">
+            {loading
+              ? bi("Loading…", "Memuat…")
+              : layerLabel
+                ? layerLabel
+                : bi("Layers", "Lapisan")}
           </span>
           <ChevronDown
             aria-hidden
-            size={14}
-            strokeWidth={1.5}
-            className={cx("shrink-0 text-ink-3 transition-transform duration-200 ease-bp", open && "rotate-180")}
+            size={11}
+            strokeWidth={1.75}
+            className={cx("shrink-0 transition-transform duration-150", open && "rotate-180")}
           />
         </button>
-        {open && (
-          <div className="border-t border-hairline px-2.5 py-2">
-            <div className="flex flex-wrap gap-x-4">
-              <LayerToggle
-                label={bi("Room to open", "Ruang buka")}
-                title={bi(
-                  "The colored hexagons. Turn them off to read the street map underneath.",
-                  "Heksagon berwarna. Matikan untuk membaca peta jalan di bawahnya.",
-                )}
-                checked={showCells}
-                onChange={(value) => setLayer("showCells", value)}
-                swatch={
-                  <span
-                    aria-hidden
-                    className="size-2.5 bg-signal"
-                    style={{ clipPath: "polygon(25% 6%, 75% 6%, 100% 50%, 75% 94%, 25% 94%, 0 50%)" }}
-                  />
-                }
-              />
-              <LayerToggle
-                label={bi("Existing shops", "Usaha eksisting")}
-                title={bi(
-                  "Businesses of this type already operating (visible when zoomed in)",
-                  "Usaha sejenis yang sudah tercatat beroperasi (tampil saat zoom dekat)",
-                )}
-                checked={showCompetitors}
-                onChange={(value) => setLayer("showCompetitors", value)}
-                swatch={<span aria-hidden className="size-2 rounded-full bg-ink ring-1 ring-surface" />}
-              />
-              <LayerToggle
-                label={bi("Crowd pullers", "Penarik ramai")}
-                title={bi(
-                  "Nearby campuses, markets, malls, hospitals, offices, and transit hubs",
-                  "Kampus, pasar, mal, rumah sakit, perkantoran, dan stasiun terdekat",
-                )}
-                checked={showAnchors}
-                onChange={(value) => setLayer("showAnchors", value)}
-                swatch={<span aria-hidden className="size-2.5 rounded-full border-2 border-blueprint bg-surface" />}
-              />
-            </div>
-            <PointerReadout pointer={pointer} />
-            {legendView && (
-              <div className="mt-1.5 border-t border-hairline pt-1.5">
-                <LegendScale view={legendView} />
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-      <div data-map-obstacle className="pointer-events-auto flex flex-wrap items-center gap-1.5">
-        {IS_FIXTURE && <FixtureBadge className="shadow-float" />}
+
+        <ViewToggle compact />
         <BasemapSwitch />
+
         <button
           type="button"
           onClick={resetCamera}
+          title={bi("Reset map zoom and position", "Kembalikan tampilan peta awal")}
           className="mono-label inline-flex h-7 items-center gap-1 rounded-bp border border-hairline bg-surface px-1.5 text-ink-2 shadow-float hover:border-strong hover:text-ink"
         >
           <Maximize aria-hidden size={11} strokeWidth={1.5} />
-          {bi("Reset view", "Reset peta")}
+          {bi("Reset", "Reset")}
         </button>
+
+        {IS_FIXTURE && <FixtureBadge locale={locale} className="shadow-float" />}
       </div>
+
+      {/* Expandable layer controls (collapsed by default for a calm map) */}
+      {open && (
+        <div
+          data-map-obstacle
+          className="pointer-events-auto w-[280px] max-w-full border border-strong bg-surface/95 px-3 py-2.5 shadow-float backdrop-blur-[2px]"
+        >
+          <p className="mono-label text-ink-3">{bi("Show on map", "Tampilkan di peta")}</p>
+          <div className="mt-1 space-y-0.5">
+            <LayerToggle
+              label={bi("Opportunity colors", "Warna peluang area")}
+              title={bi(
+                "Colored zones showing demand and room to open. Turn off to read street names clearly.",
+                "Zona berwarna yang menunjukkan peluang usaha. Matikan jika ingin melihat peta jalan saja.",
+              )}
+              checked={showCells}
+              onChange={(value) => setLayer("showCells", value)}
+              swatch={
+                <span
+                  aria-hidden
+                  className="size-2.5 bg-signal"
+                  style={{ clipPath: "polygon(25% 6%, 75% 6%, 100% 50%, 75% 94%, 25% 94%, 0 50%)" }}
+                />
+              }
+            />
+            <LayerToggle
+              label={bi("Existing competitors", "Usaha sejenis (pesaing)")}
+              title={bi(
+                "Existing businesses of this type (visible when zoomed in)",
+                "Usaha sejenis yang sudah tercatat beroperasi (tampil saat zoom dekat)",
+              )}
+              checked={showCompetitors}
+              onChange={(value) => setLayer("showCompetitors", value)}
+              swatch={<span aria-hidden className="size-2 rounded-full bg-ink ring-1 ring-surface" />}
+            />
+            <LayerToggle
+              label={bi("Busy landmarks", "Pusat keramaian")}
+              title={bi(
+                "Nearby campuses, markets, malls, hospitals, offices, and transit hubs",
+                "Kampus, pasar, mal, rumah sakit, perkantoran, dan stasiun terdekat",
+              )}
+              checked={showAnchors}
+              onChange={(value) => setLayer("showAnchors", value)}
+              swatch={<span aria-hidden className="size-2.5 rounded-full border-2 border-blueprint bg-surface" />}
+            />
+          </div>
+          <PointerAreaReadout pointer={pointer} />
+          {legendView && (
+            <div className="mt-2 border-t border-hairline pt-2">
+              <LegendScale view={legendView} />
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
 export function MapLegend({ visible, view }: { visible: boolean; view: LegendView }) {
+  const { bi } = useI18n();
+  if (!visible) {
+    return (
+      <div className="pointer-events-none absolute bottom-3 left-3 z-10 max-w-[calc(100%-1.5rem)]">
+        <p
+          data-map-obstacle
+          className="pointer-events-auto border border-hairline bg-surface/90 px-2 py-1 font-mono text-[10px] text-ink-3 shadow-float backdrop-blur-[2px]"
+        >
+          {bi("Open data:", "Data terbuka:")}{" "}
+          {IS_FIXTURE ? "Overture · Foursquare · OSM · WorldPop" : "Overture · OSM · Meta HRSL · BPS"}
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="pointer-events-none absolute bottom-3 left-3 z-10 max-w-[calc(100%-1.5rem)]">
       <div
         data-map-obstacle
         className="pointer-events-auto w-[272px] max-w-full border border-hairline bg-surface/95 px-2.5 py-2 shadow-float backdrop-blur-[2px]"
       >
-        {visible && <LegendScale view={view} />}
-        <p className={cx("font-mono text-[10px] leading-snug text-ink-3", visible && "mt-1.5 border-t border-hairline pt-1.5")}>
-          Data: {IS_FIXTURE ? "Overture · Foursquare OS · OSM · WorldPop" : "Overture · OSM · Meta HRSL · BPS"}
+        <LegendScale view={view} />
+        <p className="mt-1.5 border-t border-hairline pt-1.5 font-mono text-[10px] leading-snug text-ink-3">
+          {bi("Data:", "Data:")}{" "}
+          {IS_FIXTURE ? "Overture · Foursquare · OSM · WorldPop" : "Overture · OSM · Meta HRSL · BPS"}
         </p>
       </div>
     </div>

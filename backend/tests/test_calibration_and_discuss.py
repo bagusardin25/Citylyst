@@ -277,6 +277,9 @@ def test_discuss_llm_calls_tool_and_verifies_numbers(monkeypatch, sample_spot):
     events = asyncio.run(_collect(discuss.stream_discussion(region, req, client_key="test")))
     assert events[-1]["type"] == "message"
     assert events[-1]["data"]["origin"] == "llm"
+    assert events[-1]["data"]["provider"] == "fake"
+    assert events[-1]["data"]["model"] == "fake-model"
+    assert events[-1]["data"]["latency_ms"] == 2
     assert events[-1]["data"]["flagged_numbers"] == []
     assert any(e["type"] == "step" and e["data"]["tool"] == "alternatives_at_cell" for e in events)
 
@@ -301,7 +304,30 @@ def test_discuss_llm_hallucinated_numbers_fall_back_to_template(monkeypatch, sam
     events = asyncio.run(_collect(discuss.stream_discussion(region, req, client_key="test")))
     assert events[-1]["type"] == "message"
     assert events[-1]["data"]["origin"] == "template"
+    assert events[-1]["data"]["provider"] is None
     assert events[-1]["data"]["flagged_numbers"] == []
+
+
+def test_clean_discuss_markdown_preserves_bullets_and_bold():
+    raw = (
+        "### Ringkasan\nDi **Keputih**, celahnya **+3.4** [S1].\n\n"
+        "* **Bakery**: ~23/hari [S1]\n• Cek RDTR [context]\n"
+    )
+    cleaned = discuss._clean_discuss_markdown(raw)
+    assert cleaned == "Ringkasan\nDi **Keputih**, celahnya **+3.4**.\n\n- **Bakery**: ~23/hari\n- Cek RDTR"
+
+
+def test_anthropic_provider_supported_via_openai_compat():
+    from app.agent.llm import _provider
+    from app.config import Settings
+
+    s = Settings(anthropic_api_key="sk-ant-test")
+    p = _provider(s, "anthropic", "claude-3-5-sonnet-latest", "none")
+    assert p is not None
+    assert p.name == "anthropic"
+    assert p.model == "claude-3-5-sonnet-latest"
+    assert "reasoning_effort" not in p.extra
+    assert p.extra["max_tokens"] == 1500
 
 
 async def _collect(gen):

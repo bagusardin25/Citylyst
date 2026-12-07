@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronDown, RotateCcw, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, RotateCcw, ShieldAlert, SlidersHorizontal } from "lucide-react";
 import { MonoLabel, SourceTag, cx } from "@/components/blueprint/primitives";
 import { requiredCustomers, type BreakEvenInputs } from "@/lib/breakEven";
 import { mergeBreakEvenInputs } from "@/lib/calibration";
@@ -9,72 +9,101 @@ import { computeFinancialStress, defaultCapitalAllocation } from "@/lib/financia
 import { formatDistance, formatIdr, formatInt, formatPct, formatUsdApprox } from "@/lib/format";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
-import type { CapitalAllocationOverrides } from "@/types/citylyst";
+import type { CapitalAllocationOverrides, Locale } from "@/types/citylyst";
 
 type SliderKey = "monthly_rent_idr" | "avg_ticket_idr" | "gross_margin_pct" | "payback_months" | "owner_income_idr";
 
-const SLIDERS: {
+interface SliderConfig {
   key: SliderKey;
-  label: string;
+  tier: "core" | "advanced";
   min: number;
   max: number;
   step: number;
-  format: (value: number) => string;
-  hint?: (value: number) => string;
-}[] = [
+  format: (value: number, locale: Locale) => string;
+  hint?: (value: number, locale: Locale) => string | null;
+}
+
+const SLIDERS: SliderConfig[] = [
   {
     key: "monthly_rent_idr",
-    label: "Monthly rent",
+    tier: "core",
     min: 0,
     max: 15_000_000,
     step: 250_000,
     format: (v) => formatIdr(v),
-    hint: (v) => formatUsdApprox(v),
+    hint: (v, locale) => (locale === "en" ? formatUsdApprox(v) : null),
   },
   {
     key: "avg_ticket_idr",
-    label: "Avg. spend per customer",
+    tier: "core",
     min: 5_000,
     max: 150_000,
     step: 1_000,
     format: (v) => formatIdr(v, { compact: false }),
-    hint: (v) => formatUsdApprox(v),
+    hint: (v, locale) => (locale === "en" ? formatUsdApprox(v) : null),
   },
-  { key: "gross_margin_pct", label: "Profit margin per sale", min: 5, max: 80, step: 1, format: (v) => `${v}%` },
-  { key: "payback_months", label: "Time to earn back capital", min: 6, max: 48, step: 1, format: (v) => `${v} months` },
   {
     key: "owner_income_idr",
-    label: "Your monthly take-home",
+    tier: "core",
     min: 0,
     max: 20_000_000,
     step: 250_000,
-    format: (v) => (v > 0 ? formatIdr(v) : "none"),
-    hint: (v) => (v > 0 ? formatUsdApprox(v) : "break-even only"),
+    format: (v, locale) => (v > 0 ? formatIdr(v) : locale === "id" ? "Belum diatur" : "None"),
+    hint: (v, locale) =>
+      v > 0
+        ? locale === "en"
+          ? formatUsdApprox(v)
+          : null
+        : locale === "id"
+          ? "Hanya hitung titik impas"
+          : "Break-even only",
+  },
+  {
+    key: "gross_margin_pct",
+    tier: "advanced",
+    min: 5,
+    max: 80,
+    step: 1,
+    format: (v) => `${v}%`,
+  },
+  {
+    key: "payback_months",
+    tier: "advanced",
+    min: 6,
+    max: 48,
+    step: 1,
+    format: (v, locale) => `${v} ${locale === "id" ? "bulan" : "months"}`,
   },
 ];
 
 function AssumptionSlider({
   config,
+  label,
   value,
   source,
+  locale,
   onChange,
 }: {
-  config: (typeof SLIDERS)[number];
+  config: SliderConfig;
+  label: string;
   value: number;
   source: string;
+  locale: Locale;
   onChange: (value: number) => void;
 }) {
   const id = useId();
   const clamped = Math.min(config.max, Math.max(config.min, value));
+  const hint = config.hint?.(value, locale);
+
   return (
     <div>
       <div className="flex items-center gap-2">
-        <label htmlFor={id} className="min-w-0 flex-1 truncate text-[12.5px] text-ink-2">
-          {config.label}
+        <label htmlFor={id} className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ink-2">
+          {label}
         </label>
-        <SourceTag source={source} />
-        <output htmlFor={id} className="shrink-0 font-mono text-[12.5px] font-medium text-ink">
-          {config.format(value)}
+        <SourceTag source={source} locale={locale} />
+        <output htmlFor={id} className="shrink-0 font-mono text-[12.5px] font-semibold text-ink">
+          {config.format(value, locale)}
         </output>
       </div>
       <input
@@ -85,18 +114,19 @@ function AssumptionSlider({
         step={config.step}
         value={clamped}
         onChange={(event) => onChange(Number(event.target.value))}
-        aria-valuetext={config.format(value)}
+        aria-valuetext={config.format(value, locale)}
         className="bp-range"
         style={{ ["--fill" as string]: `${((clamped - config.min) / (config.max - config.min)) * 100}%` }}
       />
-      {config.hint && <p className="-mt-0.5 text-right font-mono text-[10px] text-ink-3">{config.hint(value)}</p>}
+      {hint && <p className="-mt-0.5 text-right text-[10.5px] text-ink-3">{hint}</p>}
     </div>
   );
 }
 
 /**
  * Reverse break-even: how many customers a day this business would *need*.
- * Recomputed synchronously on every slider tick — pure arithmetic, no network.
+ * Core everyday sliders show first; margin/payback and the 3-scenario budget split
+ * stay cleanly collapsible so everyday users aren't hit by 8 sliders at once.
  */
 export function BreakEvenCalc({
   defaults,
@@ -111,15 +141,18 @@ export function BreakEvenCalc({
 }) {
   const [localInputs, setLocalInputs] = useState<BreakEvenInputs>(defaults);
   const [localAlloc, setLocalAlloc] = useState<CapitalAllocationOverrides>({});
-  const [stressOpen, setStressOpen] = useState(true);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [stressOpen, setStressOpen] = useState(false);
   const { locale, t, bi } = useI18n();
+
   const sliderLabels: Record<SliderKey, string> = {
     monthly_rent_idr: bi("Monthly rent", "Sewa tempat / bulan"),
     avg_ticket_idr: bi("Avg. spend per customer", "Rata-rata belanja / pelanggan"),
-    gross_margin_pct: bi("Profit margin per sale", "Margin kotor per transaksi"),
-    payback_months: bi("Time to earn back capital", "Target balik modal"),
-    owner_income_idr: bi("Your monthly take-home", "Target penghasilan / bulan"),
+    gross_margin_pct: bi("Profit margin per sale", "Keuntungan kotor per transaksi"),
+    payback_months: bi("Time to earn back capital", "Target lama balik modal"),
+    owner_income_idr: bi("Your monthly take-home", "Target penghasilan Anda / bulan"),
   };
+
   const storedOverrides = useWorkspaceStore((s) => (spotKey ? s.breakEvenOverrides[spotKey] : undefined));
   const storedAlloc = useWorkspaceStore((s) => (spotKey ? s.capitalAllocations[spotKey] : undefined));
   const fieldRent = useWorkspaceStore((s) => (spotKey ? s.fieldFindings[spotKey]?.actual_monthly_rent_idr : undefined));
@@ -148,9 +181,13 @@ export function BreakEvenCalc({
     (activeAlloc?.equipment_fitout_idr !== undefined &&
       activeAlloc.equipment_fitout_idr !== allocDefaults.equipment_fitout_idr) ||
     (activeAlloc?.initial_stock_idr !== undefined && activeAlloc.initial_stock_idr !== allocDefaults.initial_stock_idr);
+
   const meta = inputs.assumptions_meta;
   const value = (source: BreakEvenInputs, key: SliderKey): number => source[key] ?? 0;
   const changed = SLIDERS.some((slider) => value(inputs, slider.key) !== value(defaults, slider.key));
+
+  const coreSliders = SLIDERS.filter((s) => s.tier === "core");
+  const advancedSliders = SLIDERS.filter((s) => s.tier === "advanced");
 
   function updateAlloc(key: keyof CapitalAllocationOverrides, nextValue: number) {
     if (!spotKey) {
@@ -190,14 +227,13 @@ export function BreakEvenCalc({
       updateFieldFindings(spotKey, { actual_monthly_rent_idr: null });
     }
   }
+
   const income = inputs.owner_income_idr ?? 0;
-  const shareWidth = Math.min(100, result.sharePct * 20); // bar spans 0–5% of the catchment
-  // Ports, industrial estates and the like have no residents mapped nearby: a share of zero residents is
-  // meaningless there, so say who the customers would have to be instead.
+  const shareWidth = Math.min(100, result.sharePct * 20);
   const hasResidents = inputs.catchment_population > 0;
   const purpose = (
     <>
-      {bi("to pay back ", "untuk balik modal ")}
+      {bi("to pay back ", "agar balik modal ")}
       <span className="font-mono text-ink">{formatIdr(inputs.initial_capital_idr)}</span> {bi("in ", "dalam ")}
       <span className="font-mono text-ink">
         {inputs.payback_months} {bi("months", "bulan")}
@@ -205,7 +241,7 @@ export function BreakEvenCalc({
       {income > 0 && (
         <>
           {" "}
-          {bi("and pay you ", "dan memberi penghasilan ")}
+          {bi("and pay you ", "plus penghasilan ")}
           <span className="font-mono text-ink">{formatIdr(income)}</span> {bi("a month", "per bulan")}
         </>
       )}
@@ -213,20 +249,23 @@ export function BreakEvenCalc({
   );
 
   return (
-    <div>
-      <div className="border border-strong bg-surface p-3">
-        <p className="flex items-baseline gap-2 font-mono leading-none" aria-live="polite">
-          <span className="text-[40px] font-semibold tracking-tight text-ink">{formatInt(Math.ceil(result.perDay))}</span>
+    <div className="space-y-3.5">
+      {/* Hero customer target */}
+      <div className="border border-strong bg-surface p-3.5">
+        <p className="mono-label text-ink-3">{bi("Minimum daily target", "Target minimal harian")}</p>
+        <p className="mt-1 flex items-baseline gap-2 font-mono leading-none" aria-live="polite">
+          <span className="text-[38px] font-semibold tracking-tight text-ink">{formatInt(Math.ceil(result.perDay))}</span>
           <span className="text-[13px] text-ink-2">{t("be.customersPerDay")}</span>
         </p>
         {hasResidents ? (
           <>
             <p className="mt-2 text-[13px] leading-snug text-ink-2">
+              {bi("Only ", "Hanya sekitar ")}{" "}
               <span className="font-mono font-medium text-ink">{formatPct(result.sharePct, 2)}</span>{" "}
               {bi("of the ", "dari ")}
               <span className="font-mono text-ink">{formatInt(inputs.catchment_population)}</span>{" "}
               {bi("residents within ", "warga dalam radius ")}
-              {formatDistance(catchmentRadiusM)}, {bi("every open day, ", "setiap hari buka, ")}
+              {formatDistance(catchmentRadiusM)} {bi("each open day ", "setiap hari buka ")}
               {purpose}.
             </p>
             <div
@@ -249,97 +288,135 @@ export function BreakEvenCalc({
             {bi("Needed every open day ", "Dibutuhkan setiap hari buka ")}
             {purpose}.{" "}
             {bi(
-              `No residents are mapped within ${formatDistance(catchmentRadiusM)}, so these customers would have to be workers or passing traffic.`,
-              `Tidak ada penduduk tercatat dalam radius ${formatDistance(catchmentRadiusM)}, sehingga pelanggan bergantung pada pekerja atau lalu-lalang.`,
+              `No residents are mapped within ${formatDistance(catchmentRadiusM)}, so customers would come from workers or passing traffic.`,
+              `Tidak ada penduduk tercatat dalam radius ${formatDistance(catchmentRadiusM)}, jadi pelanggan berasal dari pekerja atau lalu-lalang.`,
             )}
           </p>
         )}
         <p className="mt-2 text-[11.5px] leading-snug text-ink-3">
           {bi(
-            "This is the daily customer target needed — not a forecast of how many will come.",
-            "Ini adalah target pelanggan harian minimum agar impas — bukan ramalan omzet.",
+            "Slide the estimates below to match your real rent and price — this is a break-even target, not a sales forecast.",
+            "Geser perkiraan di bawah sesuai harga sewa dan jualmu — ini target impas, bukan ramalan omzet.",
           )}
         </p>
       </div>
 
-      <div className="mt-3 space-y-2.5">
-        {SLIDERS.map((slider) => (
+      {/* 3 Core Everyday Sliders */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[12.5px] font-semibold text-ink">
+            {bi("Adjust your main numbers", "Sesuaikan angka utama")}
+          </p>
+          {changed && (
+            <button
+              type="button"
+              onClick={handleReset}
+              className="inline-flex h-6 items-center gap-1 rounded-bp border border-hairline px-2 text-[11.5px] text-ink-2 hover:border-strong hover:text-ink"
+            >
+              <RotateCcw aria-hidden size={10} strokeWidth={1.75} />
+              {bi("Reset", "Reset")}
+            </button>
+          )}
+        </div>
+        {coreSliders.map((slider) => (
           <AssumptionSlider
             key={slider.key}
-            config={{
-              ...slider,
-              label: sliderLabels[slider.key],
-              format:
-                slider.key === "payback_months"
-                  ? (v) => `${v} ${bi("months", "bulan")}`
-                  : slider.key === "owner_income_idr"
-                    ? (v) => (v > 0 ? formatIdr(v) : bi("none", "tidak ada"))
-                    : slider.format,
-              hint:
-                slider.key === "owner_income_idr"
-                  ? (v) => (v > 0 ? formatUsdApprox(v) : bi("break-even only", "hanya balik modal"))
-                  : slider.hint,
-            }}
+            config={slider}
+            label={sliderLabels[slider.key]}
             value={value(inputs, slider.key)}
             source={meta[slider.key] ?? "assumption"}
+            locale={locale}
             onChange={(nextValue) => updateSlider(slider.key, nextValue)}
           />
         ))}
       </div>
 
-      <dl className="mt-3 space-y-1 border-t border-hairline pt-2">
-        {[
-          { label: bi("Starting capital", "Modal awal"), value: formatIdr(inputs.initial_capital_idr), source: meta.initial_capital_idr },
-          { label: bi("Other monthly costs", "Biaya operasional lain"), value: formatIdr(inputs.other_monthly_costs_idr), source: meta.other_monthly_costs_idr },
-          { label: bi("Open days / month", "Hari buka / bulan"), value: String(inputs.open_days_per_month), source: meta.open_days_per_month },
-          {
-            label: bi("Nearby residents", "Warga sekitar"),
-            value: hasResidents ? formatInt(inputs.catchment_population) : bi("none", "tidak ada"),
-            source: meta.catchment_population,
-          },
-        ].map((row) => (
-          <div key={row.label} className="flex items-center gap-2">
-            <dt className="min-w-[7.5rem] flex-1 truncate text-[12px] text-ink-2">{row.label}</dt>
-            <dd className="flex min-w-0 justify-end">
-              <SourceTag source={row.source ?? "assumption"} />
-            </dd>
-            <dd className="w-[76px] shrink-0 text-right font-mono text-[12px] text-ink">{row.value}</dd>
-          </div>
-        ))}
-      </dl>
-
-      <div className="mt-2.5 flex items-start gap-2">
-        <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-ink-3">
-          {bi(
-            "Formula: monthly costs + capital payback ÷ profit per customer ÷ open days",
-            "Rumus: (biaya bulanan + cicilan balik modal) ÷ laba per pelanggan ÷ hari buka",
-          )}
-        </p>
+      {/* Collapsible Advanced Assumptions */}
+      <div className="border border-hairline bg-surface">
         <button
           type="button"
-          disabled={!changed}
-          onClick={handleReset}
-          className="flex h-7 shrink-0 items-center gap-1 rounded-bp border border-hairline px-2 text-[12px] text-ink-2 hover:border-strong hover:text-ink disabled:opacity-40"
+          onClick={() => setAdvancedOpen((v) => !v)}
+          aria-expanded={advancedOpen}
+          className="flex w-full items-center gap-2 px-3 py-2 text-left"
         >
-          <RotateCcw aria-hidden size={11} strokeWidth={1.5} />
-          Reset
+          <SlidersHorizontal aria-hidden size={13} strokeWidth={1.75} className="shrink-0 text-ink-3" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-[12.5px] font-medium text-ink">
+              {bi("More cost & payback assumptions", "Atur margin, tempo balik modal & biaya lain")}
+            </span>
+            <span className="block font-mono text-[10.5px] text-ink-3">
+              {bi(
+                `Margin ${inputs.gross_margin_pct}% · Payback ${inputs.payback_months} mo · ${inputs.open_days_per_month} days/mo`,
+                `Margin ${inputs.gross_margin_pct}% · Balik modal ${inputs.payback_months} bln · ${inputs.open_days_per_month} hari/bln`,
+              )}
+            </span>
+          </span>
+          <ChevronDown
+            aria-hidden
+            size={14}
+            className={cx("shrink-0 text-ink-3 transition-transform duration-200 ease-bp", advancedOpen && "rotate-180")}
+          />
         </button>
+
+        {advancedOpen && (
+          <div className="space-y-3 border-t border-hairline px-3 py-3">
+            {advancedSliders.map((slider) => (
+              <AssumptionSlider
+                key={slider.key}
+                config={slider}
+                label={sliderLabels[slider.key]}
+                value={value(inputs, slider.key)}
+                source={meta[slider.key] ?? "assumption"}
+                locale={locale}
+                onChange={(nextValue) => updateSlider(slider.key, nextValue)}
+              />
+            ))}
+
+            <dl className="space-y-1 border-t border-hairline pt-2.5">
+              {[
+                { label: bi("Starting capital", "Modal awal"), value: formatIdr(inputs.initial_capital_idr), source: meta.initial_capital_idr },
+                { label: bi("Other monthly costs", "Biaya operasional lain"), value: formatIdr(inputs.other_monthly_costs_idr), source: meta.other_monthly_costs_idr },
+                { label: bi("Open days / month", "Hari buka / bulan"), value: String(inputs.open_days_per_month), source: meta.open_days_per_month },
+                {
+                  label: bi("Nearby residents", "Warga sekitar"),
+                  value: hasResidents ? formatInt(inputs.catchment_population) : bi("none", "tidak ada"),
+                  source: meta.catchment_population,
+                },
+              ].map((row) => (
+                <div key={row.label} className="flex items-center gap-2">
+                  <dt className="min-w-[7.5rem] flex-1 truncate text-[12px] text-ink-2">{row.label}</dt>
+                  <dd className="flex min-w-0 justify-end">
+                    <SourceTag source={row.source ?? "assumption"} locale={locale} />
+                  </dd>
+                  <dd className="w-[76px] shrink-0 text-right font-mono text-[12px] text-ink">{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="text-[11px] leading-relaxed text-ink-3">
+              {bi(
+                "Formula: (monthly costs + capital payback) ÷ profit per customer ÷ open days",
+                "Rumus: (biaya bulanan + cicilan balik modal) ÷ laba per pelanggan ÷ hari buka",
+              )}
+            </p>
+          </div>
+        )}
       </div>
 
-      {/* -------------------------------------- 3-Scenario Stress Test & Capital Allocation */}
-      <div className="mt-4 border border-hairline bg-canvas">
+      {/* Collapsible 3-Scenario Tough-Month Check & Budget Split */}
+      <div className="border border-hairline bg-canvas">
         <button
           type="button"
           onClick={() => setStressOpen((v) => !v)}
           aria-expanded={stressOpen}
-          className="flex w-full items-center gap-2 px-3 py-2 text-left"
+          className="flex w-full items-center gap-2 px-3 py-2.5 text-left"
         >
-          <MonoLabel tone="ink" className="flex-1">
-            {t("be.stressToggle")}
-          </MonoLabel>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[12.5px] font-semibold text-ink">{t("be.stressToggle")}</span>
+            <span className="block text-[11px] text-ink-3">{t("be.stressSubtitle")}</span>
+          </span>
           <span
             className={cx(
-              "mono-label rounded-[2px] px-1.5 py-0.5 text-[9.5px] font-semibold",
+              "mono-label shrink-0 rounded-[2px] px-1.5 py-0.5 text-[9.5px] font-semibold",
               stress.allocation.status === "healthy"
                 ? "bg-fit/15 text-fit"
                 : stress.allocation.status === "tight"
@@ -348,40 +425,40 @@ export function BreakEvenCalc({
             )}
           >
             {stress.allocation.workingCapitalIdr < 0
-              ? bi("Over budget", "Melebihi modal")
-              : `${stress.allocation.runwayMonths} ${t("be.monthsShort")} ${bi("buffer", "napas kas")}`}
+              ? bi("Over budget", "Kurang modal")
+              : `${stress.allocation.runwayMonths} ${t("be.monthsShort")} ${bi("cushion", "cadangan")}`}
           </span>
           <ChevronDown
             aria-hidden
-            size={13}
+            size={14}
             className={cx("shrink-0 text-ink-3 transition-transform duration-200 ease-bp", stressOpen && "rotate-180")}
           />
         </button>
 
         {stressOpen && (
           <div className="space-y-3.5 border-t border-hairline px-3 py-3">
-            {/* 3-Scenario Stress Test table */}
+            {/* 3-Scenario table */}
             <div>
-              <p className="mono-label text-ink-3">{bi("3-scenario stress test", "Uji stress test 3 skenario")}</p>
+              <p className="mono-label text-ink-3">{bi("What if things start slow?", "Simulasi jika kondisi berat")}</p>
               <ul className="mt-1.5 divide-y divide-hairline border border-hairline bg-surface">
                 {stress.scenarios.map((sc) => {
                   const scLabel =
                     locale === "id"
                       ? sc.id === "base"
-                        ? "Asumsi dasar"
+                        ? "Kondisi normal"
                         : sc.id === "rent_shock"
                           ? "Sewa naik +25%"
-                          : "Start pelan (3 bln awal 50%)"
+                          : "3 bulan awal sepi (50%)"
                       : sc.label;
                   const scDetail =
                     locale === "id"
                       ? sc.id === "base"
-                        ? "Sesuai sewa, harga jual, margin, dan target balik modal saat ini"
+                        ? "Sesuai sewa, harga jual, margin, dan target saat ini"
                         : sc.id === "rent_shock"
                           ? inputs.monthly_rent_idr === 0
-                            ? "Terlindungi (sewa Rp0 di tempat sendiri)"
-                            : `Simulasi sewa bulanan naik ke ${formatIdr(Math.round(inputs.monthly_rent_idr * 1.25))}`
-                          : "Omzet 50% selama 3 bulan pertama; kejar balik modal di sisa bulan"
+                            ? "Aman (sewa Rp0 di tempat sendiri)"
+                            : `Jika sewa bulanan naik ke ${formatIdr(Math.round(inputs.monthly_rent_idr * 1.25))}`
+                          : "Penjualan hanya 50% di 3 bulan pertama; kejar di sisa bulan"
                       : sc.detail;
                   return (
                     <li key={sc.id} className="flex items-start justify-between gap-2 px-2.5 py-2">
@@ -394,7 +471,7 @@ export function BreakEvenCalc({
                           {sc.customersPerDay}/{bi("day", "hari")}
                         </p>
                         <p className={cx("text-[10px]", sc.deltaPerDay > 0 ? "text-warn-text" : "text-ink-3")}>
-                          {sc.deltaPerDay > 0 ? `+${sc.deltaPerDay}/${bi("day", "hari")}` : bi("baseline", "dasar")}
+                          {sc.deltaPerDay > 0 ? `+${sc.deltaPerDay}/${bi("day", "hari")}` : bi("normal", "normal")}
                         </p>
                       </div>
                     </li>
@@ -402,17 +479,15 @@ export function BreakEvenCalc({
                 })}
               </ul>
               <p className="mt-1.5 text-[11px] leading-snug text-ink-2">
-                {bi("Slow 3-month ramp-up reserve (50% shortfall):", "Cadangan masa start pelan 3 bulan (defisit 50%):")}{" "}
-                <span className="font-mono font-semibold text-ink">{formatIdr(stress.rampShortfall3MoIdr)}</span> ·{" "}
-                {bi("Full 3-month fixed burn:", "Biaya tetap 3 bulan penuh:")}{" "}
-                <span className="font-mono text-ink">{formatIdr(stress.allocation.full3MoBurnIdr)}</span>.
+                {bi("Extra cash needed if first 3 months are slow:", "Cadangan tambahan jika 3 bulan awal sepi:")}{" "}
+                <span className="font-mono font-semibold text-ink">{formatIdr(stress.rampShortfall3MoIdr)}</span>.
               </p>
             </div>
 
-            {/* Capital Allocation: CapEx vs Working-Capital Buffer */}
+            {/* Budget Split */}
             <div className="border-t border-hairline pt-3">
               <div className="flex items-center justify-between gap-2">
-                <p className="mono-label text-ink-3">{t("be.capexTitle")}</p>
+                <MonoLabel>{t("be.capexTitle")}</MonoLabel>
                 {allocChanged && (
                   <button
                     type="button"
@@ -425,7 +500,6 @@ export function BreakEvenCalc({
                 )}
               </div>
 
-              {/* Stacked bar */}
               {(() => {
                 const cap = Math.max(1, stress.allocation.totalCapitalIdr);
                 const pct = (v: number) => `${Math.min(100, Math.max(0, (v / cap) * 100))}%`;
@@ -454,20 +528,19 @@ export function BreakEvenCalc({
                         <span className="size-1.5 bg-ink" /> {bi("Lease", "DP sewa")}
                       </span>
                       <span className="inline-flex items-center gap-1">
-                        <span className="size-1.5 bg-blueprint" /> {bi("Equipment", "Alat")}
+                        <span className="size-1.5 bg-blueprint" /> {bi("Equipment", "Peralatan")}
                       </span>
                       <span className="inline-flex items-center gap-1">
-                        <span className="size-1.5 bg-signal" /> {bi("Stock/permits", "Stok/izin")}
+                        <span className="size-1.5 bg-signal" /> {bi("Stock", "Stok awal")}
                       </span>
                       <span className="inline-flex items-center gap-1">
-                        <span className="size-1.5 bg-fit" /> {bi("Cash buffer", "Kas cadangan")}
+                        <span className="size-1.5 bg-fit" /> {bi("Safety cash", "Dana cadangan")}
                       </span>
                     </div>
                   </div>
                 );
               })()}
 
-              {/* Allocation sliders */}
               <div className="mt-2.5 space-y-2">
                 {(
                   [
@@ -497,7 +570,7 @@ export function BreakEvenCalc({
                     <div key={item.key}>
                       <div className="flex items-center gap-1.5">
                         <span className="min-w-0 flex-1 truncate text-[12px] text-ink-2">{item.label}</span>
-                        <SourceTag source={item.edited ? "user adjusted" : "assumption"} />
+                        <SourceTag source={item.edited ? "user adjusted" : "assumption"} locale={locale} />
                         <span className="shrink-0 font-mono text-[12px] font-medium text-ink">
                           {formatIdr(item.val)}
                         </span>
@@ -529,31 +602,29 @@ export function BreakEvenCalc({
                       : "border-avoid/60 bg-avoid/10",
                 )}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <p className="flex items-center gap-1.5 font-semibold text-ink">
-                    {stress.allocation.status === "healthy" ? (
-                      <CheckCircle2 aria-hidden size={13} className="shrink-0 text-fit" />
-                    ) : stress.allocation.status === "tight" ? (
-                      <AlertTriangle aria-hidden size={13} className="shrink-0 text-warn-text" />
-                    ) : (
-                      <ShieldAlert aria-hidden size={13} className="shrink-0 text-avoid" />
-                    )}
-                    {locale === "id"
-                      ? stress.allocation.status === "healthy"
-                        ? "Cadangan kas sehat"
-                        : stress.allocation.status === "tight"
-                          ? "Cadangan kas cukup tipis"
-                          : stress.allocation.workingCapitalIdr < 0
-                            ? "Belanja awal melebihi modal"
-                            : "Dana operasional kurang aman"
-                      : stress.allocation.statusHeadline}
-                  </p>
-                </div>
+                <p className="flex items-center gap-1.5 font-semibold text-ink">
+                  {stress.allocation.status === "healthy" ? (
+                    <CheckCircle2 aria-hidden size={13} className="shrink-0 text-fit" />
+                  ) : stress.allocation.status === "tight" ? (
+                    <AlertTriangle aria-hidden size={13} className="shrink-0 text-warn-text" />
+                  ) : (
+                    <ShieldAlert aria-hidden size={13} className="shrink-0 text-avoid" />
+                  )}
+                  {locale === "id"
+                    ? stress.allocation.status === "healthy"
+                      ? "Dana cadangan sehat"
+                      : stress.allocation.status === "tight"
+                        ? "Dana cadangan agak tipis"
+                        : stress.allocation.workingCapitalIdr < 0
+                          ? "Biaya awal melebihi modal"
+                          : "Dana operasional kurang aman"
+                    : stress.allocation.statusHeadline}
+                </p>
                 <p className="mt-1 text-[11.5px] leading-snug text-ink-2">
                   {locale === "id"
                     ? stress.allocation.workingCapitalIdr < 0
-                      ? `Total biaya awal melebihi modal sebesar ${formatIdr(Math.abs(stress.allocation.workingCapitalIdr))}. Kurangi DP sewa/peralatan atau naikkan modal.`
-                      : `Sisa kas operasional ${formatIdr(stress.allocation.workingCapitalIdr)} cukup untuk sekitar ${stress.allocation.runwayMonths} bulan biaya tetap (anjuran min. ${formatIdr(stress.allocation.recommendedBufferIdr)}).`
+                      ? `Total biaya awal melebihi modal sebesar ${formatIdr(Math.abs(stress.allocation.workingCapitalIdr))}. Kurangi DP sewa/peralatan atau tambah modal.`
+                      : `Sisa dana cadangan ${formatIdr(stress.allocation.workingCapitalIdr)} cukup untuk sekitar ${stress.allocation.runwayMonths} bulan biaya tetap (anjuran min. ${formatIdr(stress.allocation.recommendedBufferIdr)}).`
                     : stress.allocation.statusDetail}
                 </p>
                 <dl className="mt-2 grid grid-cols-2 gap-2 border-t border-strong/15 pt-1.5 font-mono text-[11px]">
@@ -571,7 +642,7 @@ export function BreakEvenCalc({
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-ink-3">{bi("Recommended 3-mo buffer", "Anjuran cadangan 3 bln")}</dt>
+                    <dt className="text-ink-3">{bi("Recommended 3-mo reserve", "Anjuran cadangan 3 bln")}</dt>
                     <dd className="font-semibold text-ink">{formatIdr(stress.allocation.recommendedBufferIdr)}</dd>
                   </div>
                 </dl>
