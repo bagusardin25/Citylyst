@@ -6,15 +6,16 @@
 
 **An auditable spatial AI advisor that turns open geospatial data, spatial statistics, and grounded tool-calling LLMs into actionable, stress-tested launch plans for Indonesian micro-business owners.**
 
-[![SLAY HACKS 2026](https://img.shields.io/badge/SLAY_HACKS_2026-Global_AI_Hackathon-E84E1B?style=for-the-badge)](https://slayy-hacks.devpost.com/)
-[![Stack](https://img.shields.io/badge/Next.js_15_+_FastAPI-Full--Stack_Live-111827?style=for-the-badge)](#tech-stack--architecture)
+[![Live App](https://img.shields.io/badge/Live_Demo-citylyst.vercel.app-E84E1B?style=for-the-badge&logo=vercel&logoColor=white)](https://citylyst.vercel.app)
+[![Watch Demo Video](https://img.shields.io/badge/Demo_Video-Watch_on_YouTube-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/R00CfK1XBXI)
+[![SLAY HACKS 2026](https://img.shields.io/badge/SLAY_HACKS_2026-Global_AI_Hackathon-111827?style=for-the-badge)](https://slayy-hacks.devpost.com/)
 [![Spatial Unit](https://img.shields.io/badge/Uber_H3_Res--9-13%2C518_Hexagons-2563EB?style=for-the-badge)](#spatial-statistics--measured-validation)
 [![Bilingual](https://img.shields.io/badge/Bilingual-EN_%7C_ID-0F766E?style=for-the-badge)](#end-to-end-product-capabilities)
-[![Tests](https://img.shields.io/badge/Automated_Tests-382_Passed_%28222_BE_%2B_160_FE%29-15803D?style=for-the-badge)](#testing--contract-verification)
+[![Tests](https://img.shields.io/badge/Automated_Tests-384_Passed_%28224_BE_%2B_160_FE%29-15803D?style=for-the-badge)](#testing--contract-verification)
 [![Open Data](https://img.shields.io/badge/Data-100%25_Open_Licensed-4B5563?style=for-the-badge)](#open-data-sources--licenses)
 [![License: MIT](https://img.shields.io/badge/License-MIT-6B7280?style=for-the-badge)](LICENSE)
 
-[Why It Matters](#why-citylyst) • [How It Works](#system-architecture) • [4 Modes & Features](#four-decision-modes-on-one-engine) • [Measured Validation](#spatial-statistics--measured-validation) • [Responsible AI](#ai-agent-architecture--responsible-ai) • [Quick Start](#getting-started)
+[Live Demo & Video](#live-demo--walkthrough-video) • [Why It Matters](#why-citylyst) • [How It Works](#system-architecture) • [4 Modes & Features](#four-decision-modes-on-one-engine) • [Measured Validation](#spatial-statistics--measured-validation) • [Responsible AI](#ai-agent-architecture--responsible-ai) • [Quick Start](#getting-started)
 
 </div>
 
@@ -23,6 +24,18 @@
 > ### “The numbers come from data. The words come from AI.”
 >
 > Every score, 12-peer neighborhood comparison, licensing rule, field-survey recalculation, and break-even stress test in Citylyst is computed deterministically by auditable geospatial and financial tools. The LLM plans follow-up investigations and writes cited bilingual advice — and a deterministic **numeric & language verifier** checks every figure against raw tool outputs before it ever reaches the user.
+
+---
+
+## Live Demo & Walkthrough Video
+
+<div align="center">
+
+[![Watch the Citylyst Demo Video on YouTube](assets/devpost/citylyst-youtube-thumbnail-16x9.png)](https://youtu.be/R00CfK1XBXI)
+
+**[▶ Watch the Full Demo Video on YouTube](https://youtu.be/R00CfK1XBXI)** · **[🌐 Try the Live Web App (`citylyst.vercel.app`)](https://citylyst.vercel.app)** · **[🩺 Live API Health](https://api-production-c82346af.up.railway.app/health)**
+
+</div>
 
 ---
 
@@ -36,7 +49,7 @@
 | **Measured Model Lift** | **Kota Surabaya:** **58.9%** random 20% holdout Recall@25% (**1.11×** over population density, **2.36×** over random) · **57.9%** strict **5-Fold Spatial Block CV** Recall@25% (**1.08×** lift across 20 H3 res-6 blocks) · **Global Moran's I** residual diagnostics across all 16 types. |
 | **Auditable AI Agent** | Multi-provider tool-calling chain (**OpenAI ↔ DeepSeek** load-sharing + **OpenRouter** fallback + circuit breaker + bilingual template fallback), **Free-Text Intent Engine** (`POST /agent/parse-intent`), **16 deterministic tools** (**14 live tools** in `POST /agent/discuss`, including `business_plan`, `budget_scenarios`, and `top_spots`), inline `[S#]` step citations, **0 invented numbers** permitted, and home-pin privacy redaction. |
 | **Decision-to-Launch UX** | **4 workspace modes** + **free-text natural-language intent entry**, **Empirical-Bayes 7-Factor Opportunity Index** with transparent breakdown, 2D/3D WebGL MapLibre + deck.gl H3 map, **Side-by-Side Advisor with interactive Plan Cards**, **Ground-Truth Field Calibration Studio**, **3-Scenario Financial Stress Test & CapEx Runway**, **Cross-City Benchmark**, **Zero-Login WhatsApp Share**, **Printable 30-Day Launch Blueprint PDF with AI Document Revision Studio** (`POST /agent/revise-document`), and **full EN/ID localization**. |
-| **Verification & Deploy** | **222** backend `pytest` cases + **160** frontend unit tests across 32 suites (**382 passing**) + live **Zod v4** contract validator (`validate_contract.mjs`); runtime-slim multi-stage **Docker/Railway** backend (~14 MB precomputed API artifacts) + **Vercel**-ready Next.js 15 frontend. |
+| **Verification & Deploy** | **224** backend `pytest` cases + **160** frontend unit tests across 32 suites (**384 passing**) + live **Zod v4** contract validator (`validate_contract.mjs`); runtime-slim multi-stage **Docker/Railway** backend (~14 MB precomputed API artifacts) + **Vercel**-ready Next.js 15 frontend. |
 
 ---
 
@@ -300,7 +313,7 @@ Citylyst/
 │   ├── configs/                    # business_types.yaml (310 types), vocabulary.yaml, poi_mapping.yaml, regions/*.yaml
 │   ├── pipeline/steps/             # 19-step offline ETL, classify_llm, Poisson GLM/kNN, Spatial Block CV & Moran's I
 │   ├── scripts/                    # validate_contract.mjs (Zod live verifier), package_artifacts.py
-│   ├── tests/                      # 222 pytest test cases
+│   ├── tests/                      # 224 pytest test cases
 │   └── Dockerfile                  # Multi-stage runtime-slim container for Railway
 ├── frontend/
 │   ├── src/
@@ -364,7 +377,7 @@ Open [http://localhost:3000](http://localhost:3000) (or jump straight to Mr. A's
 ## Testing & Contract Verification
 
 ```bash
-# Backend: 222 pytest cases (engine, Empirical-Bayes index, intent parser, business plan, document revision, spatial CV, Moran's I, verifier, LLM failover, privacy, calibration, discuss)
+# Backend: 224 pytest cases (engine, Empirical-Bayes index, intent parser, business plan, document revision, spatial CV, Moran's I, verifier, LLM failover, privacy, calibration, discuss)
 cd backend
 uv run pytest
 uv run ruff check . && uv run ruff format --check app pipeline tests
