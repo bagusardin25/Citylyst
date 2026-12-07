@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   ChevronDown,
   Compass,
@@ -15,12 +15,13 @@ import {
   X,
 } from "lucide-react";
 import { Button, MonoLabel, cx } from "@/components/blueprint/primitives";
-import { cityMeta, useCurrentCity } from "@/lib/city";
+import { cityMeta, featuredAreaNames, useCurrentCity } from "@/lib/city";
+import { intentNotes, readIntent, savePendingLaunch } from "@/lib/intent";
 import { formatCoord, formatIdr, formatUsdApprox } from "@/lib/format";
 import { parseArea, parseBudgetIdr, parseDistanceKm } from "@/lib/query";
 import { useI18n } from "@/lib/useI18n";
 import { MR_A_PRESET, useWorkspaceStore } from "@/stores/useWorkspaceStore";
-import type { AppMode, BusinessType, CityProfile } from "@/types/citylyst";
+import type { AppMode, BusinessType, CityProfile, IntentResult } from "@/types/citylyst";
 import { PlaceSearchBox } from "./PlaceSearchBox";
 import { ProfileIntake, profileSummary } from "./ProfileIntake";
 
@@ -455,18 +456,32 @@ function RecommendForm({ city }: { city: CityProfile | null }) {
   const setHome = useWorkspaceStore((s) => s.setHome);
   const setMaxDistance = useWorkspaceStore((s) => s.setMaxDistance);
   const applyMrAPreset = useWorkspaceStore((s) => s.applyMrAPreset);
+  const applyIntent = useWorkspaceStore((s) => s.applyIntent);
+  const clearBusinessPreference = useWorkspaceStore((s) => s.clearBusinessPreference);
   const run = useWorkspaceStore((s) => s.run);
-  const { t, bi } = useI18n();
+  const { locale, t, bi, bizName } = useI18n();
   const [noteOpen, setNoteOpen] = useState(() => queryText.trim().length > 0);
   const [understood, setUnderstood] = useState<string[]>([]);
+  const [otherCity, setOtherCity] = useState<{ id: string; intent: IntentResult; text: string } | null>(null);
   const textId = useId();
+  const parseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const parseSeq = useRef(0);
+  const exampleArea = featuredAreaNames(cityId, city?.featured_areas)[0] ?? cityMeta(cityId).label;
 
   useEffect(() => {
     if (queryText.trim().length > 0) setNoteOpen(true);
   }, [queryText]);
 
+  useEffect(
+    () => () => {
+      if (parseTimer.current) clearTimeout(parseTimer.current);
+    },
+    [],
+  );
+
   function handleText(text: string) {
     setQueryText(text);
+    // Instant local read (digits, words, area names), then the backend's fuller read once typing pauses.
     const notes: string[] = [];
     const budget = parseBudgetIdr(text);
     if (budget) {
@@ -484,6 +499,24 @@ function RecommendForm({ city }: { city: CityProfile | null }) {
       notes.push(bi(`max ${km} km`, `maks ${km} km`));
     }
     setUnderstood(notes);
+    setOtherCity(null);
+    if (parseTimer.current) clearTimeout(parseTimer.current);
+    if (!text.trim()) {
+      clearBusinessPreference();
+      return;
+    }
+    const seq = ++parseSeq.current;
+    parseTimer.current = setTimeout(() => {
+      void readIntent(text, cityId, city?.area_names).then((intent) => {
+        if (seq !== parseSeq.current) return; // a newer keystroke owns the chips
+        if (intent.city_id && intent.city_source === "text" && intent.city_id !== cityId) {
+          setOtherCity({ id: intent.city_id, intent, text });
+          return;
+        }
+        applyIntent(intent, { switchMode: false });
+        setUnderstood(intentNotes(intent, locale, (id) => bizName(id, id)));
+      });
+    }, 450);
   }
 
   return (
@@ -544,8 +577,8 @@ function RecommendForm({ city }: { city: CityProfile | null }) {
                   if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void run();
                 }}
                 placeholder={bi(
-                  `e.g. Rp50M in ${cityMeta(cityId).label}, near Gubeng, max 3 km`,
-                  `mis. Modal Rp50 juta di ${cityMeta(cityId).label}, dekat Gubeng, maks 3 km`,
+                  `e.g. I have Rp50M, want a food business near ${exampleArea}, max 3 km, not laundry`,
+                  `mis. Modal 50 juta, mau buka kuliner dekat ${exampleArea}, maks 3 km, bukan laundry`,
                 )}
                 className="block w-full resize-none rounded-bp border border-hairline bg-surface px-2.5 py-2 text-[13px] leading-snug text-ink placeholder:text-ink-3 focus:border-strong"
               />
@@ -560,6 +593,24 @@ function RecommendForm({ city }: { city: CityProfile | null }) {
                       {note}
                     </span>
                   ))}
+                </p>
+              )}
+              {otherCity && (
+                <p role="status" className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px] text-ink-2">
+                  {bi(
+                    `This note is about ${cityMeta(otherCity.id).label}.`,
+                    `Catatan ini menyebut ${cityMeta(otherCity.id).label}.`,
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      savePendingLaunch(otherCity.id, otherCity.text, otherCity.intent);
+                      window.location.assign(`/explore?city=${encodeURIComponent(otherCity.id)}&run=1`);
+                    }}
+                    className="rounded-bp border border-strong bg-surface px-1.5 py-0.5 font-medium text-ink hover:bg-subtle"
+                  >
+                    {bi(`Switch to ${cityMeta(otherCity.id).label} & run`, `Pindah ke ${cityMeta(otherCity.id).label} & jalankan`)}
+                  </button>
                 </p>
               )}
             </div>
@@ -597,7 +648,8 @@ function RecommendForm({ city }: { city: CityProfile | null }) {
 
 /* ---------------------------------------------------------------- M3 form */
 
-function InspectForm() {
+function InspectForm({ city }: { city: CityProfile | null }) {
+  const cityId = useCurrentCity();
   const flyTo = useWorkspaceStore((s) => s.flyTo);
   const inspectPoint = useWorkspaceStore((s) => s.inspectPoint);
   const inspectAt = useWorkspaceStore((s) => s.inspectAt);
@@ -621,7 +673,10 @@ function InspectForm() {
           {bi("Pick your spot", "Pilih titik lokasi")}
         </p>
         <PlaceSearchBox
-          placeholder={bi("Search area or landmark, e.g. Rungkut, ITS…", "Cari kelurahan atau landmark, mis. Rungkut, ITS…")}
+          placeholder={bi(
+            `Search area or landmark, e.g. ${featuredAreaNames(cityId, city?.featured_areas).slice(0, 2).join(", ")}…`,
+            `Cari kelurahan atau landmark, mis. ${featuredAreaNames(cityId, city?.featured_areas).slice(0, 2).join(", ")}…`,
+          )}
           ariaLabel={bi("Search neighborhood or landmark to inspect", "Cari kelurahan atau landmark untuk dicek")}
           className="mt-1.5"
           onSelect={(place) => {
@@ -880,7 +935,7 @@ export function QueryComposer({
       <GoalPicker />
       <div className="px-3.5 py-3">
         {mode === "recommend" && <RecommendForm city={city} />}
-        {mode === "inspect_point" && <InspectForm />}
+        {mode === "inspect_point" && <InspectForm city={city} />}
         {mode === "find_location" && <FindForm businessTypes={businessTypes} />}
         {mode === "service_desert" && <DesertForm businessTypes={businessTypes} />}
       </div>

@@ -42,6 +42,7 @@ import { type InspectorTab, useWorkspaceStore } from "@/stores/useWorkspaceStore
 import type { RecommendationItem } from "@/types/citylyst";
 import { BreakEvenCalc } from "./BreakEvenCalc";
 import { FieldCalibrationPanel } from "./FieldCalibrationPanel";
+import { OpportunityBreakdown } from "./OpportunityBreakdown";
 import { PermitCard } from "./PermitCard";
 import { ShareSpotButton } from "./ShareSpotButton";
 
@@ -206,7 +207,8 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
           <div className="min-w-0">
             <h2 className="text-[19px] font-semibold leading-tight tracking-tight text-ink">{displayName}</h2>
             <p className="text-[13.5px] text-ink-2">
-              {item.area_name}, {cityMeta().label}
+              {item.area_name}
+              {item.kecamatan && item.kecamatan !== item.area_name ? `, Kec. ${item.kecamatan}` : ""}, {cityMeta().label}
             </p>
           </div>
         </div>
@@ -214,6 +216,18 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
         <p className="mt-1.5 text-[12px] text-ink-3">
           {bi("Radius", "Radius")} {formatDistance(item.catchment_radius_m)} ·{" "}
           <span className="text-ink-2">{pattern.label}</span>
+        </p>
+        <p
+          className="mt-0.5 text-[11.5px] text-ink-3"
+          title={bi(
+            "Scores describe one H3 resolution-9 hexagon (about 0.1 km², edges ~175 m); the marker is its centre.",
+            "Skor menggambarkan satu heksagon H3 resolusi 9 (sekitar 0,1 km², sisi ±175 m); penanda ada di pusatnya.",
+          )}
+        >
+          {bi("Marker = centre of a ~0.1 km² hexagon", "Penanda = pusat heksagon ±0,1 km²")} ·{" "}
+          <span className="font-mono">
+            {item.centroid[1].toFixed(4)}, {item.centroid[0].toFixed(4)}
+          </span>
         </p>
 
         {/* 4 guided chapter tabs */}
@@ -270,6 +284,10 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
                 </div>
               </div>
             </section>
+
+            {item.scores.opportunity && (
+              <OpportunityBreakdown opportunity={item.scores.opportunity} businessLabel={noun} />
+            )}
 
             {/* Why here: similar neighborhoods */}
             <section aria-label={bi("Why this area?", "Kenapa area ini?")}>

@@ -14,6 +14,7 @@ import { effectiveBasis, rankedGap } from "@/lib/ranking";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { RankingBasis, RecommendationItem, SaturatedItem } from "@/types/citylyst";
+import { OpportunityChip } from "./OpportunityBreakdown";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -86,6 +87,9 @@ function RecommendationCard({
             </span>
             <span className="mt-0.5 block truncate text-[12.5px] text-ink-2">
               {pointMode ? patternCopy.short : item.area_name}
+              {!pointMode && item.kecamatan && item.kecamatan !== item.area_name && (
+                <span className="text-ink-3"> · Kec. {item.kecamatan}</span>
+              )}
             </span>
           </span>
           <ChevronRight
@@ -143,6 +147,7 @@ function RecommendationCard({
               {t("results.zeroMapped", { pop: formatInt(item.break_even_defaults.catchment_population) })}
             </span>
           )}
+          {item.scores.opportunity && <OpportunityChip opportunity={item.scores.opportunity} />}
           <BadgeFit level={item.user_fit.level} basis={item.user_fit.basis} compact locale={locale} />
           <BadgeConfidence level={item.confidence.level} compact locale={locale} />
           {cal && (

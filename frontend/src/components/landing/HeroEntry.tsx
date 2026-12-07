@@ -7,9 +7,9 @@ import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Play } from "lucide-react";
 import { BlueprintFrame, Button, FixtureBadge, buttonClass, cx } from "@/components/blueprint/primitives";
 import { IS_FIXTURE, api } from "@/lib/api/client";
-import { cityMeta, useCurrentCity } from "@/lib/city";
+import { cityMeta, featuredAreaNames, useCurrentCity } from "@/lib/city";
 import { formatIdr, formatUsdApprox } from "@/lib/format";
-import { parseArea, parseBudgetIdr, parseDistanceKm } from "@/lib/query";
+import { readIntent, savePendingLaunch, unsupportedCityNotice, noBudgetNotice } from "@/lib/intent";
 import { useI18n } from "@/lib/useI18n";
 import { MR_A_PRESET, useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { MethodologyReport } from "@/types/citylyst";
@@ -46,11 +46,23 @@ export function HeroEntry() {
   const { locale, t } = useI18n();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
+  // Example prompts name this city's own busiest districts, never another city's.
+  const areas = featuredAreaNames(cityId);
+  const [areaA, areaB] = [areas[0] ?? cityLabel, areas[1] ?? areas[0] ?? cityLabel];
   const examples =
     locale === "id"
-      ? [`Rp30 juta di ${cityLabel}`, `Rp50 juta di ${cityLabel}, maks 3 km`, `Rp100 juta di ${cityLabel}`]
-      : [`Rp30M in ${cityLabel}`, `Rp50M in ${cityLabel}, max 3 km`, `Rp100M in ${cityLabel}`];
+      ? [
+          `Modal 30 juta di ${cityLabel}, dekat ${areaA}`,
+          `Saya punya dana 50 juta, usaha apa yang cocok di ${cityLabel} untuk jangka panjang?`,
+          `Rp100 juta, mau buka kuliner dekat ${areaB}`,
+        ]
+      : [
+          `Rp30M in ${cityLabel}, near ${areaA}`,
+          `I have Rp50M — which business suits ${cityLabel} for the long term?`,
+          `Rp100M, a food business near ${areaB}`,
+        ];
 
   async function submitValue(raw: string) {
     const value = raw.trim();
@@ -58,25 +70,36 @@ export function HeroEntry() {
       setError(t("landing.errEmpty"));
       return;
     }
-    const budget = parseBudgetIdr(value);
-    if (!budget) {
-      setError(t("landing.errBudget", { city: cityLabel }));
-      return;
-    }
-    const store = useWorkspaceStore.getState();
-    store.setMode("recommend");
-    store.setQueryText(value);
-    store.setBudget(budget);
+    setBusy(true);
     try {
-      const city = await api.cityProfile();
-      const area = parseArea(value, city.area_names);
-      if (area) store.setHome(area.position, locale === "id" ? `dekat ${area.name}` : `near ${area.name}`);
-      const km = parseDistanceKm(value);
-      if (km) store.setMaxDistance(Math.min(10, Math.max(1, km)));
-    } catch {
-      // The workspace will surface data problems; the query itself still carries over.
+      let areaNames: { name: string; position: [number, number] }[] = [];
+      try {
+        areaNames = (await api.cityProfile()).area_names;
+      } catch {
+        // the backend parser does not need it; only the offline fallback does
+      }
+      const intent = await readIntent(value, cityId, areaNames);
+      if (intent.unsupported_city && intent.city_source === "default") {
+        setError(unsupportedCityNotice(locale, intent.unsupported_city));
+        return;
+      }
+      const target = intent.city_id ?? cityId;
+      if (target !== cityId) {
+        // Another city: reload there so every cache starts clean; the parsed inputs ride along.
+        savePendingLaunch(target, value, intent);
+        window.location.assign(`/explore?city=${encodeURIComponent(target)}&run=1`);
+        return;
+      }
+      const store = useWorkspaceStore.getState();
+      store.setMode("recommend");
+      store.setQueryText(value);
+      if (!store.applyIntent(intent)) {
+        store.setNotice(noBudgetNotice(locale, useWorkspaceStore.getState().budgetIdr));
+      }
+      router.push("/explore?run=1");
+    } finally {
+      setBusy(false);
     }
-    router.push("/explore?run=1");
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -101,12 +124,14 @@ export function HeroEntry() {
             }}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? "hero-query-error" : undefined}
-            placeholder={t("landing.inputPlaceholder", { city: cityLabel })}
+            placeholder={t("landing.inputPlaceholder", { city: cityLabel, area: areaA })}
             className="h-12 min-w-0 flex-1 bg-transparent px-3 text-[15px] text-ink outline-none placeholder:text-ink-3"
           />
           <button
             type="submit"
-            className="flex shrink-0 items-center gap-1.5 border-l border-strong bg-ink px-4 text-[14px] font-medium text-surface transition-colors duration-200 ease-bp hover:bg-ink-2"
+            disabled={busy}
+            aria-busy={busy}
+            className="flex shrink-0 items-center gap-1.5 border-l border-strong bg-ink px-4 text-[14px] font-medium text-surface transition-colors duration-200 ease-bp hover:bg-ink-2 disabled:opacity-70"
           >
             {t("landing.explore")}
             <ArrowRight aria-hidden size={15} strokeWidth={1.75} />

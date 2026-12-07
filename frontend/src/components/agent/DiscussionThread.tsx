@@ -19,12 +19,14 @@ import {
 import { cx } from "@/components/blueprint/primitives";
 import { IS_FIXTURE, api } from "@/lib/api/client";
 import { hasFieldChanges, spotStorageKey } from "@/lib/calibration";
-import { currentCity } from "@/lib/city";
+import { cityMeta, currentCity } from "@/lib/city";
 import { localizeStepSummary } from "@/lib/i18nData";
 import { formatLatency, formatModelBadge, summarizeHealthProviders } from "@/lib/llmDisplay";
+import { pickFocusStep } from "@/lib/mapFocus";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { AgentHealthStatus, AgentStepEvent, DiscussionMessage, Locale } from "@/types/citylyst";
+import { PlanCard, planFromSteps } from "./PlanCard";
 
 const STEP_LABELS: Record<string, { en: string; id: string }> = {
   inspect_area_by_name: { en: "Checked neighborhood", id: "Mengecek area tujuan" },
@@ -38,6 +40,9 @@ const STEP_LABELS: Record<string, { en: string; id: string }> = {
   required_customers: { en: "Calculated daily target", id: "Menghitung target harian" },
   compare: { en: "Compared two locations", id: "Membandingkan dua lokasi" },
   compare_cities: { en: "Compared opportunities across cities", id: "Membandingkan antar kota" },
+  business_plan: { en: "Built a business plan", id: "Menyusun rencana bisnis" },
+  budget_scenarios: { en: "Compared budget scenarios", id: "Membandingkan skenario modal" },
+  top_spots: { en: "Found the best locations", id: "Mencari lokasi terbaik" },
 };
 
 function stepTitle(step: AgentStepEvent, locale: Locale): string {
@@ -196,7 +201,8 @@ function StepReasoningPill({ steps }: { steps: AgentStepEvent[] }) {
 
   if (steps.length === 0) return null;
 
-  const mapStep = [...steps].reverse().find((s) => Boolean(s.map_action));
+  // The most specific action (result cells, a street-level fly-to), never the city-wide overview.
+  const mapStep = pickFocusStep(steps, cityMeta().zoom);
   const firstTitle = stepTitle(steps[0], locale);
 
   return (
@@ -295,6 +301,7 @@ function MessageRow({
   }
 
   const isLiveLlm = message.origin === "llm";
+  const plan = planFromSteps(message.steps);
   const modelBadge = formatModelBadge(message.provider, message.model);
   const latencyLabel = formatLatency(message.latency_ms);
 
@@ -380,6 +387,8 @@ function MessageRow({
           )}
         </div>
 
+        {plan && <PlanCard plan={plan} />}
+
         {/* Subtle action row + inline follow-ups on the latest turn */}
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           <button
@@ -414,7 +423,10 @@ function MessageRow({
 /**
  * ChatGPT / Claude / Gemini-style multi-turn advisor conversation drawer anchored above FollowUpBar.
  */
-export function DiscussionThread() {
+export function DiscussionThread({ variant = "drawer" }: { variant?: "drawer" | "panel" }) {
+  const panel = variant === "panel";
+  const chatWide = useWorkspaceStore((s) => s.chatWide);
+  const setChatWide = useWorkspaceStore((s) => s.setChatWide);
   const open = useWorkspaceStore((s) => s.discussionOpen);
   const setOpen = useWorkspaceStore((s) => s.setDiscussionOpen);
   const status = useWorkspaceStore((s) => s.discussionStatus);
@@ -451,7 +463,8 @@ export function DiscussionThread() {
     }
   }, [open, messages.length, liveSteps.length, status]);
 
-  if (!open || (messages.length === 0 && status === "idle" && !error)) return null;
+  const empty = messages.length === 0 && status === "idle" && !error;
+  if (!panel && (!open || empty)) return null;
 
   const providerSummary = summarizeHealthProviders(health?.providers);
   const lastAssistantId = [...messages].reverse().find((m) => m.role === "assistant")?.id ?? null;
@@ -459,7 +472,7 @@ export function DiscussionThread() {
   return (
     <section
       aria-label={bi("Advisor discussion", "Diskusi penasihat AI")}
-      className="border-b border-strong/80 bg-canvas shadow-float"
+      className={panel ? "flex min-h-0 flex-1 flex-col bg-canvas" : "border-b border-strong/80 bg-canvas shadow-float"}
     >
       {/* Clean top chat bar */}
       <header className="flex flex-wrap items-center gap-2 border-b border-hairline bg-surface px-3 py-2 sm:px-5">
@@ -506,14 +519,24 @@ export function DiscussionThread() {
         )}
 
         <div className="ml-auto flex items-center gap-1">
+          {/* Panel: wider or narrower beside the map. Drawer: taller or shorter above the bar. */}
           <button
             type="button"
-            onClick={() => setExpandedHeight((v) => !v)}
-            title={expandedHeight ? bi("Compact view", "Tampilan ringkas") : bi("Expand chat", "Perbesar chat")}
-            className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11.5px] text-ink-3 transition-colors hover:bg-subtle hover:text-ink"
+            onClick={() => (panel ? setChatWide(!chatWide) : setExpandedHeight((v) => !v))}
+            title={
+              (panel ? chatWide : expandedHeight)
+                ? bi("Compact view", "Tampilan ringkas")
+                : bi("Expand chat", "Perbesar chat")
+            }
+            className={cx(
+              "items-center gap-1 rounded-lg px-2 text-[11.5px] text-ink-3 transition-colors hover:bg-subtle hover:text-ink",
+              panel ? "hidden h-7 lg:inline-flex" : "inline-flex h-7",
+            )}
           >
-            {expandedHeight ? <Minimize2 aria-hidden size={12} /> : <Maximize2 aria-hidden size={12} />}
-            <span className="hidden sm:inline">{expandedHeight ? bi("Compact", "Ringkas") : bi("Expand", "Perbesar")}</span>
+            {(panel ? chatWide : expandedHeight) ? <Minimize2 aria-hidden size={12} /> : <Maximize2 aria-hidden size={12} />}
+            <span className="hidden sm:inline">
+              {(panel ? chatWide : expandedHeight) ? bi("Compact", "Ringkas") : bi("Expand", "Perbesar")}
+            </span>
           </button>
 
           {messages.length > 0 && (
@@ -544,11 +567,29 @@ export function DiscussionThread() {
       <div
         ref={scrollRef}
         className={cx(
-          "scroll-thin overflow-y-auto px-3 py-5 transition-[max-height] duration-200 sm:px-6",
-          expandedHeight ? "max-h-[72dvh]" : "max-h-[min(460px,54dvh)]",
+          "scroll-thin overflow-y-auto",
+          panel
+            ? "min-h-0 flex-1 px-3 py-4"
+            : cx(
+                "px-3 py-5 transition-[max-height] duration-200 sm:px-6",
+                expandedHeight ? "max-h-[72dvh]" : "max-h-[min(460px,54dvh)]",
+              ),
         )}
       >
-        <div className="mx-auto w-full max-w-[780px] space-y-5">
+        <div className={cx("mx-auto w-full space-y-5", !panel && "max-w-[780px]")}>
+          {empty && (
+            <div className="rounded-xl border border-dashed border-hairline bg-surface px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-2">
+              <p className="font-medium text-ink">
+                {bi("Ask about these results like you would a business advisor.", "Tanyakan hasil ini seperti ke konsultan bisnis.")}
+              </p>
+              <p className="mt-1">
+                {bi(
+                  "A business plan for #1, start-up and monthly costs, break-even and ROI, competitors, a budget change, other spots — every figure comes from the map data and is checked before it is shown.",
+                  "Rencana bisnis untuk #1, modal awal dan biaya bulanan, BEP dan ROI, pesaing, simulasi modal, lokasi lain — setiap angka berasal dari data peta dan dicek sebelum ditampilkan.",
+                )}
+              </p>
+            </div>
+          )}
           {messages.map((m) => (
             <MessageRow
               key={m.id}

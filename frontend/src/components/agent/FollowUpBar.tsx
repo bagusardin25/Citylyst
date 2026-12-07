@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { ArrowUp, MessageSquare, Sparkles, X } from "lucide-react";
 import { cx } from "@/components/blueprint/primitives";
 import { hasFieldChanges, spotStorageKey } from "@/lib/calibration";
-import { CITY_SWITCHING, currentCity } from "@/lib/city";
+import { CITIES, CITY_SWITCHING, cityMeta, currentCity, featuredAreaNames } from "@/lib/city";
 import { formatIdr } from "@/lib/format";
 import { useIsDesktop } from "@/lib/hooks";
 import { parseBudgetChange, parseComparePair } from "@/lib/query";
@@ -18,7 +18,8 @@ import { DiscussionThread } from "./DiscussionThread";
  * with the new capital, and all rich follow-ups stream into the verified
  * multi-turn DiscussionThread with live tool calls and map choreography.
  */
-export function FollowUpBar() {
+export function FollowUpBar({ variant = "bar" }: { variant?: "bar" | "panel" }) {
+  const panel = variant === "panel";
   const result = useWorkspaceStore((s) => s.result);
   const runStatus = useWorkspaceStore((s) => s.runStatus);
   const selected = useWorkspaceStore((s) => s.selected);
@@ -43,6 +44,12 @@ export function FollowUpBar() {
   const { locale, t, bi } = useI18n();
 
   const recs = result?.recommendations ?? [];
+  const cityId = currentCity();
+  const hereLabel = cityMeta(cityId).label;
+  const otherLabel = cityMeta(Object.keys(CITIES).find((id) => id !== cityId) ?? cityId).label;
+  // A busy district of this city that the list left out: a natural "why not there?" question.
+  const listed = new Set(recs.flatMap((r) => [r.area_name, r.kecamatan ?? ""]).map((n) => n.toLowerCase()));
+  const missingArea = featuredAreaNames(cityId).find((name) => !listed.has(name.toLowerCase()));
   const ready = runStatus === "done" && Boolean(result);
   const busy = runStatus === "running" || discussionStatus === "streaming";
 
@@ -97,23 +104,19 @@ export function FollowUpBar() {
         bi("Other businesses at this spot?", "Usaha lain yang cocok di titik ini?"),
       ]
     : [
-        CITY_SWITCHING
-          ? currentCity() === "malang"
-            ? bi("Compare Malang vs Surabaya", "Bandingkan Malang vs Surabaya")
-            : bi("Compare Surabaya vs Malang", "Bandingkan Surabaya vs Malang")
-          : recs.length >= 2
-            ? bi("Compare risks of #1 vs #2", "Bandingkan risiko #1 vs #2")
+        recs.length >= 2
+          ? bi("Make a business plan for #1", "Buatkan rencana bisnis untuk #1")
+          : CITY_SWITCHING
+            ? bi(`Compare ${hereLabel} vs ${otherLabel}`, `Bandingkan ${hereLabel} vs ${otherLabel}`)
             : bi("Other businesses at spot #1?", "Usaha lain di titik #1?"),
-        bi("Why wasn't Rungkut in the top 5?", "Kenapa Rungkut tidak masuk 5 teratas?"),
+        missingArea
+          ? bi(`Why isn't ${missingArea} in the top 5?`, `Kenapa ${missingArea} tidak masuk 5 teratas?`)
+          : bi("Compare risks of #1 vs #2", "Bandingkan risiko #1 vs #2"),
       ];
 
   const suggestions = (discussionSuggestions.length > 0 ? discussionSuggestions : defaultSuggestions).slice(0, 2);
 
-  return (
-    <div className="relative z-20 shrink-0 border-t border-hairline bg-surface">
-      <DiscussionThread />
-
-      {notice && (
+  const noticeRow = notice && (
         <div role="status" className="flex items-start gap-2 border-b border-hairline bg-canvas px-3 py-1.5 sm:px-4">
           <p className="min-w-0 flex-1 text-[12.5px] text-ink-2">{notice}</p>
           <button
@@ -125,16 +128,33 @@ export function FollowUpBar() {
             <X aria-hidden size={13} strokeWidth={1.5} />
           </button>
         </div>
-      )}
+  );
 
-      <form
-        onSubmit={handleSubmit}
-        className={cx(
-          "flex items-center gap-2 px-3 py-2.5 sm:px-5",
-          discussionOpen && "mx-auto w-full max-w-[828px]",
-        )}
-      >
-        {discussionMessages.length > 0 ? (
+  const suggestionChips = ready && !busy && (
+    <div
+      className={panel ? "flex flex-wrap gap-1.5 px-3 pt-2" : "hidden shrink-0 items-center gap-1.5 lg:flex"}
+      data-locale={locale}
+    >
+      {suggestions.map((suggestion) => (
+        <button
+          key={suggestion}
+          type="button"
+          onClick={() => submit(suggestion)}
+          className={cx(
+            "truncate rounded-xl border border-hairline bg-surface px-3 text-[12px] text-ink-2 transition-colors duration-200 ease-bp hover:border-strong hover:text-ink",
+            panel ? "h-8 max-w-full" : "h-9 max-w-[230px]",
+          )}
+          title={suggestion}
+        >
+          {suggestion}
+        </button>
+      ))}
+    </div>
+  );
+
+  const composer = (
+      <form onSubmit={handleSubmit} className={cx("flex items-center gap-2 py-2.5", panel ? "px-3" : "px-3 sm:px-5")}>
+        {panel ? null : discussionMessages.length > 0 ? (
           <button
             type="button"
             onClick={() => setDiscussionOpen(!discussionOpen)}
@@ -208,22 +228,29 @@ export function FollowUpBar() {
           </button>
         </div>
 
-        {ready && !busy && !discussionOpen && (
-          <div className="hidden shrink-0 items-center gap-1.5 lg:flex" data-locale={locale}>
-            {suggestions.map((suggestion) => (
-              <button
-                key={suggestion}
-                type="button"
-                onClick={() => submit(suggestion)}
-                className="h-9 max-w-[230px] truncate rounded-xl border border-hairline bg-surface px-3 text-[12px] text-ink-2 transition-colors duration-200 ease-bp hover:border-strong hover:text-ink"
-                title={suggestion}
-              >
-                {suggestion}
-              </button>
-            ))}
-          </div>
-        )}
+        {!panel && !discussionOpen && suggestionChips}
       </form>
+  );
+
+  if (panel) {
+    // Docked beside the map (desktop) or as its own tab (mobile): the thread scrolls, the composer stays put.
+    return (
+      <div className="flex h-full min-h-0 flex-col bg-surface">
+        <DiscussionThread variant="panel" />
+        <div className="shrink-0 border-t border-hairline bg-surface">
+          {noticeRow}
+          {/* Once there is a reply, its own follow-up chips sit under it in the thread. */}
+          {discussionMessages.length === 0 && suggestionChips}
+          {composer}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative z-20 shrink-0 border-t border-hairline bg-surface">
+      {noticeRow}
+      {composer}
     </div>
   );
 }

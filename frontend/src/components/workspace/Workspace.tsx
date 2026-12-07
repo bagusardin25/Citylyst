@@ -14,9 +14,10 @@ import { CompareModal } from "@/components/results/CompareModal";
 import { InspectorDrawer } from "@/components/results/InspectorDrawer";
 import { RecommendationList } from "@/components/results/RecommendationList";
 import { ShortlistModal } from "@/components/results/ShortlistModal";
-import { cityMeta } from "@/lib/city";
+import { cityMeta, currentCity } from "@/lib/city";
 import { api } from "@/lib/api/client";
 import { useIsDesktop, useMounted, usePrefersReducedMotion } from "@/lib/hooks";
+import { noBudgetNotice, takePendingLaunch } from "@/lib/intent";
 import { decodeSharePayload } from "@/lib/shareSpot";
 import { localizeReadinessReason } from "@/lib/i18nData";
 import { useI18n } from "@/lib/useI18n";
@@ -39,7 +40,7 @@ const CityMapCanvas = dynamic(() => import("@/components/map/CityMapCanvas"), {
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
-type SheetTab = "search" | "results" | "inspector";
+type SheetTab = "search" | "results" | "inspector" | "ai";
 type SheetSnap = "peek" | "half" | "full";
 
 const SNAP_HEIGHT: Record<SheetSnap, string> = {
@@ -59,8 +60,41 @@ function LeftPanel({ city, businessTypes }: { city: CityProfile | null; business
   );
 }
 
+/** Tabs over the right column when both the spot details and the chat have something to show. */
+function RightPanelTabs() {
+  const discussionOpen = useWorkspaceStore((s) => s.discussionOpen);
+  const setDiscussionOpen = useWorkspaceStore((s) => s.setDiscussionOpen);
+  const count = useWorkspaceStore((s) => s.discussionMessages.length);
+  const { bi } = useI18n();
+  const tabs = [
+    { id: "details", label: bi("Spot details", "Rincian lokasi"), active: !discussionOpen },
+    { id: "chat", label: `Citylyst AI${count ? ` (${count})` : ""}`, active: discussionOpen },
+  ];
+  return (
+    <div role="tablist" aria-label={bi("Right panel", "Panel kanan")} className="flex shrink-0 border-b border-hairline bg-surface px-2">
+      {tabs.map((tab) => (
+        <button
+          key={tab.id}
+          type="button"
+          role="tab"
+          aria-selected={tab.active}
+          onClick={() => setDiscussionOpen(tab.id === "chat")}
+          className={cx(
+            "-mb-px h-9 flex-1 border-b-2 px-2 text-[12.5px] font-medium transition-colors",
+            tab.active ? "border-signal text-ink" : "border-transparent text-ink-3 hover:text-ink",
+          )}
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function MobileSheet({ city, businessTypes }: { city: CityProfile | null; businessTypes: BusinessType[] }) {
   const selected = useWorkspaceStore((s) => s.selected);
+  const discussionOpen = useWorkspaceStore((s) => s.discussionOpen);
+  const setDiscussionOpen = useWorkspaceStore((s) => s.setDiscussionOpen);
   const runStatus = useWorkspaceStore((s) => s.runStatus);
   const result = useWorkspaceStore((s) => s.result);
   const pinMode = useWorkspaceStore((s) => s.pinMode);
@@ -69,6 +103,14 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
   const [tab, setTab] = useState<SheetTab>("search");
   const [snap, setSnap] = useState<SheetSnap>("half");
   const dragStart = useRef<number | null>(null);
+
+  // A question sent from the results or details tab opens the chat tab, where the answer streams in.
+  useEffect(() => {
+    if (discussionOpen) {
+      setTab("ai");
+      setSnap((current) => (current === "peek" ? "half" : current));
+    }
+  }, [discussionOpen]);
 
   // Follow the flow: results when a run lands, details when something is picked, steps when a citation is clicked.
   useEffect(() => {
@@ -116,6 +158,7 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
     { id: "search", label: bi("Search", "Cari") },
     { id: "results", label: bi("Results", "Hasil"), disabled: !result && runStatus !== "running" },
     { id: "inspector", label: bi("Details", "Rincian"), disabled: !selected },
+    { id: "ai", label: bi("AI", "AI"), disabled: !result },
   ];
 
   return (
@@ -154,6 +197,7 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
             disabled={t.disabled}
             onClick={() => {
               setTab(t.id);
+              setDiscussionOpen(t.id === "ai");
               if (snap === "peek") setSnap("half");
             }}
             className={cx(
@@ -165,6 +209,11 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
           </button>
         ))}
       </div>
+      {tab === "ai" ? (
+        <div role="tabpanel" className="min-h-0 flex-1">
+          <FollowUpBar variant="panel" />
+        </div>
+      ) : (
       <div role="tabpanel" className="scroll-thin min-h-0 flex-1 overflow-y-auto">
         {tab === "search" && (
           <>
@@ -180,6 +229,7 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
         )}
         {tab === "inspector" && selected && <InspectorDrawer key={selected.id} item={selected} />}
       </div>
+      )}
       {(tab === "results" || tab === "inspector") && result && <FollowUpBar />}
     </section>
   );
@@ -194,6 +244,9 @@ export function Workspace() {
   const selected = useWorkspaceStore((s) => s.selected);
   const result = useWorkspaceStore((s) => s.result);
   const runStatus = useWorkspaceStore((s) => s.runStatus);
+  const discussionOpen = useWorkspaceStore((s) => s.discussionOpen);
+  const chatWide = useWorkspaceStore((s) => s.chatWide);
+  const hasChat = useWorkspaceStore((s) => s.discussionMessages.length > 0 || s.discussionStatus !== "idle");
   const { locale, bi } = useI18n();
   const [city, setCity] = useState<CityProfile | null>(null);
   const [businessTypes, setBusinessTypes] = useState<BusinessType[]>([]);
@@ -245,10 +298,22 @@ export function Workspace() {
       router.replace("/explore", { scroll: false });
       void useWorkspaceStore.getState().run();
     } else if (searchParams.get("run") === "1" && store.runStatus === "idle") {
+      // A landing prompt that named another city reloaded the app here; its parsed inputs rode along.
+      const pending = takePendingLaunch(currentCity());
+      if (pending) {
+        store.setMode("recommend");
+        store.setQueryText(pending.text);
+        if (!store.applyIntent(pending.intent)) {
+          store.setNotice(noBudgetNotice(store.locale, useWorkspaceStore.getState().budgetIdr));
+        }
+      }
       router.replace("/explore", { scroll: false });
-      void store.run();
+      void useWorkspaceStore.getState().run();
     }
   }, [router, searchParams]);
+
+  // The chat column is a little wider than the details so tables in replies fit; "Expand" widens it further.
+  const rightWidth = discussionOpen ? (chatWide ? 600 : 440) : 416;
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-canvas">
@@ -289,25 +354,33 @@ export function Workspace() {
             <main className="relative min-w-0 flex-1">
               <CityMapCanvas businessTypes={businessTypes} />
             </main>
+            {/* One right column: spot details or the chat, side by side with the map instead of over it. */}
             <AnimatePresence initial={false}>
-              {selected && (
+              {(selected || discussionOpen) && (
                 <motion.aside
-                  key="inspector"
-                  aria-label={bi("Location details", "Rincian lokasi")}
+                  key="right-panel"
+                  aria-label={discussionOpen ? "Citylyst AI" : bi("Location details", "Rincian lokasi")}
                   initial={reducedMotion ? false : { width: 0, opacity: 0 }}
-                  animate={{ width: 416, opacity: 1 }}
+                  animate={{ width: rightWidth, opacity: 1 }}
                   exit={reducedMotion ? { opacity: 0 } : { width: 0, opacity: 0 }}
                   transition={{ duration: 0.26, ease: EASE }}
                   className="shrink-0 overflow-hidden border-l border-hairline bg-surface"
                 >
-                  <div className="h-full w-[416px]">
-                    <InspectorDrawer key={selected.id} item={selected} />
+                  <div className="flex h-full flex-col" style={{ width: rightWidth }}>
+                    {selected && hasChat && <RightPanelTabs />}
+                    <div className="min-h-0 flex-1">
+                      {discussionOpen ? (
+                        <FollowUpBar variant="panel" />
+                      ) : (
+                        selected && <InspectorDrawer key={selected.id} item={selected} />
+                      )}
+                    </div>
                   </div>
                 </motion.aside>
               )}
             </AnimatePresence>
           </div>
-          {(result || runStatus === "running") && <FollowUpBar />}
+          {(result || runStatus === "running") && !discussionOpen && <FollowUpBar />}
         </>
       ) : (
         <div className="relative min-h-0 flex-1">
