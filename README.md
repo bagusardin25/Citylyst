@@ -10,7 +10,7 @@
 [![Stack](https://img.shields.io/badge/Next.js_15_+_FastAPI-Full--Stack_Live-111827?style=for-the-badge)](#tech-stack--architecture)
 [![Spatial Unit](https://img.shields.io/badge/Uber_H3_Res--9-13%2C518_Hexagons-2563EB?style=for-the-badge)](#spatial-statistics--measured-validation)
 [![Bilingual](https://img.shields.io/badge/Bilingual-EN_%7C_ID-0F766E?style=for-the-badge)](#end-to-end-product-capabilities)
-[![Tests](https://img.shields.io/badge/Automated_Tests-308_Passed_%28176_BE_%2B_132_FE%29-15803D?style=for-the-badge)](#testing--contract-verification)
+[![Tests](https://img.shields.io/badge/Automated_Tests-382_Passed_%28222_BE_%2B_160_FE%29-15803D?style=for-the-badge)](#testing--contract-verification)
 [![Open Data](https://img.shields.io/badge/Data-100%25_Open_Licensed-4B5563?style=for-the-badge)](#open-data-sources--licenses)
 [![License: MIT](https://img.shields.io/badge/License-MIT-6B7280?style=for-the-badge)](LICENSE)
 
@@ -34,9 +34,9 @@
 | **Geospatial Scale** | **13,518** built H3 res-9 hexagons (~175 m each) · **4.83M** BPS-calibrated residents · **407** *kelurahan/desa* · **35,336** deduplicated open-data POIs · **11,038** demand anchors · **216,288** precomputed cell × business scores. |
 | **MSME Scope** | **16 live-scored Indonesian MSME categories** (expanded from 9), backed by a normalized controlled-vocabulary catalog of **310 business types** (`GET /catalog/business-types`) with draft KBLI 2020 & OSS-RBA licensing rules. |
 | **Measured Model Lift** | **Kota Surabaya:** **58.9%** random 20% holdout Recall@25% (**1.11×** over population density, **2.36×** over random) · **57.9%** strict **5-Fold Spatial Block CV** Recall@25% (**1.08×** lift across 20 H3 res-6 blocks) · **Global Moran's I** residual diagnostics across all 16 types. |
-| **Auditable AI Agent** | Multi-provider tool-calling chain (**OpenAI ↔ DeepSeek** load-sharing + **OpenRouter** fallback + circuit breaker + bilingual template fallback), **14 deterministic tools** across initial analysis & **multi-turn grounded advisor** (`POST /agent/discuss`), inline `[S#]` step citations, **0 invented numbers** permitted, and home-pin privacy redaction. |
-| **Decision-to-Launch UX** | **4 workspace modes** (Find Ideas, Find a Spot, Check My Spot, **Service Deserts**), 2D/3D WebGL MapLibre + deck.gl H3 map, **Ground-Truth Field Calibration Studio**, **3-Scenario Financial Stress Test & CapEx Runway**, **Cross-City Benchmark**, **Zero-Login WhatsApp Share**, **Printable 2-Page 30-Day Launch Blueprint PDF**, and **full EN/ID localization**. |
-| **Verification & Deploy** | **176** backend `pytest` cases + **132** frontend unit tests (**308 passing**) + live **Zod v4** contract validator (`validate_contract.mjs`); runtime-slim multi-stage **Docker/Railway** backend (~14 MB precomputed API artifacts) + **Vercel**-ready Next.js 15 frontend. |
+| **Auditable AI Agent** | Multi-provider tool-calling chain (**OpenAI ↔ DeepSeek** load-sharing + **OpenRouter** fallback + circuit breaker + bilingual template fallback), **Free-Text Intent Engine** (`POST /agent/parse-intent`), **16 deterministic tools** (**14 live tools** in `POST /agent/discuss`, including `business_plan`, `budget_scenarios`, and `top_spots`), inline `[S#]` step citations, **0 invented numbers** permitted, and home-pin privacy redaction. |
+| **Decision-to-Launch UX** | **4 workspace modes** + **free-text natural-language intent entry**, **Empirical-Bayes 7-Factor Opportunity Index** with transparent breakdown, 2D/3D WebGL MapLibre + deck.gl H3 map, **Side-by-Side Advisor with interactive Plan Cards**, **Ground-Truth Field Calibration Studio**, **3-Scenario Financial Stress Test & CapEx Runway**, **Cross-City Benchmark**, **Zero-Login WhatsApp Share**, **Printable 30-Day Launch Blueprint PDF with AI Document Revision Studio** (`POST /agent/revise-document`), and **full EN/ID localization**. |
+| **Verification & Deploy** | **222** backend `pytest` cases + **160** frontend unit tests across 32 suites (**382 passing**) + live **Zod v4** contract validator (`validate_contract.mjs`); runtime-slim multi-stage **Docker/Railway** backend (~14 MB precomputed API artifacts) + **Vercel**-ready Next.js 15 frontend. |
 
 ---
 
@@ -74,7 +74,7 @@ flowchart LR
 
     subgraph API["2. FastAPI Runtime & Auditable AI Agent (~14 MB Read-Only Parquet/JSON Artifacts)"]
         direction TB
-        ENGINE["Deterministic Engine: 18 REST/SSE Endpoints · 14 Pure Tools · 4 Modes + Field Calibration"]
+        ENGINE["Deterministic Engine: 21 REST/SSE Endpoints · 16 Pure Tools · Empirical-Bayes Index · Plan Engine"]
         LLM["Multi-Provider LLM Chain: OpenAI ↔ DeepSeek (Load-Shared) → OpenRouter + Circuit Breaker"]
         GUARD["Responsible AI Gate: Home-Pin Redaction · Data Sandboxing · Numeric & EN/ID Verifier"]
         ENGINE --> LLM --> GUARD
@@ -83,8 +83,8 @@ flowchart LR
     subgraph UI["3. Next.js 15 Spatial Workspace (React 19 · MapLibre GL · deck.gl · Tailwind v4 · Zod v4)"]
         direction TB
         MAP["2D/3D WebGL H3 Map · Camera Choreography · Peer Arcs · Smart Search · 3-City Switcher"]
-        STUDIO["Live SSE Tool Timeline + Raw JSON · Grounded Multi-Turn Advisor · 3-Scenario Stress Test"]
-        EXPORT["Shortlist Matrix · Cross-City Benchmark · Zero-Login WhatsApp Share · 30-Day Launch PDF"]
+        STUDIO["Free-Text Intent Entry · Live SSE Tool Timeline · Side-by-Side Advisor & Plan Cards · Stress Test"]
+        EXPORT["Shortlist Matrix · Cross-City Benchmark · WhatsApp Share · Launch Blueprint PDF + AI Revision Studio"]
         MAP --- STUDIO --- EXPORT
     end
 
@@ -98,7 +98,7 @@ flowchart LR
 
 | Mode | User Question | What the Engine Computes |
 |---|---|---|
-| **M1 · Find Ideas** (`recommend`) | *"Rp50M in Surabaya — what should I open?"* | Scores all affordable MSME categories across eligible high-feasibility hexagons; ranks by **share of missing supply** (`ranked_gap / ranked_expected`) so high-count eateries don't drown out laundries or pharmacies; automatically checks user's own premises if pinned; outputs **Top 5 opportunities** + a separate **Avoid / Oversaturated** list (with same-neighborhood spatial disambiguation). |
+| **M1 · Find Ideas** (`recommend`) | *"Rp50M in Surabaya — what should I open?"* | Scores all affordable MSME categories across eligible high-feasibility hexagons; ranks cross-category candidates using the **7-factor Empirical-Bayes Opportunity Index** (smoothed headroom, demand, payback realism, capital fit, data confidence, permit ease, purchasing power) with every factor published openly; automatically checks user's own premises if pinned; outputs **Top 5 opportunities** + a separate **Avoid / Oversaturated** list (with same-neighborhood spatial disambiguation). |
 | **M2 · Find a Spot** (`find_location`) | *"Where should I open a laundry or pharmacy?"* | Renders the full 2D/3D H3 Feasibility & Gap layer for one of **16 MSME categories** and ranks the strongest candidate cells city-wide (respecting risk-tolerance quantile basis). |
 | **M3 · Check My Spot** (`inspect_point`) | *"I already have a shophouse here — what fits?"* | Resolves any clicked map point or Smart Search target to its exact H3 res-9 hexagon and ranks all 16 MSME categories for that block (applying **Rp0 rent** automatically when `owns_space` is active at the home pin). |
 | **M4 · Service Deserts** (`service_desert`) | *"Where do residents have zero mapped providers?"* | Counteracts commercial-hub bias by isolating populated residential catchments with **`existing_count == 0`** mapped providers across essential dispersed services, reporting underserved resident counts and exact distance to the nearest mapped rival. |
@@ -112,9 +112,10 @@ flowchart LR
 - **Smart Location Search (`GET /cities/{id}/search`):** Instant local search across neighborhoods (*kelurahan/kecamatan*), campuses, markets, malls, and transit stations to inspect or pin any area immediately.
 - **Multi-City Switcher & Cross-City Benchmark (`POST /compare-cities`):** Switch seamlessly between **Kota Surabaya**, **Kota Malang**, and **Kabupaten Lumajang** (with 35 additional East Java regencies/cities cataloged with BPS codes), or open the **City Benchmark Modal** to compare open opportunities and service deserts across all built regions under the exact same budget, profile, and risk tolerance.
 
-### 2. Live Agent Timeline & Grounded Multi-Turn Advisor (`POST /agent/run`, `POST /agent/discuss`)
+### 2. Free-Text Intent Engine, Live Agent Timeline & Grounded Multi-Turn Advisor (`POST /agent/parse-intent`, `POST /agent/run`, `POST /agent/discuss`)
+- **Plain-Language Intent Entry:** Users can describe their goal in one Indonesian or English sentence (*"Modal 50 juta di Rungkut Surabaya, punya tempat sendiri, pengen laundry atau kedai kopi"*). `POST /agent/parse-intent` deterministically parses budget, city, neighborhood, business preferences, and profile traits directly into the workspace controls.
 - **Full Transparency:** Streams every tool step live (`running` → `done`), choreographs the map camera (`fly_to`, `highlight_cells`, `show_peers`), and lets judges or users expand the **Raw Tool Output JSON** for any step.
-- **Conversational Challenge & Stress-Testing:** After an initial run, users can debate the results in natural English or Bahasa Indonesia (*"Why wasn't Rungkut recommended?"*, *"What other business fits this spot?"*, *"What if rent is Rp3M and I found 2 unmapped rivals?"*, *"Compare Surabaya vs. Malang"*). The advisor invokes live deterministic tools (`inspect_area_by_name`, `alternatives_at_cell`, `simulate_what_if`, `compare_cities`, `compare`, `get_demand`, `get_anchors`, `check_permit`, etc.), cites every factual claim with `[S#]`, and runs every reply through the same numeric & language verifier.
+- **Side-by-Side Advisor & Interactive Plan Cards:** After an initial run, users can debate results in natural English or Bahasa Indonesia (*"Why wasn't Rungkut recommended?"*, *"Compare Rp30M vs Rp80M budgets"*, *"Give me a full business plan for this spot"*, *"What if rent is Rp3M and I found 2 unmapped rivals?"*). The advisor invokes **14 live deterministic tools** (`inspect_area_by_name`, `alternatives_at_cell`, `simulate_what_if`, `compare_cities`, `business_plan`, `budget_scenarios`, `top_spots`, `compare`, `get_demand`, `get_anchors`, `check_permit`, etc.), renders structured **Plan Cards** inline, cites every factual claim with `[S#]`, and runs every reply through the same numeric & language verifier.
 
 ### 3. Ground-Truth Field Calibration Studio (`POST /cities/{id}/field-context`, `POST /cities/{id}/calibrate`)
 - **Walk the Street → Recalculate:** Displays the exact list of mapped competitors within the catchment and a tailored on-site survey checklist. Users check off closed shops, increment extra unmapped street rivals, input actual quoted monthly rent, and record their **GISTARU** RDTR zoning status (`unchecked` / `allowed` / `restricted`).
@@ -130,10 +131,10 @@ flowchart LR
 - **3-Scenario Financial Stress Test:** Compares **Base Assumptions**, **+25% Monthly Rent Shock**, and **Slow 3-Month Ramp-Up** (50% operating volume for months 1–3, amortizing the cash shortfall across remaining payback months).
 - **Category-Aware CapEx Allocation & Runway:** Splits capital across **lease deposit**, **equipment & fit-out**, **initial stock**, and **working-capital cash buffer**, classifying liquidity as `healthy`, `tight`, or `underfunded` — with every editable slider tagged `ASSUMPTION` or `YOU`.
 
-### 5. Decision Matrix, Zero-Login Sharing & Printable 30-Day Launch Blueprint (`/blueprint`)
+### 5. Decision Matrix, Zero-Login Sharing & Printable Launch Blueprint with AI Revision Studio (`/blueprint`)
 - **Shortlist & Side-by-Side Compare:** Save favorite candidates across runs into a persistent **Shortlist Decision Matrix** and run head-to-head comparisons (`CompareModal`, `POST /cities/{id}/compare`).
 - **Zero-Login Share & WhatsApp Export:** Encodes the exact spot, custom break-even sliders, CapEx split, and field-calibration findings into a compact self-contained URL and formatted **WhatsApp** summary for co-founders or family review — no account or database required.
-- **Printable 2-Page 30-Day Launch Blueprint PDF (`/blueprint`):** Generates a print-optimized A4 operational plan containing verified spatial metrics, 12-peer spread, OSS-RBA KBLI permit checklist, 3-scenario stress test, CapEx allocation, field-survey verdict, advisor takeaways, and a week-by-week 30-day launch roadmap.
+- **Printable 30-Day Launch Blueprint PDF + AI Document Revision Studio (`/blueprint`, `POST /cities/{id}/business-plan`, `POST /agent/revise-document`):** Generates a print-optimized A4 operational plan backed by the exact same deterministic financial engine as the chat (`business_plan`) — covering verified spatial metrics, 7-factor Opportunity Index breakdown, 12-peer spread, OSS-RBA KBLI permit checklist, 3-scenario stress test, CapEx allocation, field-survey verdict, and a 30-day launch roadmap. Users can revise assumptions, toggle sections, or refine strategy copy in plain EN/ID while every figure is deterministically recomputed and verified.
 
 ### 6. Full Bilingual Localization (`EN | ID`) & Accessible Blueprint UX
 - Instant **English / Bahasa Indonesia** toggle across landing, 3D workspace, map HUD, dynamic score cards, field calibration checklist, methodology charts, WhatsApp share, printable blueprint, and backend LLM + template narration.
@@ -225,7 +226,7 @@ Phase 0 manual audits revealed severe category noise in upstream Meta/Overture t
 
 ### Guardrailed Tool-Calling Pipeline (`backend/app/agent/`)
 1. **Deterministic Core First (`template.py`):** Recommendations and Avoid lists are finalized by pure deterministic tools *before* any LLM is invoked. Unit test `test_recommendations_do_not_depend_on_the_llm` enforces that recommendations are byte-for-byte identical with or without an LLM.
-2. **Bounded Autonomous Investigation (`orchestrator.py`, `discuss.py`):** On initial runs, the LLM may invoke up to 3 follow-up tools (`get_similar_areas`, `get_competitors`, `get_demand`, `get_anchors`, `check_permit`, `required_customers`, `compare`). In **Multi-Turn Discussion (`POST /agent/discuss`)**, the advisor accesses **11 grounded tools**, adding `inspect_area_by_name`, `alternatives_at_cell`, `simulate_what_if`, and `compare_cities`.
+2. **Bounded Autonomous Investigation (`orchestrator.py`, `discuss.py`):** On initial runs, the LLM may invoke up to 3 follow-up tools (`get_similar_areas`, `get_competitors`, `get_demand`, `get_anchors`, `check_permit`, `required_customers`, `compare`). In **Multi-Turn Discussion (`POST /agent/discuss`)**, the advisor accesses **14 grounded tools**, adding `inspect_area_by_name`, `alternatives_at_cell`, `simulate_what_if`, `compare_cities`, `business_plan`, `budget_scenarios`, and `top_spots`. In **Document Revision (`POST /agent/revise-document`)**, numeric changes are deterministically recomputed by `plan.py` and strategy prose is strictly verified against tool outputs.
 3. **Deterministic Numeric & Language Verifier (`verifier.py`):**
    - Extracts every number in the LLM's prose across both **English and Indonesian conventions** (`1,234` / `1.234`, `Rp50 juta`, `50M`, `38%`, `1.5 km`, `500 m`).
    - Checks every extracted number against raw tool outputs within rounding tolerance — **new arithmetic and invented numbers are rejected**.
@@ -256,7 +257,7 @@ Phase 0 manual audits revealed severe category noise in upstream Meta/Overture t
 | **Frontend** | Next.js 15 (App Router, Turbopack), React 19, TypeScript 5, Tailwind CSS v4 | Editorial landing, 3-pane spatial workspace, methodology & printable blueprint |
 | **Geospatial & 3D Map** | MapLibre GL JS 5, `react-map-gl` 8, deck.gl 9 (`@deck.gl/*`), `h3-js` 4, OpenFreeMap | Keyless 2D/3D H3 extrusion, competitor/anchor layers, peer arcs, camera choreography |
 | **State, Validation & Charts** | Zustand 5, Zod v4, Recharts 3, custom SVG blueprint charts, `motion`, `lucide-react` | Runtime API schema enforcement, EN/ID i18n, interactive stress-test & peer charts |
-| **Backend API & Agent** | Python 3.12, FastAPI, Uvicorn, Pydantic v2, NumPy, Pandas, PyArrow, SciPy, `h3`, `openai` SDK | High-speed deterministic scoring engine, 18 REST/SSE endpoints, multi-provider LLM agent |
+| **Backend API & Agent** | Python 3.12, FastAPI, Uvicorn, Pydantic v2, NumPy, Pandas, PyArrow, SciPy, `h3`, `openai` SDK | High-speed deterministic scoring & plan engine, 21 REST/SSE endpoints, multi-provider LLM agent |
 | **Offline Spatial ML Pipeline** | DuckDB, GeoPandas, Shapely, Pyogrio, PyProj, Rasterio, scikit-learn, statsmodels, RapidFuzz | Multi-source geospatial ingestion, deduplication, Poisson GLM/kNN, Spatial Block CV, Moran's I |
 | **Deployment** | **Vercel** (frontend, hostname-aware API base) + **Railway** (multi-stage `Dockerfile`, ~14 MB artifacts) | Zero-setup live web demo with startup artifact tarball fallback + SHA-256 verification |
 
@@ -277,9 +278,12 @@ Phase 0 manual audits revealed severe category noise in upstream Meta/Overture t
 | `POST /compare-cities` | Cross-city opportunity & service-desert benchmark across Surabaya, Malang, and Lumajang |
 | `POST /cities/{id}/field-context` | Spot-specific nearby competitors, anchors, and field-check checklist |
 | `POST /cities/{id}/calibrate` | Recalculate gap, daily customers, `GO`/`CAUTION`/`RECONSIDER` verdict + verified AI note |
+| `POST /cities/{id}/business-plan` | Deterministic start-up budget split, monthly costs, break-even, and 3 customer scenarios (same math as chat) |
 | `GET /cities/{id}/methodology` | Measured 20% holdout, 5-fold Spatial Block CV, Moran's I, source coverage, and licenses |
+| `POST /agent/parse-intent` | Parse budget, city, area, business wishes, and profile hints from one EN/ID free-text sentence |
+| `POST /agent/revise-document` | Apply plain-language edits to a Launch Blueprint (recomputes figures deterministically, verifies strategy text) |
 | `POST /agent/run` *(SSE)* | Streams `step` / `result` / `error` across all 4 modes with `map_action` choreography |
-| `POST /agent/discuss` *(SSE)* | Grounded multi-turn conversational advisor with 11 live deterministic tools |
+| `POST /agent/discuss` *(SSE)* | Grounded multi-turn conversational advisor with 14 live deterministic tools |
 
 ### Repository Structure
 
@@ -288,21 +292,21 @@ Citylyst/
 ├── assets/screenshots/             # Landing page screenshots
 ├── backend/
 │   ├── app/
-│   │   ├── agent/                  # tools.py (14 tools), template.py, orchestrator.py, discuss.py, llm.py, verifier.py, prompts.py
-│   │   ├── main.py                 # 18 FastAPI REST & SSE endpoints
-│   │   ├── engine.py               # Deterministic scoring, calibration, stress-test & cross-city engine
+│   │   ├── agent/                  # tools.py (16 tools), intent.py, revise.py, template.py, orchestrator.py, discuss.py, llm.py, verifier.py, prompts.py
+│   │   ├── main.py                 # 21 FastAPI REST & SSE endpoints
+│   │   ├── engine.py / plan.py     # Empirical-Bayes scoring, calibration, business-plan & cross-city engine
 │   │   ├── schemas.py              # Pydantic v2 API contract
 │   │   └── store.py / artifacts.py # Precomputed Parquet/JSON loader + SHA-256 artifact fetcher
 │   ├── configs/                    # business_types.yaml (310 types), vocabulary.yaml, poi_mapping.yaml, regions/*.yaml
 │   ├── pipeline/steps/             # 19-step offline ETL, classify_llm, Poisson GLM/kNN, Spatial Block CV & Moran's I
 │   ├── scripts/                    # validate_contract.mjs (Zod live verifier), package_artifacts.py
-│   ├── tests/                      # 176 pytest test cases
+│   ├── tests/                      # 222 pytest test cases
 │   └── Dockerfile                  # Multi-stage runtime-slim container for Railway
 ├── frontend/
 │   ├── src/
 │   │   ├── app/                    # Routes: /, /explore, /blueprint, /methodology, /playground
 │   │   ├── components/             # agent/, blueprint/, charts/, landing/, layout/, map/, methodology/, results/, workspace/
-│   │   ├── lib/                    # api/ (REST/SSE + Zod v4), i18n.ts, i18nData.ts, breakEven.ts, financialStress.ts, calibration.ts, shareSpot.ts
+│   │   ├── lib/                    # api/ (REST/SSE + Zod v4), intent.ts, businessDoc.ts, i18n.ts, breakEven.ts, financialStress.ts, calibration.ts, shareSpot.ts
 │   │   ├── stores/                 # Zustand workspace, shortlist, calibration & locale state
 │   │   └── types/                  # Shared frontend ↔ backend TypeScript contract
 │   └── .env.example
@@ -360,13 +364,13 @@ Open [http://localhost:3000](http://localhost:3000) (or jump straight to Mr. A's
 ## Testing & Contract Verification
 
 ```bash
-# Backend: 176 pytest cases (engine, spatial CV, Moran's I, verifier, LLM failover, privacy, calibration, discuss)
+# Backend: 222 pytest cases (engine, Empirical-Bayes index, intent parser, business plan, document revision, spatial CV, Moran's I, verifier, LLM failover, privacy, calibration, discuss)
 cd backend
 uv run pytest
 uv run ruff check . && uv run ruff format --check app pipeline tests
 uv run citylyst-pipeline validate
 
-# Frontend: 132 unit tests across 27 suites (map geometry, break-even, stress test, calibration, i18n, regions)
+# Frontend: 160 unit tests across 32 suites (map geometry, break-even, stress test, business doc, calibration, i18n, regions, query)
 cd frontend
 npm test
 npm run lint && npx tsc --noEmit
