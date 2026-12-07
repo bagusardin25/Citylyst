@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import NamedTuple
 
-from app import engine
+from app import engine, plan
 from app.engine import fmt_idr, fmt_signed, required_customers_per_day
 from app.schemas import BreakEvenOverrides, FieldFindings, UserProfile
 from app.store import RegionData, get_regions
@@ -521,6 +521,89 @@ def compare_cities(
     return Step("compare_cities", f"compare_cities({scope})", compute)
 
 
+PLAN_OVERRIDE_KEYS = (
+    "initial_capital_idr",
+    "monthly_rent_idr",
+    "other_monthly_costs_idr",
+    "avg_ticket_idr",
+    "gross_margin_pct",
+    "payback_months",
+    "owner_income_idr",
+)
+
+
+def business_plan(
+    region: RegionData, item: dict, budget_idr: float, profile: UserProfile, overrides: dict | None = None
+) -> Step:
+    """Start-up budget, monthly costs, break-even, three customer scenarios with profit/payback/ROI, and the
+    market around the spot. Arithmetic on the spot's own inputs; the scenarios are not forecasts."""
+
+    def compute() -> dict:
+        nearest = engine.nearest_competitors(region, item["business_id"], item["h3_index"], item["catchment_radius_m"])
+        out = plan.business_plan(region, item, budget_idr, profile, overrides, nearest)
+        be = out["break_even"]
+        return {
+            "summary": (
+                f"capital {fmt_idr(out['capital']['total_idr'])} · costs {fmt_idr(out['monthly_costs']['total_idr'])}"
+                f"/month · break-even {be['operating_customers_per_day']}/day · payback in "
+                f"{be['payback_months_target']} months needs {be['payback_customers_per_day']}/day"
+            ),
+            "raw_output": out,
+            "map_action": {"type": "fly_to", "target": item["centroid"], "zoom": 15, "business_id": item["business_id"]},
+        }
+
+    return Step("business_plan", f"business_plan({item['business_id']} @ {item['area_name']})", compute)
+
+
+def budget_scenarios(region: RegionData, budgets: list[float], profile: UserProfile) -> Step:
+    """The top ideas each budget opens, ranked like the main list, to compare starting capitals."""
+    picked = sorted({int(b) for b in budgets if b and b >= 1e6})[:4]
+
+    def compute() -> dict:
+        rows = [{"budget_idr": b, "ideas": plan.ideas_for_budget(region, b, profile)} for b in picked]
+        parts = [
+            f"{fmt_idr(r['budget_idr'])}: "
+            + (", ".join(f"{i['business_name']} @ {i['area_name']}" for i in r["ideas"][:2]) or "nothing affordable")
+            for r in rows
+        ]
+        cells = [i["h3_index"] for r in rows[-1:] for i in r["ideas"]]
+        return {
+            "summary": " · ".join(parts),
+            "raw_output": {"scenarios": rows},
+            "map_action": {"type": "highlight_cells", "h3_cells": cells} if cells else None,
+        }
+
+    label = ", ".join(fmt_idr(b).replace("IDR ", "") for b in picked)
+    return Step("budget_scenarios", f"budget_scenarios({label})", compute)
+
+
+def top_spots(region: RegionData, business_id: str, budget_idr: float, profile: UserProfile, limit: int = 5) -> Step:
+    """The best spots in the city for one business by the opportunity index, at least 1.2 km apart."""
+    bt = region.business_types[business_id]
+
+    def where(spot: dict) -> str:
+        kec = spot.get("kecamatan")
+        return f"{spot['area_name']} (Kec. {kec})" if kec else spot["area_name"]
+
+    def compute() -> dict:
+        spots = plan.top_spots(region, business_id, budget_idr, profile, limit=limit)
+        return {
+            "summary": (
+                " · ".join(f"#{s['rank']} {where(s)} index {s['opportunity_score']}" for s in spots[:3])
+                if spots
+                else f"No open spot for {bt['name']} in {region.city['name']}"
+            ),
+            "raw_output": {"business_id": business_id, "business_name": bt["name"], "spots": spots},
+            "map_action": (
+                {"type": "highlight_cells", "h3_cells": [s["h3_index"] for s in spots], "business_id": business_id}
+                if spots
+                else None
+            ),
+        }
+
+    return Step("top_spots", f"top_spots({business_id})", compute)
+
+
 def discuss_tool_schemas(region: RegionData) -> list[dict]:
     """Full tool registry for grounded multi-turn discussions."""
     base = follow_up_schemas(region)
@@ -618,6 +701,77 @@ def discuss_tool_schemas(region: RegionData) -> list[dict]:
                 },
             },
         },
+        {
+            "type": "function",
+            "function": {
+                "name": "business_plan",
+                "description": (
+                    "Business plan figures for one business at one spot: start-up capital split (lease deposit, "
+                    "equipment, stock, working capital), monthly costs, break-even customers per day, three "
+                    "customer scenarios (conservative/base/optimistic) with monthly revenue, operating profit, "
+                    "payback months and annual ROI, plus the market around the spot (residents, rivals, nearest "
+                    "competitors). Optional overrides replace default assumptions (e.g. the user's own rent or price)."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "business_id": business_req,
+                        "h3_index": _CELL,
+                        "initial_capital_idr": {"type": "number", "minimum": 1000000},
+                        "monthly_rent_idr": {"type": "number", "minimum": 0},
+                        "other_monthly_costs_idr": {"type": "number", "minimum": 0},
+                        "avg_ticket_idr": {"type": "number", "minimum": 1000},
+                        "gross_margin_pct": {"type": "number", "minimum": 1, "maximum": 100},
+                        "payback_months": {"type": "number", "minimum": 6, "maximum": 60},
+                        "owner_income_idr": {"type": "number", "minimum": 0},
+                    },
+                    "required": ["business_id", "h3_index"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "budget_scenarios",
+                "description": (
+                    "Compare what different starting budgets open up: the top ideas (business, area, opportunity "
+                    "index, minimum capital, customers/day) for each of 1-4 budgets in this city."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "budgets_idr": {
+                            "type": "array",
+                            "items": {"type": "number", "minimum": 1000000},
+                            "minItems": 1,
+                            "maxItems": 4,
+                        }
+                    },
+                    "required": ["budgets_idr"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "top_spots",
+                "description": (
+                    "The best specific locations (kelurahan and kecamatan) in this city for one business type, "
+                    "ranked by the opportunity index and at least 1.2 km apart."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "business_id": business_req,
+                        "limit": {"type": "integer", "minimum": 3, "maximum": 8},
+                    },
+                    "required": ["business_id"],
+                    "additionalProperties": False,
+                },
+            },
+        },
     ]
     return base + extra
 
@@ -680,4 +834,28 @@ def discuss_tool(
         if city_ids is not None and not isinstance(city_ids, list):
             raise ToolError("cities must be an array of city ids.")
         return compare_cities(bid, budget_idr, profile, city_ids=city_ids)
+    if name == "business_plan":
+        frame_any = next(iter(region.scores.values()))
+        bid = args.get("business_id")
+        c = args.get("h3_index")
+        if bid not in region.business_types:
+            raise ToolError(f"business_id={bid!r} is unknown.")
+        if not isinstance(c, str) or c not in frame_any.index:
+            raise ToolError(f"h3_index={c!r} is not a scored cell in {region.city['name']}.")
+        item = engine.build_item(region, bid, c, budget_idr, profile, home=home)
+        if item is None:
+            raise ToolError(f"{bid} is not scored at {c}.")
+        overrides = {k: args[k] for k in PLAN_OVERRIDE_KEYS if isinstance(args.get(k), (int, float))}
+        return business_plan(region, item, budget_idr, profile, overrides or None)
+    if name == "budget_scenarios":
+        budgets = args.get("budgets_idr")
+        if not isinstance(budgets, list) or not budgets or not all(isinstance(b, (int, float)) for b in budgets):
+            raise ToolError("budgets_idr must be a non-empty array of rupiah amounts.")
+        return budget_scenarios(region, [float(b) for b in budgets], profile)
+    if name == "top_spots":
+        bid = args.get("business_id")
+        if bid not in region.business_types:
+            raise ToolError(f"business_id={bid!r} is unknown.")
+        limit = args.get("limit") or 5
+        return top_spots(region, bid, budget_idr, profile, limit=max(3, min(8, int(limit))))
     return follow_up(region, name, args, budget_idr, profile, home=home)

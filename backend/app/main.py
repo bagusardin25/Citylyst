@@ -10,7 +10,8 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
-from app import agent, engine
+from app import agent, engine, plan
+from app.agent import intent, revise
 from app.agent.llm import get_llm
 from app.config import get_settings
 from app.schemas import (
@@ -18,6 +19,7 @@ from app.schemas import (
     AgentRunRequest,
     AnchorPoint,
     AnchorType,
+    BusinessPlanRequest,
     BusinessType,
     CalibrateRequest,
     CalibrationResult,
@@ -27,8 +29,11 @@ from app.schemas import (
     CompareCitiesResponse,
     CompareRequest,
     DossierRequest,
+    IntentRequest,
+    IntentResult,
     PoiPoint,
     RecommendationItem,
+    ReviseDocumentRequest,
     SearchPlaceResult,
     SpotFieldContext,
     SpotFieldContextRequest,
@@ -114,8 +119,10 @@ def cities() -> list[dict]:
 
 @app.get("/cities/{city_id}", response_model=CityProfile)
 def city_profile(city_id: str) -> dict:
-    city = dict(_region(city_id).city)
+    region = _region(city_id)
+    city = dict(region.city)
     city.pop("citations", None)
+    city["featured_areas"] = engine.featured_areas(region)
     return city
 
 
@@ -274,6 +281,34 @@ async def calibrate(city_id: str, body: CalibrateRequest, request: Request) -> d
     return _jsonable(cal)
 
 
+@app.post("/cities/{city_id}/business-plan")
+def business_plan(city_id: str, body: BusinessPlanRequest) -> dict:
+    """Start-up budget, monthly costs, break-even and three customer scenarios for one spot: the same
+    arithmetic the chat's business_plan tool uses, so the document and the discussion agree."""
+    region = _region(city_id)
+    _business(region, body.business_id)
+    item = engine.build_item(region, body.business_id, body.h3_index, body.budget_idr, body.profile, home=body.home)
+    if item is None:
+        raise HTTPException(404, "This cell is not scored for this business type.")
+    overrides = body.overrides.model_dump(exclude_none=True) if body.overrides else None
+    nearest = engine.nearest_competitors(region, item["business_id"], item["h3_index"], item["catchment_radius_m"])
+    return _jsonable(plan.business_plan(region, item, body.budget_idr, body.profile, overrides or None, nearest))
+
+
+@app.post("/agent/revise-document")
+async def revise_document(body: ReviseDocumentRequest, request: Request) -> dict:
+    """Apply one plain-language instruction to a business-plan document: change an assumption, show or hide
+    a section, or rewrite the strategy. Figures are recomputed, never written by the model."""
+    region = _region(body.city)
+    _business(region, body.business_id)
+    body.overrides = {k: float(v) for k, v in body.overrides.items() if k in revise.PLAN_KEYS and v is not None}
+    try:
+        out = await revise.revise(region, body, _client_key(request))
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return _jsonable(out)
+
+
 @app.get("/cities/{city_id}/methodology")
 def methodology(city_id: str) -> dict:
     return _region(city_id).methodology
@@ -285,6 +320,12 @@ def _client_key(request: Request) -> str | None:
     if forwarded:
         return forwarded.split(",")[0].strip()
     return request.client.host if request.client else None
+
+
+@app.post("/agent/parse-intent", response_model=IntentResult)
+def parse_intent_endpoint(body: IntentRequest) -> dict:
+    """Read budget, city, area, business wishes, goals and profile hints from one free-text sentence."""
+    return intent.parse_intent(body.text, get_regions(), body.city)
 
 
 @app.post("/agent/run")
