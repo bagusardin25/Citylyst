@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     # Hide regions whose data readiness is "limited_data" (e.g. Lumajang) from every endpoint.
     citylyst_hide_limited_regions: bool = False
     cors_origins: str = "http://localhost:3000,http://localhost:3001,http://localhost:3002"
+    # Optional: origins matched by pattern on top of the list, e.g. Vercel preview URLs whose hash changes per deploy.
+    cors_origin_regex: str = ""
 
     @property
     def cors_origin_list(self) -> list[str]:

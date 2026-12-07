@@ -33,7 +33,18 @@ Copy `.env.example` to `.env.local` to change it.
 | `NEXT_PUBLIC_DATA_MODE` | Source |
 |---|---|
 | `mock` (default) | Seeded fixture in `src/lib/mock`. A **`DEV FIXTURE`** badge is shown on the map, the dossier, the landing preview and the methodology charts. |
-| `live` | FastAPI at `NEXT_PUBLIC_API_BASE_URL`. Every response is Zod-validated in `src/lib/api/schemas.ts`. |
+| `live` | FastAPI. Every response is Zod-validated in `src/lib/api/schemas.ts`. |
+
+In `live` mode the page's own URL picks the backend (`src/lib/api/base.ts`):
+
+| Page served from | Backend |
+|---|---|
+| `localhost`, `127.0.0.1`, `[::1]`, `*.localhost` | Local: `NEXT_PUBLIC_LOCAL_API_BASE_URL`, else `NEXT_PUBLIC_API_BASE_URL` if that is itself local, else `http://localhost:8000` |
+| Anywhere else (Vercel production and previews) | Hosted: `NEXT_PUBLIC_API_BASE_URL` |
+
+So `npm run dev` always talks to a backend on your machine, even with the hosted URL in `.env.local`. Vercel
+needs `NEXT_PUBLIC_DATA_MODE=live` and `NEXT_PUBLIC_API_BASE_URL=<hosted API>` for Production and Preview; both
+are inlined at build time, so a change takes effect on the next deploy.
 
 **The fixture is synthetic.** The H3 grid, district names and anchor locations are real (approximate); every
 count, score, coverage figure and holdout number is generated. Do not record or submit a demo in `mock` mode as

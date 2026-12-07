@@ -40,12 +40,14 @@ import {
   spotFieldContextSchema,
 } from "./schemas";
 import { currentCity, DEFAULT_CITY } from "@/lib/city";
+import { pickApiBase } from "./base";
 
 /**
  * Single data boundary for the app.
  *
  *   NEXT_PUBLIC_DATA_MODE=mock  → seeded fixture in `src/lib/mock` (default)
- *   NEXT_PUBLIC_DATA_MODE=live  → FastAPI at NEXT_PUBLIC_API_BASE_URL
+ *   NEXT_PUBLIC_DATA_MODE=live  → FastAPI: the local backend when the page runs on localhost, otherwise
+ *                                 NEXT_PUBLIC_API_BASE_URL (see `./base.ts`)
  *
  * Both paths return the same contract, and live responses are Zod-parsed
  * before the UI sees them. Components never branch on the data mode — only the
@@ -54,7 +56,18 @@ import { currentCity, DEFAULT_CITY } from "@/lib/city";
 export const DATA_MODE: DataMode = process.env.NEXT_PUBLIC_DATA_MODE === "live" ? "live" : "mock";
 export const IS_FIXTURE = DATA_MODE === "mock";
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(/\/$/, "");
+/** Resolved per call: the page's own hostname picks the local or the hosted backend. */
+function apiBase(): string {
+  // Literal process.env reads, so Next.js inlines them into the client bundle.
+  const env = {
+    online: process.env.NEXT_PUBLIC_API_BASE_URL,
+    local: process.env.NEXT_PUBLIC_LOCAL_API_BASE_URL,
+  };
+  const hostname = typeof window === "undefined" ? null : window.location.hostname;
+  return pickApiBase(hostname, env, process.env.NODE_ENV !== "production");
+}
+
+const MISSING_API_BASE = "Live mode is on but NEXT_PUBLIC_API_BASE_URL is not set.";
 
 export class ApiError extends Error {
   constructor(
@@ -67,12 +80,11 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
-  if (!API_BASE) {
-    throw new ApiError("Live mode is on but NEXT_PUBLIC_API_BASE_URL is not set.");
-  }
+  const base = apiBase();
+  if (!base) throw new ApiError(MISSING_API_BASE);
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}${path}`, {
+    response = await fetch(`${base}${path}`, {
       ...init,
       headers: { Accept: "application/json", ...init?.headers },
     });
@@ -245,10 +257,11 @@ export const api = {
       return;
     }
 
-    if (!API_BASE) throw new ApiError("Live mode is on but NEXT_PUBLIC_API_BASE_URL is not set.");
+    const base = apiBase();
+    if (!base) throw new ApiError(MISSING_API_BASE);
     let response: Response;
     try {
-      response = await fetch(`${API_BASE}/agent/discuss`, {
+      response = await fetch(`${base}/agent/discuss`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
         body: JSON.stringify(req),
@@ -292,10 +305,11 @@ export const api = {
       return;
     }
 
-    if (!API_BASE) throw new ApiError("Live mode is on but NEXT_PUBLIC_API_BASE_URL is not set.");
+    const base = apiBase();
+    if (!base) throw new ApiError(MISSING_API_BASE);
     let response: Response;
     try {
-      response = await fetch(`${API_BASE}/agent/run`, {
+      response = await fetch(`${base}/agent/run`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
         body: JSON.stringify(req),
