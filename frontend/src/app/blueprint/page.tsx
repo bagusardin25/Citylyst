@@ -3,8 +3,9 @@ import { Suspense } from "react";
 import { BlueprintDocument } from "@/components/results/BlueprintDocument";
 
 export const metadata: Metadata = {
-  title: "Launch Blueprint · Citylyst",
-  description: "Printable field survey checklist, calibrated math, and 30-day Indonesia OSS-RBA launch roadmap.",
+  title: "Business Plan · Citylyst",
+  description:
+    "Printable business plan: start-up capital, monthly costs, break-even scenarios, competitors, field survey and a 30-day Indonesia OSS-RBA launch roadmap.",
 };
 
 export default function BlueprintPage() {
