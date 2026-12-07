@@ -1,3 +1,7 @@
+"use client";
+
+import { useI18n } from "@/lib/useI18n";
+
 const IS_FIXTURE = process.env.NEXT_PUBLIC_DATA_MODE !== "live";
 
 /**
@@ -6,24 +10,9 @@ const IS_FIXTURE = process.env.NEXT_PUBLIC_DATA_MODE !== "live";
  * Static SVG; all labels are real text so it stays crisp and selectable.
  */
 
-const LAYERS: { label: string; note: string; y: number; glyph: "grid" | "pop" | "anchor" | "poi" }[] = [
-  {
-    label: "EXISTING SHOPS",
-    note: IS_FIXTURE ? "Overture · Foursquare OS · OSM, merged" : "Overture · OpenStreetMap, de-duplicated",
-    y: 34,
-    glyph: "poi",
-  },
-  { label: "CROWD PULLERS", note: "campuses, stations, markets, hospitals", y: 98, glyph: "anchor" },
-  {
-    label: "POPULATION MAP",
-    note: IS_FIXTURE ? "WorldPop, calibrated to BPS totals" : "Meta HRSL 30 m, calibrated to BPS totals",
-    y: 162,
-    glyph: "pop",
-  },
-  { label: "NEIGHBORHOOD GRID", note: "~175 m H3 cells, ~3,100+ per city", y: 226, glyph: "grid" },
-];
+type Glyph = "grid" | "pop" | "anchor" | "poi";
 
-function Plane({ y, glyph }: { y: number; glyph: (typeof LAYERS)[number]["glyph"] }) {
+function Plane({ y, glyph }: { y: number; glyph: Glyph }) {
   // Isometric parallelogram, 200 wide.
   const d = `M40 ${y + 26} L140 ${y} L240 ${y + 26} L140 ${y + 52} Z`;
   return (
@@ -82,6 +71,39 @@ function Plane({ y, glyph }: { y: number; glyph: (typeof LAYERS)[number]["glyph"
 }
 
 export function ExplodedDiagram() {
+  const { bi } = useI18n();
+
+  const layers: { label: string; note: string; y: number; glyph: Glyph }[] = [
+    {
+      label: bi("EXISTING SHOPS", "USAHA EKSISTING"),
+      note: IS_FIXTURE
+        ? bi("Overture · Foursquare OS · OSM, merged", "Overture · Foursquare OS · OSM, digabung")
+        : bi("Overture · OpenStreetMap, de-duplicated", "Overture · OpenStreetMap, tanpa duplikat"),
+      y: 34,
+      glyph: "poi",
+    },
+    {
+      label: bi("CROWD PULLERS", "PUSAT KERAMAIAN"),
+      note: bi("campuses, stations, markets, hospitals", "kampus, stasiun, pasar, rumah sakit"),
+      y: 98,
+      glyph: "anchor",
+    },
+    {
+      label: bi("POPULATION MAP", "PETA POPULASI"),
+      note: IS_FIXTURE
+        ? bi("WorldPop, calibrated to BPS totals", "WorldPop, dikalibrasi ke total BPS")
+        : bi("Meta HRSL 30 m, calibrated to BPS totals", "Meta HRSL 30 m, dikalibrasi ke total BPS"),
+      y: 162,
+      glyph: "pop",
+    },
+    {
+      label: bi("NEIGHBORHOOD GRID", "GRID LINGKUNGAN"),
+      note: bi("~175 m H3 cells, ~3,100+ per city", "sel H3 ~175 m, ~3.100+ per kota"),
+      y: 226,
+      glyph: "grid",
+    },
+  ];
+
   return (
     <figure>
       <svg
@@ -90,18 +112,19 @@ export function ExplodedDiagram() {
         role="img"
         aria-labelledby="diagram-title diagram-desc"
       >
-        <title id="diagram-title">From city to score</title>
+        <title id="diagram-title">{bi("From city to score", "Dari data kota menjadi skor")}</title>
         <desc id="diagram-desc">
-          Four data layers — the H3 grid, population, demand anchors and existing businesses — feed a
-          similar-area model that estimates the expected number of businesses. Expected becomes the Feasibility
-          score, and expected minus existing becomes the Opportunity Gap.
+          {bi(
+            "Four data layers — the H3 grid, population, demand anchors and existing businesses — feed a similar-area model that estimates the expected number of businesses. Expected becomes the Feasibility score, and expected minus existing becomes the Opportunity Gap.",
+            "Empat lapisan data — grid H3, populasi, pusat keramaian, dan usaha eksisting — masuk ke model area pembanding yang memperkirakan jumlah usaha wajar. Nilai wajar menjadi skor Permintaan (Feasibility), dan selisih wajar dikurangi eksisting menjadi Ruang Buka (Opportunity Gap).",
+          )}
         </desc>
 
         {/* vertical registration line through the stack */}
         <line x1="140" y1="20" x2="140" y2="296" stroke="var(--ink-faint)" strokeWidth="1" strokeDasharray="2 4" />
 
-        {LAYERS.map((layer) => (
-          <g key={layer.label}>
+        {layers.map((layer) => (
+          <g key={layer.glyph}>
             <Plane y={layer.y} glyph={layer.glyph} />
             <line x1="240" y1={layer.y + 26} x2="270" y2={layer.y + 26} stroke="var(--ink-primary)" strokeWidth="1" />
             <text x="276" y={layer.y + 23} fontFamily="var(--font-mono)" fontSize="10.5" letterSpacing="0.8" fill="var(--ink-primary)">
@@ -120,16 +143,16 @@ export function ExplodedDiagram() {
         <g>
           <rect x="550" y="118" width="128" height="84" fill="var(--bg-surface)" stroke="var(--ink-primary)" strokeWidth="1" />
           <text x="560" y="137" fontFamily="var(--font-mono)" fontSize="9.5" letterSpacing="0.8" fill="var(--ink-muted)">
-            SIMILAR-AREA MODEL
+            {bi("SIMILAR-AREA MODEL", "MODEL AREA MIRIP")}
           </text>
           <text x="560" y="160" fontFamily="var(--font-mono)" fontSize="15" fontWeight="600" fill="var(--ink-primary)">
             Expected(h, b)
           </text>
           <text x="560" y="178" fontFamily="var(--font-sans)" fontSize="10.5" fill="var(--ink-secondary)">
-            mean of the 12 most
+            {bi("mean of the 12 most", "rata-rata 12 area")}
           </text>
           <text x="560" y="191" fontFamily="var(--font-sans)" fontSize="10.5" fill="var(--ink-secondary)">
-            similar areas
+            {bi("similar areas", "yang paling mirip")}
           </text>
         </g>
 
@@ -140,26 +163,26 @@ export function ExplodedDiagram() {
         <g>
           <rect x="716" y="58" width="162" height="68" fill="var(--bg-surface)" stroke="var(--ink-primary)" strokeWidth="1" />
           <text x="726" y="77" fontFamily="var(--font-mono)" fontSize="9.5" letterSpacing="0.8" fill="var(--ink-muted)">
-            FEASIBILITY
+            {bi("FEASIBILITY", "PERMINTAAN LOKAL")}
           </text>
           <text x="726" y="98" fontFamily="var(--font-mono)" fontSize="13" fontWeight="600" fill="var(--ink-primary)">
             scale(Expected)
           </text>
           <text x="726" y="114" fontFamily="var(--font-sans)" fontSize="10.5" fill="var(--ink-secondary)">
-            0–100 per city · validated
+            {bi("0–100 per city · validated", "0–100 per kota · tervalidasi")}
           </text>
         </g>
 
         <g>
           <rect x="716" y="194" width="162" height="68" fill="var(--signal-orange-soft)" stroke="var(--ink-primary)" strokeWidth="1" />
           <text x="726" y="213" fontFamily="var(--font-mono)" fontSize="9.5" letterSpacing="0.8" fill="var(--ink-muted)">
-            OPPORTUNITY GAP
+            {bi("OPPORTUNITY GAP", "RUANG BUKA (GAP)")}
           </text>
           <text x="726" y="234" fontFamily="var(--font-mono)" fontSize="13" fontWeight="600" fill="var(--ink-primary)">
             Expected − Existing
           </text>
           <text x="726" y="250" fontFamily="var(--font-sans)" fontSize="10.5" fill="var(--ink-secondary)">
-            open arithmetic · not validated
+            {bi("open arithmetic · not validated", "hitung terbuka · bukan prediksi")}
           </text>
         </g>
 
@@ -174,8 +197,16 @@ export function ExplodedDiagram() {
         ))}
       </svg>
       <figcaption className="mt-2 text-[12.5px] leading-snug text-ink-3">
-        Fig. 2 — One hexagon <span className="font-mono">h</span> and one business type{" "}
-        <span className="font-mono">b</span>. The same pipeline runs for every pair in the city.
+        {bi(
+          <>
+            Fig. 2 — One hexagon <span className="font-mono">h</span> and one business type{" "}
+            <span className="font-mono">b</span>. The same pipeline runs for every pair in the city.
+          </>,
+          <>
+            Gbr. 2 — Satu heksagon <span className="font-mono">h</span> dan satu jenis usaha{" "}
+            <span className="font-mono">b</span>. Alur yang sama dijalankan untuk seluruh pasangan di kota.
+          </>,
+        )}
       </figcaption>
     </figure>
   );

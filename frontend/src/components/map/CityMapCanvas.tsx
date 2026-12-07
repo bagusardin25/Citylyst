@@ -625,7 +625,7 @@ export default function CityMapCanvas({
           <Marker longitude={home[0]} latitude={home[1]} anchor="center" style={{ zIndex: Z_PIN }}>
             <span
               className="flex size-6 items-center justify-center border border-blueprint bg-surface text-blueprint shadow-float"
-              title="Home pin"
+              title={bi("Home pin", "Pin rumah")}
             >
               <Home aria-hidden size={13} strokeWidth={1.75} />
             </span>
@@ -669,7 +669,10 @@ export default function CityMapCanvas({
                       }}
                       onMouseEnter={() => setHoveredRec(item.id)}
                       onMouseLeave={() => setHoveredRec(null)}
-                      aria-label={`View recommendation ${item.rank}: ${item.business_name} in ${item.area_name}`}
+                      aria-label={bi(
+                        `View recommendation ${item.rank}: ${bizName(item.business_id, item.business_name)} in ${item.area_name}`,
+                        `Lihat rekomendasi ${item.rank}: ${bizName(item.business_id, item.business_name)} di ${item.area_name}`,
+                      )}
                       className={cx(
                         "flex size-6 items-center justify-center border font-mono text-[11px] font-semibold shadow-float",
                         "transition-transform duration-200 ease-bp hover:scale-110",

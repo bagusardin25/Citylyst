@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { BrandMark } from "@/components/layout/TopNav";
-import { USD_RATE_NOTE } from "@/lib/format";
+import { USD_IDR_RATE, USD_RATE_NOTE } from "@/lib/format";
+import { localizeSourceLicense } from "@/lib/i18nData";
 import { useI18n } from "@/lib/useI18n";
 
 const IS_FIXTURE = process.env.NEXT_PUBLIC_DATA_MODE !== "live";
@@ -24,7 +25,8 @@ const LIVE_SOURCES: { name: string; license: string; url: string }[] = [
 /** Site footer: brand identity, open-data attribution, navigation, and optional giant watermark wordmark. */
 export function AttributionBar({ showWordmark = false }: { showWordmark?: boolean }) {
   const sources = IS_FIXTURE ? FIXTURE_SOURCES : LIVE_SOURCES;
-  const { bi } = useI18n();
+  const { locale, bi } = useI18n();
+  const usdRateNoteId = `~USD pada kurs Rp${USD_IDR_RATE.toLocaleString("id-ID")}/USD (indikatif)`;
   return (
     <footer className="overflow-hidden border-t border-hairline bg-surface">
       <div className="mx-auto max-w-[1360px] px-4 pt-10 pb-6 sm:px-6">
@@ -44,7 +46,7 @@ export function AttributionBar({ showWordmark = false }: { showWordmark?: boolea
             <p className="mt-2.5 text-[12px] leading-relaxed text-ink-3">
               {bi(
                 `Estimates daily customers needed to break even — not revenue forecasts or financial/legal advice. ${USD_RATE_NOTE}.`,
-                `Menghitung estimasi pelanggan harian untuk balik modal — bukan ramalan omzet maupun nasihat keuangan/hukum. ${USD_RATE_NOTE}.`,
+                `Menghitung estimasi pelanggan harian untuk balik modal — bukan ramalan omzet maupun nasihat keuangan/hukum. ${usdRateNoteId}.`,
               )}
             </p>
           </div>
@@ -63,7 +65,9 @@ export function AttributionBar({ showWordmark = false }: { showWordmark?: boolea
                   >
                     {source.name}
                   </a>{" "}
-                  <span className="font-mono text-[11px] text-ink-3">{source.license}</span>
+                  <span className="font-mono text-[11px] text-ink-3">
+                    {localizeSourceLicense(source.license, locale)}
+                  </span>
                 </li>
               ))}
             </ul>

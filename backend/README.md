@@ -110,9 +110,15 @@ railway up --no-gitignore
 uv run python scripts/package_artifacts.py   # → dist/citylyst-artifacts-<version>.tar.gz + its SHA-256
 ```
 
-Service variables: `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`, `LLM_*`, `CORS_ORIGINS` (the frontend's URL), and
+Service variables: `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`, `LLM_*`, `CORS_ORIGINS` (the frontend's URL),
+`CORS_ORIGIN_REGEX` (optional pattern for preview URLs such as `^https://citylyst-[a-z0-9-]+-<team>\.vercel\.app$`), and
 optionally `CITYLYST_ARTIFACTS_URL` / `CITYLYST_ARTIFACTS_SHA256`. Health check: `GET /health`. The frontend
-needs `NEXT_PUBLIC_DATA_MODE=live` and `NEXT_PUBLIC_API_BASE_URL=<API URL>`.
+needs `NEXT_PUBLIC_DATA_MODE=live` and `NEXT_PUBLIC_API_BASE_URL=<API URL>`; a frontend running on localhost
+uses the local backend whatever that URL is.
+
+Railway no longer reads `railway.json` (Config as Code ended on 2026-12-01). The service settings it held
+(Dockerfile build, health check `/health` with a 120 s timeout, restart on failure up to 5 times) are set on the
+Railway service itself.
 
 ## Checks
 

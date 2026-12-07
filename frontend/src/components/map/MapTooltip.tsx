@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { formatDecimal, formatSigned } from "@/lib/format";
+import { localizeAnchorType } from "@/lib/i18nData";
 import { useI18n } from "@/lib/useI18n";
 import type { AnchorPoint, HexCell } from "@/types/citylyst";
 
@@ -69,7 +70,7 @@ export function MapTooltip({
   aim: "pin" | "check" | null;
 }) {
   const pointer = usePointer(store);
-  const { bi } = useI18n();
+  const { locale, bi } = useI18n();
   const wanted = !suspended && pointer && (aim || pointer.cell || pointer.anchor) ? pointer : null;
   const [open, setOpen] = useState(false);
   const last = useRef<PointerState | null>(null);
@@ -100,7 +101,9 @@ export function MapTooltip({
     >
       {shown.anchor ? (
         <>
-          <p className="mono-label text-blueprint">{bi("Busy landmark", "Pusat keramaian")} · {shown.anchor.type}</p>
+          <p className="mono-label text-blueprint">
+            {bi("Busy landmark", "Pusat keramaian")} · {localizeAnchorType(shown.anchor.type, locale)}
+          </p>
           <p className="max-w-[220px] font-medium text-ink">{shown.anchor.name}</p>
         </>
       ) : aim ? (

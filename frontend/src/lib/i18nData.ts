@@ -1,0 +1,627 @@
+import { BUSINESS_LABELS, SKILL_LABELS, type Locale } from "./i18n.ts";
+import type {
+  PermitRiskLevel,
+  RankingBasis,
+  SurveyChecklistItem,
+} from "@/types/citylyst";
+
+const SKILL_LABEL_TO_ID: Record<string, string> = {
+  "food & beverage": "cooking",
+  "retail": "retail",
+  "service / repair": "service",
+  "health / pharma": "health",
+  "admin / office": "admin",
+  "beauty / hair": "beauty",
+  "teaching": "teaching",
+};
+
+const BUSINESS_EN_TO_ID = new Map<string, string>(
+  Object.entries(BUSINESS_LABELS).flatMap(([id, v]) => [
+    [v.en.toLowerCase(), id],
+    [v.shortEn.toLowerCase(), id],
+  ]),
+);
+
+const SHORT_EN_TO_ID_LOWER: Record<string, string> = Object.fromEntries(
+  Object.entries(BUSINESS_LABELS).map(([, v]) => [v.shortEn.toLowerCase(), v.shortId.toLowerCase()]),
+);
+
+function localBizShortWord(raw: string): string {
+  const lower = raw.trim().toLowerCase().replace(/es$/, "").replace(/s$/, "");
+  return (
+    SHORT_EN_TO_ID_LOWER[raw.trim().toLowerCase()] ??
+    SHORT_EN_TO_ID_LOWER[lower] ??
+    raw.trim().toLowerCase()
+  );
+}
+
+/** Map an English category name (e.g. from coverage table) to Indonesian when locale is `id`. */
+export function localizeCategoryName(name: string, locale: Locale): string {
+  if (locale !== "id") return name;
+  const id = BUSINESS_EN_TO_ID.get(name.trim().toLowerCase());
+  if (!id) return name;
+  return BUSINESS_LABELS[id]?.id ?? name;
+}
+
+export function localizeAnchorType(type: string, locale: Locale): string {
+  if (locale !== "id") return type;
+  const map: Record<string, string> = {
+    campus: "kampus",
+    station: "stasiun / terminal",
+    hospital: "rumah sakit",
+    market: "pasar",
+    mall: "mal",
+    office: "perkantoran",
+    school: "sekolah",
+    clinic: "klinik",
+    puskesmas: "puskesmas",
+    hotel: "hotel",
+    attraction: "wisata / landmark",
+  };
+  return map[type.toLowerCase()] ?? type;
+}
+
+export function localizeRankingBasisName(basis: RankingBasis | string, locale: Locale): string {
+  if (locale !== "id") return basis;
+  if (basis === "conservative") return "konservatif";
+  if (basis === "median") return "median";
+  if (basis === "mean") return "rata-rata";
+  return basis;
+}
+
+export function localizeLicenseSummary(
+  summary: string,
+  riskLevel: PermitRiskLevel | undefined,
+  locale: Locale,
+): string {
+  if (locale !== "id") return summary;
+  const byRisk: Record<PermitRiskLevel, string> = {
+    low: "Risiko rendah — cukup Nomor Induk Berusaha (NIB) dari OSS untuk langsung beroperasi.",
+    medium_low: "Risiko menengah rendah — NIB ditambah Sertifikat Standar pernyataan mandiri.",
+    medium_high: "Risiko menengah tinggi — NIB ditambah Sertifikat Standar terverifikasi sebelum buka.",
+    high: "Risiko tinggi — NIB ditambah persetujuan Izin penuh sebelum beroperasi.",
+  };
+  if (riskLevel && byRisk[riskLevel]) return byRisk[riskLevel];
+  return summary;
+}
+
+const SPECIAL_REQ_ID: [RegExp, string][] = [
+  [
+    /wastewater must not drain untreated into the (?:street )?gutter/i,
+    "Air limbah cucian tidak boleh dibuang langsung ke selokan tanpa pengolahan — cek aturan kelurahan setempat.",
+  ],
+  [
+    /licensed pharmacist in charge.*SIPA/i,
+    "Wajib memiliki Apoteker Penanggung Jawab berizin dengan SIPA aktif.",
+  ],
+  [
+    /premises and storage must meet pharmacy standards/i,
+    "Ruang usaha dan penyimpanan obat harus memenuhi standar apotek serta lolos inspeksi.",
+  ],
+  [
+    /food-hygiene certificate \(SLHS\).*food and beverage/i,
+    "Memerlukan Sertifikat Laik Higiene Sanitasi (SLHS) untuk gerai makanan & minuman.",
+  ],
+  [
+    /food-hygiene certificate \(SLHS\).*food outlets/i,
+    "Memerlukan Sertifikat Laik Higiene Sanitasi (SLHS) untuk usaha makanan.",
+  ],
+  [
+    /halal certification applies to food and beverage/i,
+    "Sertifikasi Halal berlaku untuk produk makanan dan minuman.",
+  ],
+  [
+    /halal certification applies to food products/i,
+    "Sertifikasi Halal berlaku untuk produk makanan.",
+  ],
+  [
+    /home-industry food permit \(SPP-IRT\)/i,
+    "Memerlukan izin Pangan Industri Rumah Tangga (SPP-IRT) untuk produk roti/kue kemasan.",
+  ],
+  [
+    /used oil is hazardous waste/i,
+    "Oli bekas termasuk limbah B3; wajib diserahkan ke pengumpul berizin.",
+  ],
+  [
+    /wastewater and oil-trap drainage rules apply/i,
+    "Membutuhkan lahan cukup dan pasokan air andal; berlaku aturan saluran limbah dan penyaring oli (oil trap).",
+  ],
+  [
+    /non-formal learning centre \(LKP\)/i,
+    "Daftar sebagai Lembaga Kursus dan Pelatihan (LKP) di Dinas Pendidikan setempat jika menerbitkan sertifikat.",
+  ],
+  [
+    /hygiene and sanitation certificate.*district health office/i,
+    "Memerlukan Sertifikat Laik Higiene Sanitasi dari Dinas Kesehatan setempat.",
+  ],
+  [
+    /childcare \(TPA\) permit/i,
+    "Wajib mengurus izin Tempat Penitipan Anak (TPA) dari Dinas Pendidikan.",
+  ],
+  [
+    /cosmetic and skincare items sold must hold valid BPOM/i,
+    "Semua produk kosmetik dan skincare yang dijual wajib memiliki nomor notifikasi BPOM.",
+  ],
+];
+
+export function localizeSpecialRequirement(text: string, locale: Locale): string {
+  if (locale !== "id") return text;
+  for (const [pattern, idText] of SPECIAL_REQ_ID) {
+    if (pattern.test(text)) return idText;
+  }
+  return text;
+}
+
+export function localizeConfidenceReason(reason: string, locale: Locale): string {
+  if (locale !== "id") return reason;
+  const noNearby = reason.match(/^No (.+?) nearby yet — clustered businesses usually need a proven scene\.$/i);
+  if (noNearby) {
+    return `Belum ada ${localBizShortWord(noNearby[1])} tercatat di sekitar — usaha berpola klaster biasanya butuh kawasan ramai yang sudah terbukti.`;
+  }
+  if (/Business counts here agree across all three open sources/i.test(reason)) {
+    return "Jumlah usaha di area ini konsisten di ketiga sumber data terbuka.";
+  }
+  if (/Two of three open sources cover this area well/i.test(reason)) {
+    return "Dua dari tiga sumber data terbuka mencakup area ini dengan baik.";
+  }
+  if (/Sparse open-data coverage here/i.test(reason)) {
+    return "Cakupan data terbuka di sini masih tipis — usaha kecil kemungkinan belum semuanya terdata.";
+  }
+  if (/Few businesses of any kind are mapped here/i.test(reason)) {
+    return "Masih sedikit usaha yang terdata di peta area ini — usaha kecil kemungkinan banyak yang belum tercatat.";
+  }
+  if (/Business mapping here is moderate/i.test(reason)) {
+    return "Pemetaan usaha di area ini cukup memadai; sebagian usaha kecil mungkin belum tercatat.";
+  }
+  if (/Business mapping here is dense compared with the reference city/i.test(reason)) {
+    return "Pemetaan usaha di area ini sangat lengkap dibandingkan kota acuan.";
+  }
+  return reason;
+}
+
+export function localizeFitReason(reason: string, locale: Locale): string {
+  if (locale !== "id") return reason;
+
+  let m = reason.match(/^Typical start-up capital starts at (.+?) — above your budget\.$/i);
+  if (m) return `Modal awal umumnya mulai ${m[1]} — di atas modal yang kamu masukkan.`;
+
+  if (/^Fits your budget, but uses most of it/i.test(reason)) {
+    return "Masuk ke modalmu, tetapi memakai sebagian besar dana — sisa cadangan tipis.";
+  }
+  if (/^Start-up capital fits your budget\.$/i.test(reason)) {
+    return "Modal awal sesuai dengan anggaranmu.";
+  }
+  if (/Requires a licensed pharmacist in charge — your health background helps/i.test(reason)) {
+    return "Wajib ada Apoteker Penanggung Jawab berizin — latar belakang kesehatanmu membantu, tetapi izin tetap wajib.";
+  }
+  if (/Requires a licensed pharmacist in charge — you would need to hire one/i.test(reason)) {
+    return "Wajib ada Apoteker Penanggung Jawab berizin — kamu perlu merekrut apoteker.";
+  }
+  m = reason.match(/^Matches your (.+?) background\.$/i);
+  if (m) {
+    const skillId = SKILL_LABEL_TO_ID[m[1].toLowerCase()];
+    const label = skillId ? SKILL_LABELS[skillId].id.toLowerCase() : m[1];
+    return `Cocok dengan pengalamanmu di bidang ${label}.`;
+  }
+  m = reason.match(/^Needs (.+?) skills — plan for training or a skilled hire\.$/i);
+  if (m) {
+    const skillId = SKILL_LABEL_TO_ID[m[1].toLowerCase()];
+    const label = skillId ? SKILL_LABELS[skillId].id.toLowerCase() : m[1];
+    return `Membutuhkan keahlian ${label} — siapkan pelatihan atau rekrut tenaga terampil.`;
+  }
+  if (/^Needs no particular trade skill/i.test(reason)) {
+    return "Tidak memerlukan keahlian khusus — daftar keahlianmu bukan syarat utama di sini.";
+  }
+  if (/^Needs hands-on, full-time running/i.test(reason)) {
+    return "Butuh pengelolaan langsung penuh waktu — kurang cocok untuk pemilik pasif.";
+  }
+  if (/^Needs a few hours a day — passive only with a trusted operator/i.test(reason)) {
+    return "Butuh beberapa jam per hari — bisa pasif hanya jika ada pengelola tepercaya.";
+  }
+  if (/^Runs full-time — workable part-time only with staff/i.test(reason)) {
+    return "Beroperasi penuh waktu — bisa paruh waktu hanya jika dibantu staf.";
+  }
+  m = reason.match(/^Works with a (.+?) schedule\.$/i);
+  if (m) {
+    const t = m[1].toLowerCase();
+    const tId = t.includes("full") ? "penuh waktu" : t.includes("part") ? "paruh waktu" : "pasif";
+    return `Cocok dengan ketersediaan waktu ${tId}.`;
+  }
+  m = reason.match(/^Uses the (.+?) you already have\.$/i);
+  if (m) {
+    const a = m[1] === "premises" ? "tempat usaha" : m[1] === "a motorbike" ? "motor" : m[1] === "a car" ? "mobil" : m[1];
+    return `Memanfaatkan ${a} yang sudah kamu miliki.`;
+  }
+  m = reason.match(/^Usually needs (.+?) of your own/i);
+  if (m) {
+    const a = m[1] === "premises" ? "tempat usaha" : m[1] === "a motorbike" ? "motor" : m[1] === "a car" ? "mobil" : m[1];
+    return `Umumnya memerlukan ${a} sendiri — siapkan anggaran beli atau sewa.`;
+  }
+  if (/^Earnings swing more than a low-risk profile usually accepts/i.test(reason)) {
+    return "Fluktuasi pendapatan cenderung lebih tinggi dari profil risiko rendah.";
+  }
+  if (/^Slightly riskier than your stated tolerance/i.test(reason)) {
+    return "Sedikit lebih berisiko daripada toleransi risiko yang kamu pilih.";
+  }
+  if (/^Add your profile for a personal fit check/i.test(reason)) {
+    return "Lengkapi profilmu untuk cek kecocokan personal.";
+  }
+  if (/^Opens in your own premises at your home pin/i.test(reason)) {
+    return "Dibuka di tempat sendiri pada pin rumahmu, sehingga simulasi menghitung sewa Rp0.";
+  }
+  m = reason.match(/^Paying you (.+?) a month on top of costs needs about (\d+) customers a day/i);
+  if (m) {
+    return `Untuk meraih penghasilan ${m[1]}/bulan di luar biaya, butuh sekitar ${m[2]} pelanggan/hari pada asumsi bawaan.`;
+  }
+  return reason;
+}
+
+export function localizeRiskText(risk: string, locale: Locale): string {
+  if (locale !== "id") return risk;
+
+  let m = risk.match(/^Service desert lead: ([\d,]+) residents within (\d+) m with 0 mapped (.+?) providers\.(.*)$/i);
+  if (m) {
+    let tail = m[4] ?? "";
+    tail = tail.replace(/Nearest mapped one is ~([\d.]+) km away\./i, "Terdekat yang tercatat sekitar $1 km.");
+    tail = tail.replace(/Nearest mapped one is ~(\d+) m away\./i, "Terdekat yang tercatat sekitar $1 m.");
+    tail = tail.replace(/Walk the area to verify informal shops\./i, "Susuri area untuk mengecek usaha rumahan.");
+    return `Zona kosong layanan: ${m[1]} warga dalam radius ${m[2]} m dengan 0 ${localBizShortWord(m[3])} tercatat.${tail}`;
+  }
+  m = risk.match(/^Limited data for (.+?): treat this as an indication, not a recommendation\.\s*(.*)$/i);
+  if (m) {
+    const tail = m[2] ? ` ${localizeReadinessReason(m[2], locale)}` : "";
+    return `Data untuk ${m[1]} masih terbatas: jadikan hasil ini petunjuk awal untuk dicek di lapangan, bukan rekomendasi final.${tail}`;
+  }
+  m = risk.match(/^No residents are mapped within (\d+) m \(industrial or non-residential area\)/i);
+  if (m) {
+    return `Tidak ada penduduk tercatat dalam radius ${m[1]} m (kawasan industri/non-hunian): pelanggan harus berasal dari pekerja atau lalu-lalang, sehingga rasio terhadap penduduk tidak berlaku.`;
+  }
+  m = risk.match(/^Shares its catchment with (\d+) existing (.+?) business(?:es)? within (\d+) m\.$/i);
+  if (m) {
+    return `Berbagi jangkauan dengan ${m[1]} usaha ${localBizShortWord(m[2])} yang sudah ada dalam radius ${m[3]} m.`;
+  }
+  m = risk.match(/^No (.+?) mapped within (\d+) m\. Open data under-counts small businesses/i);
+  if (m) {
+    return `Belum ada ${localBizShortWord(m[1])} tercatat dalam radius ${m[2]} m. Data terbuka sering melewatkan usaha kecil — survei langsung lokasi sebelum memutuskan.`;
+  }
+  m = risk.match(/^(\d+) minimarket chains?.* within (\d+) m/i);
+  if (m) {
+    return `Ada ${m[1]} jaringan minimarket (Indomaret, Alfamart, dll.) dalam radius ${m[2]} m yang bersaing di harga dan jam buka.`;
+  }
+  m = risk.match(/^(\d+) fast-food chains? within (\d+) m/i);
+  if (m) {
+    return `Ada ${m[1]} jaringan restoran cepat saji dalam radius ${m[2]} m yang menyasar pelanggan makan siang serupa.`;
+  }
+  m = risk.match(/^(\d+) drugstores?.* within (\d+) m/i);
+  if (m) {
+    return `Ada ${m[1]} toko obat dalam radius ${m[2]} m yang menjual obat bebas dengan harga lebih murah.`;
+  }
+  m = risk.match(/^(\d+) home-improvement chains?.* within (\d+) m/i);
+  if (m) {
+    return `Ada ${m[1]} jaringan toko bangunan modern (Mitra10, Depo Bangunan, dll.) dalam radius ${m[2]} m yang bersaing di variasi & harga grosir.`;
+  }
+  if (/^Demand follows the academic calendar/i.test(reasonOrText(risk))) {
+    return "Permintaan mengikuti kalender akademik — bersiap menghadapi pekan lebih sepi saat libur semester.";
+  }
+  m = risk.match(/^Rent near (.+?) often runs above the default assumption/i);
+  if (m) {
+    return `Harga sewa di dekat ${m[1]} sering lebih tinggi dari perkiraan bawaan — sesuaikan penggeser sewa.`;
+  }
+  if (/^Data confidence is low here/i.test(risk)) {
+    return "Keyakinan data di sini rendah: anggap celah ini sebagai petunjuk awal untuk dicek, bukan kepastian.";
+  }
+  if (/^Herd effect:/i.test(risk)) {
+    return "Efek ikut-ikutan: jika banyak orang membuka usaha yang sama di sini, celah akan cepat tertutup dan berdampak pada UMKM sekitar.";
+  }
+  return risk;
+}
+
+function reasonOrText(s: string): string {
+  return s;
+}
+
+const FACTOR_NAME_PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
+  [/^Residents within (.+)$/i, (m) => `Warga dalam radius ${m[1]}`],
+  [/^Students & renters in catchment$/i, () => "Mahasiswa & penghuni kos di jangkauan"],
+  [/^Residents aged 15[–-]24$/i, () => "Warga usia 15–24 tahun"],
+  [/^Residents aged 60\+$/i, () => "Warga usia 60+ tahun"],
+  [/^Children under five$/i, () => "Anak balita (di bawah 5 tahun)"],
+  [/^Male residents$/i, () => "Penduduk laki-laki"],
+  [/^Buildings within (.+)$/i, (m) => `Bangunan dalam radius ${m[1]}`],
+  [/^Average building size \(wealth proxy\)$/i, () => "Rata-rata luas bangunan (proksi daya beli)"],
+  [/^Main roads within (.+)$/i, (m) => `Jalan utama dalam radius ${m[1]}`],
+  [/^Local streets within (.+)$/i, (m) => `Jalan lokal dalam radius ${m[1]}`],
+  [/^Industrial land nearby$/i, () => "Kawasan industri sekitar"],
+  [/^Other businesses within (.+)$/i, (m) => `Usaha lain dalam radius ${m[1]}`],
+  [/^Campuses within (.+)$/i, (m) => `Kampus dalam radius ${m[1]}`],
+  [/^Schools within (.+)$/i, (m) => `Sekolah dalam radius ${m[1]}`],
+  [/^Hospitals within (.+)$/i, (m) => `Rumah sakit dalam radius ${m[1]}`],
+  [/^Clinics within (.+)$/i, (m) => `Klinik dalam radius ${m[1]}`],
+  [/^Markets within (.+)$/i, (m) => `Pasar dalam radius ${m[1]}`],
+  [/^Malls within (.+)$/i, (m) => `Mal dalam radius ${m[1]}`],
+  [/^Office clusters? within (.+)$/i, (m) => `Perkantoran dalam radius ${m[1]}`],
+  [/^Offices within (.+)$/i, (m) => `Perkantoran dalam radius ${m[1]}`],
+  [/^Stations and terminals within (.+)$/i, (m) => `Stasiun & terminal dalam radius ${m[1]}`],
+  [/^Transit hubs? within (.+)$/i, (m) => `Simpul transportasi dalam radius ${m[1]}`],
+  [/^Hotels within (.+)$/i, (m) => `Hotel dalam radius ${m[1]}`],
+  [/^Puskesmas within (.+)$/i, (m) => `Puskesmas dalam radius ${m[1]}`],
+  [/^Minimarket chains within (.+)$/i, (m) => `Minimarket modern dalam radius ${m[1]}`],
+  [/^Fast-food chains within (.+)$/i, (m) => `Restoran cepat saji dalam radius ${m[1]}`],
+  [/^Drugstores within (.+)$/i, (m) => `Toko obat dalam radius ${m[1]}`],
+];
+
+const FACTOR_VALUE_PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
+  [/^([\d,]+)\s+residents$/i, (m) => `${m[1]} warga`],
+  [/^(\d+)%\s+of residents$/i, (m) => `${m[1]}% dari warga`],
+  [/^([\d,]+)\s+buildings$/i, (m) => `${m[1]} bangunan`],
+  [/^(\d+)\s+m² average$/i, (m) => `rata-rata ${m[1]} m²`],
+  [/^([\d.]+)\s+km of main road$/i, (m) => `${m[1]} km jalan utama`],
+  [/^([\d.]+)\s+km of streets$/i, (m) => `${m[1]} km jalan lokal`],
+  [/^(\d+)\s+industrial cells?$/i, (m) => `${m[1]} blok industri`],
+  [/^([\d,]+)\s+mapped businesses$/i, (m) => `${m[1]} usaha tercatat`],
+  [/^(\d+)\s+within (\d+) m$/i, (m) => `${m[1]} dalam ${m[2]} m`],
+  [/^(\d+)\s+campus(?:es)?$/i, (m) => `${m[1]} kampus`],
+  [/^(\d+)\s+schools?$/i, (m) => `${m[1]} sekolah`],
+  [/^(\d+)\s+hospitals?$/i, (m) => `${m[1]} rumah sakit`],
+  [/^(\d+)\s+clinics?$/i, (m) => `${m[1]} klinik`],
+  [/^(\d+)\s+markets?$/i, (m) => `${m[1]} pasar`],
+  [/^(\d+)\s+malls?$/i, (m) => `${m[1]} mal`],
+  [/^(\d+)\s+office clusters?$/i, (m) => `${m[1]} klaster kantor`],
+  [/^(\d+)\s+offices?$/i, (m) => `${m[1]} kantor`],
+  [/^(\d+)\s+stations?$/i, (m) => `${m[1]} stasiun`],
+  [/^(\d+)\s+transit hubs?$/i, (m) => `${m[1]} simpul transit`],
+  [/^(\d+)\s+hotels?$/i, (m) => `${m[1]} hotel`],
+];
+
+export function localizeFactor(
+  factor: string,
+  valueLabel: string,
+  locale: Locale,
+): { factor: string; valueLabel: string } {
+  if (locale !== "id") return { factor, valueLabel };
+  let fOut = factor;
+  for (const [re, fn] of FACTOR_NAME_PATTERNS) {
+    const m = factor.match(re);
+    if (m) {
+      fOut = fn(m);
+      break;
+    }
+  }
+  let vOut = valueLabel;
+  for (const [re, fn] of FACTOR_VALUE_PATTERNS) {
+    const m = valueLabel.match(re);
+    if (m) {
+      vOut = fn(m);
+      break;
+    }
+  }
+  return { factor: fOut, valueLabel: vOut };
+}
+
+export function localizeAvoidNote(note: string, locale: Locale): string {
+  if (locale !== "id") return note;
+  let out = note;
+  const main = out.match(/^(\d+) already operate where similar areas support about ([\d.]+)\.(.*)$/i);
+  if (main) {
+    let tail = main[3] ?? "";
+    const twin = tail.match(/^\s*A different spot from #(\d+) in (.+?), ([\d.]+) km away\.$/i);
+    if (twin) {
+      tail = ` Titik berbeda dari #${twin[1]} di ${twin[2]}, berjarak ${twin[3]} km.`;
+    }
+    out = `Sudah ada ${main[1]} usaha beroperasi, padahal area serupa rata-rata hanya menampung ~${main[2]}.${tail}`;
+  }
+  return out;
+}
+
+export function localizeRankingNote(note: string, basis: RankingBasis | undefined, locale: Locale): string {
+  if (locale !== "id") return note;
+  if (basis === "conservative") {
+    return "Toleransi risiko rendah: dibandingkan dengan kuartil bawah dari 12 area mirip sehingga hanya menampilkan peluang aman; sel berkeyakinan rendah disaring.";
+  }
+  if (basis === "median") {
+    return "Toleransi risiko seimbang: dibandingkan dengan nilai tengah (median) 12 area mirip agar tidak terdistorsi satu area ekstrem.";
+  }
+  if (basis === "mean") {
+    return "Dibandingkan dengan rata-rata 12 area paling mirip (standar Expected).";
+  }
+  return note;
+}
+
+export function localizeEmptyText(text: string, locale: Locale): string {
+  if (locale !== "id") return text;
+  const m = text.match(/^That point is outside the (.+?) pilot grid/i);
+  if (m) return `Titik tersebut berada di luar wilayah peta ${m[1]} (atau tidak ada bangunan), sehingga belum ada data skornya.`;
+  if (/^Click a point inside the city boundary/i.test(text)) return "Klik titik di dalam batas kota.";
+  if (/^Use [“"]Jump to area[”"]/i.test(text)) return "Gunakan pencarian area untuk langsung melompat ke kelurahan/kecamatan.";
+  if (/No business types fit/i.test(text)) return "Belum ada kategori usaha yang sesuai dengan modal dan filter yang dipilih.";
+  if (/No neighborhoods met/i.test(text) || /No areas met/i.test(text)) {
+    return "Belum ada area yang memenuhi semua filter yang diterapkan.";
+  }
+  if (/Try increasing your budget/i.test(text) || /Raise the budget/i.test(text)) {
+    return "Coba naikkan batas modal awal atau lihat usaha dengan modal lebih kecil.";
+  }
+  if (/Increase the max distance/i.test(text) || /Widen the distance/i.test(text) || /Expand the radius/i.test(text)) {
+    return "Perlebar jarak tempuh maksimal atau hapus pin rumah untuk memindai seluruh kota.";
+  }
+  if (/Switch risk tolerance/i.test(text) || /Try balanced risk/i.test(text)) {
+    return "Coba ubah toleransi risiko ke Seimbang untuk melihat lebih banyak kandidat.";
+  }
+  return text;
+}
+
+export function localizeChecklistItem(task: SurveyChecklistItem, locale: Locale): SurveyChecklistItem {
+  if (locale !== "id") return task;
+  let title = task.title;
+  let detail = task.detail;
+
+  if (task.id === "verify-mapped-rivals") {
+    const tm = title.match(/^Verify (\d+) mapped (.+?) business(?:es)? within (\d+) m$/i);
+    if (tm) title = `Cek ${tm[1]} ${localBizShortWord(tm[2])} yang tercatat di peta (radius ${tm[3]} m)`;
+    const dm = detail.match(/^Nearest mapped is (.+?) \(~(\d+) m\)\./i);
+    if (dm) detail = `Terdekat yang tercatat: ${dm[1]} (~${dm[2]} m). Tandai jika ada yang sudah tutup permanen.`;
+  } else if (task.id === "count-unmapped-rivals") {
+    const tm = title.match(/^Count unmapped or home-based (.+?) shops within (\d+) m$/i);
+    if (tm) title = `Hitung ${localBizShortWord(tm[1])} rumahan / belum di peta (radius ${tm[2]} m)`;
+    if (/Open maps often miss/i.test(detail)) {
+      detail = "Peta terbuka sering melewatkan usaha rumahan dan kios gang. Susuri jalan sekitar lalu masukkan jumlahnya di atas.";
+    }
+  } else if (task.id === "check-campus-seasonality") {
+    const tm = title.match(/^Check weekday vs\. break-period traffic near (.+)$/i);
+    if (tm) title = `Cek keramaian hari kuliah vs libur semester di dekat ${tm[1]}`;
+    if (/Student-driven demand dips/i.test(detail)) {
+      detail = "Permintaan berbasis mahasiswa menurun saat libur semester; pastikan warga sekitar tetap menjaga arus pelanggan.";
+    }
+  } else if (task.id === "check-anchor-hours") {
+    const tm = title.match(/^Observe peak vs\. off-peak hours around (.+)$/i);
+    if (tm) title = `Amati jam ramai vs sepi di sekitar ${tm[1]}`;
+    if (/Check 20 minutes/i.test(detail)) {
+      detail = "Amati 20 menit arus pejalan kaki dan motor pada jam sibuk hari kerja serta akhir pekan.";
+    }
+  } else if (task.id === "check-passing-traffic") {
+    title = "Ukur arus pekerja dan lalu lintas jalan sekitar";
+    const dm = detail.match(/within (\d+) m/i);
+    detail = `Tidak ada penduduk tercatat dalam radius ${dm ? dm[1] : "500"} m, sehingga pelanggan mengandalkan pekerja atau lalu-lalang.`;
+  } else if (task.id === "check-foot-traffic") {
+    const tm = title.match(/^Observe street traffic and visibility in (.+)$/i);
+    if (tm) title = `Amati arus lalu lintas dan visibilitas jalan di ${tm[1]}`;
+    if (/Check road width/i.test(detail)) {
+      detail = "Periksa lebar jalan, lahan parkir motor, dan keramaian pagi/sore di sepanjang jalan target.";
+    }
+  } else if (task.id === "verify-actual-rent") {
+    const tm = title.match(/model assumes (.+?)\)$/i);
+    title = `Tanya 2–3 pemilik kios/ruko untuk harga sewa asli/bulan (asumsi model ${tm ? tm[1] : "bawaan"})`;
+    if (/Confirm deposit terms/i.test(detail)) {
+      detail = "Pastikan skema bayar (tahunan vs bulanan), daya listrik/air, serta kebutuhan renovasi.";
+    }
+  } else if (task.id === "verify-gistaru-zoning") {
+    const tm = title.match(/KBLI (\S+)/i);
+    title = `Verifikasi zonasi RDTR untuk KBLI ${tm ? tm[1] : ""} di GISTARU`;
+    if (/Digital RDTR could not be verified/i.test(detail)) {
+      detail = "Peta RDTR digital belum bisa diverifikasi otomatis. Pastikan zonasi perdagangan/campuran sebelum membayar sewa.";
+    }
+  } else if (task.id.startsWith("special-req-")) {
+    const tm = title.match(/#(\d+)$/);
+    title = `Cek persyaratan khusus #${tm ? tm[1] : ""}`;
+    detail = localizeSpecialRequirement(detail, locale);
+  }
+
+  return { ...task, title, detail };
+}
+
+export function localizeCompareCitiesNote(note: string, locale: Locale): string {
+  if (locale !== "id") return note;
+  if (/Sample mode includes Surabaya only/i.test(note)) {
+    return "Mode contoh hanya memuat Surabaya. Sambungkan ke backend live untuk membandingkan Surabaya, Malang, dan Lumajang berdampingan.";
+  }
+  const lim = note.match(/Regions marked limited_data \((.+?)\) should be read as leads/i);
+  const tail = lim
+    ? ` Wilayah dengan status data terbatas (${lim[1]}) sebaiknya dibaca sebagai petunjuk awal untuk dicek langsung di lapangan.`
+    : "";
+  if (/Each city's Expected count is learned within that city alone/i.test(note)) {
+    return `Angka perkiraan (Expected) tiap kota dipelajari dari data kota itu sendiri, sehingga celah menunjukkan ruang relatif di masing-masing pasar.${tail}`;
+  }
+  return note;
+}
+
+export function localizeReadinessReason(reason: string, locale: Locale): string {
+  if (locale !== "id") return reason;
+  let out = reason;
+  out = out.replace(
+    /The model does not beat population density alone \(lift ([\d.]+)\)\./gi,
+    "Model belum mengungguli kepadatan penduduk saja (lift $1).",
+  );
+  out = out.replace(
+    /Only (\d+) of (\d+) business types have enough mapped businesses \((.+?)\)\./gi,
+    (_, a: string, b: string, list: string) =>
+      `Baru ${a} dari ${b} kategori usaha yang memiliki data peta cukup (${list === "none" ? "belum ada" : list}).`,
+  );
+  out = out.replace(
+    /(\d+%) of cell scores are low-confidence\./gi,
+    "$1 skor sel berkeyakinan rendah.",
+  );
+  out = out.replace(
+    /Status set to (.+?) in the region config\./gi,
+    "Status diatur ke $1 pada konfigurasi wilayah.",
+  );
+  return out;
+}
+
+/* --------------------------------------------------- Methodology data copy */
+
+const SOURCE_PROVIDES_ID: [RegExp, string][] = [
+  [/^Existing businesses and points of interest, including closure dates$/i, "Usaha eksisting dan titik lokasi (POI), termasuk tanggal tutup"],
+  [/^Existing businesses and points of interest$/i, "Usaha eksisting dan titik lokasi (POI)"],
+  [/^Building footprints$/i, "Tapak bangunan (building footprints)"],
+  [/^Businesses, anchors.*basemap$/i, "Usaha, pusat keramaian (kampus, stasiun, pasar, RS), dan peta dasar"],
+  [/^Businesses, demand anchors, road network, land use$/i, "Usaha, pusat keramaian, jaringan jalan, dan guna lahan"],
+  [/^Gridded population estimates, by age group$/i, "Estimasi populasi berbasis grid menurut kelompok usia"],
+  [/^Official city and district totals used to calibrate/i, "Total penduduk resmi kota/kecamatan untuk kalibrasi grid populasi"],
+  [/^Regency\/city, kecamatan and desa\/kelurahan boundaries/i, "Batas wilayah kabupaten/kota, kecamatan, dan desa/kelurahan beserta kode BPS"],
+  [/^Regency\/city population totals used to calibrate/i, "Total populasi kabupaten/kota untuk kalibrasi grid populasi"],
+  [/^30 m population grid with youth, elderly/i, "Grid populasi 30 m dengan lapisan usia muda, lansia, balita, perempuan, dan laki-laki"],
+  [/^Population and built-up surface per 3 arc-second/i, "Populasi dan luas lahan terbangun per sel 3 arc-second (2015–2030)"],
+  [/^10 m land cover/i, "Tutupan lahan 10 m (lahan pertanian, pepohonan, terbangun, perairan)"],
+  [/^Relative wealth estimate per ~2\.4 km/i, "Estimasi tingkat kesejahteraan relatif per titik grid ~2,4 km"],
+  [/^Fixed and mobile internet speed/i, "Kecepatan internet kabel dan seluler per tile zoom-16"],
+  [/^Business classification codes, licensing risk tier/i, "Kode klasifikasi usaha (KBLI), tingkat risiko izin, dan syarat khusus"],
+];
+
+export function localizeSourceProvides(provides: string, locale: Locale): string {
+  if (locale !== "id") return provides;
+  for (const [re, idText] of SOURCE_PROVIDES_ID) {
+    if (re.test(provides.trim())) return idText;
+  }
+  return provides;
+}
+
+export function localizeSourceLicense(license: string, locale: Locale): string {
+  if (locale !== "id") return license;
+  if (/^Public statistics \(attribution\)$/i.test(license)) return "Statistik publik (atribusi)";
+  if (/^Public statistics \(BPS\) via OCHA$/i.test(license)) return "Statistik publik (BPS) via OCHA";
+  if (/^Public statistics$/i.test(license)) return "Statistik publik";
+  if (/^Government regulation \(public\)$/i.test(license)) return "Regulasi pemerintah (publik)";
+  if (/non-commercial; research use only/i.test(license)) {
+    return license.replace(/non-commercial; research use only/i, "non-komersial; hanya riset");
+  }
+  return license;
+}
+
+export function localizeHoldoutSeriesLabel(key: "model" | "population" | "random", fallback: string, locale: Locale): string {
+  if (locale !== "id") return fallback;
+  if (key === "model") return "Skor Permintaan Citylyst";
+  if (key === "population") return "Kepadatan penduduk saja";
+  if (key === "random") return "Acak (random)";
+  return fallback;
+}
+
+export function localizeHoldoutScope(scope: string, locale: Locale): string {
+  if (locale !== "id") return scope;
+  const m = scope.match(/^All (\d+) business types, pooled$/i);
+  if (m) return `Gabungan semua ${m[1]} kategori usaha`;
+  return scope;
+}
+
+export function localizeHoldoutNote(note: string, locale: Locale): string {
+  if (locale !== "id") return note;
+  if (/Placeholder curve for layout only/i.test(note)) {
+    return "Kurva ilustrasi untuk tata letak saja. Akan digantikan hasil uji holdout nyata dari pipeline live.";
+  }
+  return note;
+}
+
+export function localizeStepSummary(summary: string | undefined, locale: Locale): string {
+  if (!summary || locale !== "id") return summary ?? "";
+  let out = summary;
+  out = out.replace(/(\d[\d,]*) hexagons? · (\d[\d,]*) residents/i, "$1 heksagon · $2 warga");
+  out = out.replace(/(\d[\d,]*) cells? scored/i, "$1 blok dihitung");
+  out = out.replace(/(\d+) open leads?/i, "$1 peluang terbuka");
+  out = out.replace(/(\d+) crowded spots?/i, "$1 titik padat");
+  out = out.replace(/(\d+) similar areas?/i, "$1 area pembanding");
+  out = out.replace(/(\d+) nearby competitors?/i, "$1 pesaing sekitar");
+  out = out.replace(/(\d+) competitors? within/i, "$1 pesaing dalam");
+  out = out.replace(/(\d+) customers\/day/i, "$1 pelanggan/hari");
+  out = out.replace(/within (\d+) m/gi, "radius $1 m");
+  out = out.replace(/within (\d+) km/gi, "radius $1 km");
+  out = out.replace(/No demand anchors/i, "Tidak ada pusat keramaian");
+  return out;
+}

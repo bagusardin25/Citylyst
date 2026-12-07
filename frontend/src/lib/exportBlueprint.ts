@@ -46,7 +46,7 @@ export async function prepareBlueprintUrl(
   const calibration =
     store.calibrationResults[spotKey] ??
     (hasFieldChanges(findings)
-      ? computeCalibration(item, findings ?? EMPTY_FIELD_FINDINGS, overrides, basis)
+      ? computeCalibration(item, findings ?? EMPTY_FIELD_FINDINGS, overrides, basis, store.locale)
       : null);
 
   // Pair user questions with verified assistant replies from the active discussion thread.
@@ -55,7 +55,12 @@ export async function prepareBlueprintUrl(
   for (let i = 0; i < msgs.length; i++) {
     const m = msgs[i];
     if (m.role === "assistant" && (!m.spotKey || m.spotKey === spotKey)) {
-      const prev = i > 0 && msgs[i - 1].role === "user" ? msgs[i - 1].text : "Advisor note";
+      const prev =
+        i > 0 && msgs[i - 1].role === "user"
+          ? msgs[i - 1].text
+          : store.locale === "id"
+            ? "Catatan penasihat"
+            : "Advisor note";
       takeaways.push({ question: prev, answer: m.text, origin: m.origin });
     }
   }

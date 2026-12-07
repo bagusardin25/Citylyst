@@ -27,13 +27,33 @@ function PlaceIcon({ kind }: { kind: string }) {
   return <MapPin aria-hidden size={12} className="shrink-0 text-signal-text" />;
 }
 
+const SUBTITLE_ID_MAP: [RegExp, string][] = [
+  [/^District · /i, "Kawasan · "],
+  [/^Campus$/i, "Kampus"],
+  [/^Transit station$/i, "Stasiun / terminal"],
+  [/^Hospital$/i, "Rumah sakit"],
+  [/^Market$/i, "Pasar"],
+  [/^Mall$/i, "Mal"],
+  [/^Office \/ hub$/i, "Perkantoran"],
+  [/^School$/i, "Sekolah"],
+  [/^Clinic$/i, "Klinik"],
+];
+
+function localizeSubtitle(subtitle: string, locale: "en" | "id"): string {
+  if (locale !== "id") return subtitle;
+  for (const [re, replacement] of SUBTITLE_ID_MAP) {
+    if (re.test(subtitle)) return subtitle.replace(re, replacement);
+  }
+  return subtitle;
+}
+
 /**
  * Instant local autocomplete over districts, kelurahan/kecamatan, campuses,
  * markets, malls, hospitals, and transit stations (zero external API keys).
  */
 export function PlaceSearchBox({
-  placeholder = "Search campus, district, or landmark…",
-  ariaLabel = "Search places in this city",
+  placeholder,
+  ariaLabel,
   onSelect,
   className,
   compact = false,
@@ -54,6 +74,8 @@ export function PlaceSearchBox({
   const rootRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   const { locale, bi } = useI18n();
+  const effectivePlaceholder = placeholder ?? bi("Search campus, district, or landmark…", "Cari kampus, kelurahan, atau landmark…");
+  const effectiveAriaLabel = ariaLabel ?? bi("Search places in this city", "Cari tempat di kota ini");
 
   useEffect(() => {
     if (!open) return;
@@ -113,9 +135,9 @@ export function PlaceSearchBox({
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"
-          aria-label={ariaLabel}
+          aria-label={effectiveAriaLabel}
           value={query}
-          placeholder={placeholder}
+          placeholder={effectivePlaceholder}
           onFocus={() => setOpen(true)}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -191,7 +213,9 @@ export function PlaceSearchBox({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[12.5px] font-medium text-ink">{place.name}</span>
-                    <span className="block truncate text-[11px] text-ink-3">{place.subtitle}</span>
+                    <span className="block truncate text-[11px] text-ink-3">
+                      {localizeSubtitle(place.subtitle, locale)}
+                    </span>
                   </span>
                   <span className="mono-label mt-0.5 shrink-0 rounded-[2px] bg-subtle px-1 py-0.5 text-[9px] text-ink-2">
                     {KIND_BADGE[place.kind]

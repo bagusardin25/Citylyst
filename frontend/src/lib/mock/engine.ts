@@ -48,6 +48,7 @@ import type {
 } from "@/types/citylyst";
 import { computeCalibration } from "@/lib/calibration";
 import { formatDecimal, formatIdr, formatInt, formatPct, formatSigned, shortH3 } from "@/lib/format";
+import { localizeBusinessName, localizePermitRisk } from "@/lib/i18n";
 import {
   ANCHORS,
   ANCHOR_TYPE_LABEL,
@@ -853,6 +854,8 @@ export async function* mockAgentStream(
 ): AsyncGenerator<AgentStreamEvent, void, void> {
   const grid = await getGrid();
   const runId = `run-${hashString(JSON.stringify(req) + Date.now()).toString(36)}`;
+  const isId = req.locale === "id" || (req.locale !== "en" && Boolean(req.query_text && isIndonesianQuery(req.query_text)));
+  const loc = isId ? "id" : "en";
   let stepIndex = 0;
   const doneSteps: AgentStepEvent[] = [];
 
@@ -1089,6 +1092,8 @@ export async function* mockAgentStream(
 
     const top = positive[0];
     const permit = yield* permitStep(top);
+    const topName = localizeBusinessName(top.business_id, top.business_name, loc).toLowerCase();
+    const avoidName = avoid[0] ? localizeBusinessName(avoid[0].business_id, avoid[0].business_name, loc) : "";
     yield {
       type: "result",
       data: {
@@ -1097,24 +1102,45 @@ export async function* mockAgentStream(
         recommendations: positive,
         avoid,
         inspected_point: { h3_index: h3, centroid, area_name: grid.area[i], in_coverage: true },
-        synthesis: templateSynthesis([
-          {
-            text: `At this point in ${grid.area[i]}, ${top.business_name.toLowerCase()} shows the largest open gap: similar areas support about ${formatDecimal(top.scores.expected_count)}, and ${top.scores.existing_count} operate here (gap ${formatSigned(top.scores.gap)}).`,
-            step: scoreStep,
-          },
-          {
-            text: `Licensing for it is ${top.permit.license_summary.split(" — ")[0].toLowerCase()}; zoning could not be checked because RDTR data is not available.`,
-            step: permit,
-          },
-          ...(avoid.length > 0
+        synthesis: templateSynthesis(
+          isId
             ? [
                 {
-                  text: `${avoid[0].business_name} is the most crowded option here (gap ${formatSigned(avoid[0].gap)}).`,
+                  text: `Di titik ${grid.area[i]} ini, ${topName} memiliki ruang buka terbesar: area serupa menampung sekitar ${formatDecimal(top.scores.expected_count)}, sedangkan baru ada ${top.scores.existing_count} di sini (celah ${formatSigned(top.scores.gap)}).`,
                   step: scoreStep,
                 },
+                {
+                  text: `Tingkat perizinannya ${localizePermitRisk(top.permit.risk_level, "id").toLowerCase()}; zonasi belum dapat dicek otomatis karena data RDTR belum tersedia.`,
+                  step: permit,
+                },
+                ...(avoid.length > 0
+                  ? [
+                      {
+                        text: `${avoidName} adalah opsi paling padat di sini (celah ${formatSigned(avoid[0].gap)}).`,
+                        step: scoreStep,
+                      },
+                    ]
+                  : []),
               ]
-            : []),
-        ]),
+            : [
+                {
+                  text: `At this point in ${grid.area[i]}, ${top.business_name.toLowerCase()} shows the largest open gap: similar areas support about ${formatDecimal(top.scores.expected_count)}, and ${top.scores.existing_count} operate here (gap ${formatSigned(top.scores.gap)}).`,
+                  step: scoreStep,
+                },
+                {
+                  text: `Licensing for it is ${top.permit.license_summary.split(" — ")[0].toLowerCase()}; zoning could not be checked because RDTR data is not available.`,
+                  step: permit,
+                },
+                ...(avoid.length > 0
+                  ? [
+                      {
+                        text: `${avoid[0].business_name} is the most crowded option here (gap ${formatSigned(avoid[0].gap)}).`,
+                        step: scoreStep,
+                      },
+                    ]
+                  : []),
+              ],
+        ),
       },
     };
     return;
@@ -1220,6 +1246,7 @@ export async function* mockAgentStream(
     const permit = yield* permitStep(top);
     const breakEven = yield* breakEvenStep(top);
     const perDay = requiredCustomersPerDay(top.break_even_defaults);
+    const topName = localizeBusinessName(top.business_id, top.business_name, loc).toLowerCase();
     yield {
       type: "result",
       data: {
@@ -1227,20 +1254,37 @@ export async function* mockAgentStream(
         heatmap_business_id: top.business_id,
         recommendations,
         avoid: [],
-        synthesis: templateSynthesis([
-          {
-            text: `The most underserved zone is ${top.area_name} for ${top.business_name.toLowerCase()}: ${formatInt(top.break_even_defaults.catchment_population)} residents live within ${top.catchment_radius_m} m with 0 mapped providers, while similar areas average ${formatDecimal(top.comparable_areas.peer_avg_existing)}.`,
-            step: scoreStep,
-          },
-          {
-            text: `To pay back ${formatIdr(top.break_even_defaults.initial_capital_idr)} in ${top.break_even_defaults.payback_months} months it needs about ${Math.ceil(perDay)} customers a day under default assumptions.`,
-            step: breakEven,
-          },
-          {
-            text: `Walk the area to check informal shops and verify RDTR zoning on GISTARU.`,
-            step: permit,
-          },
-        ]),
+        synthesis: templateSynthesis(
+          isId
+            ? [
+                {
+                  text: `Zona paling belum terlayani adalah ${top.area_name} untuk ${topName}: ada ${formatInt(top.break_even_defaults.catchment_population)} warga dalam radius ${top.catchment_radius_m} m dengan 0 penyedia tercatat, sementara area serupa rata-rata memiliki ${formatDecimal(top.comparable_areas.peer_avg_existing)}.`,
+                  step: scoreStep,
+                },
+                {
+                  text: `Untuk balik modal ${formatIdr(top.break_even_defaults.initial_capital_idr)} dalam ${top.break_even_defaults.payback_months} bulan dibutuhkan sekitar ${Math.ceil(perDay)} pelanggan/hari pada asumsi bawaan.`,
+                  step: breakEven,
+                },
+                {
+                  text: `Susuri area untuk mengecek usaha rumahan yang belum di peta dan verifikasi zonasi RDTR di GISTARU.`,
+                  step: permit,
+                },
+              ]
+            : [
+                {
+                  text: `The most underserved zone is ${top.area_name} for ${top.business_name.toLowerCase()}: ${formatInt(top.break_even_defaults.catchment_population)} residents live within ${top.catchment_radius_m} m with 0 mapped providers, while similar areas average ${formatDecimal(top.comparable_areas.peer_avg_existing)}.`,
+                  step: scoreStep,
+                },
+                {
+                  text: `To pay back ${formatIdr(top.break_even_defaults.initial_capital_idr)} in ${top.break_even_defaults.payback_months} months it needs about ${Math.ceil(perDay)} customers a day under default assumptions.`,
+                  step: breakEven,
+                },
+                {
+                  text: `Walk the area to check informal shops and verify RDTR zoning on GISTARU.`,
+                  step: permit,
+                },
+              ],
+        ),
       },
     };
     void similar;
@@ -1392,6 +1436,8 @@ export async function* mockAgentStream(
   const permit = yield* permitStep(top);
   const breakEven = yield* breakEvenStep(top);
   const perDay = requiredCustomersPerDay(top.break_even_defaults);
+  const topName = localizeBusinessName(top.business_id, top.business_name, loc).toLowerCase();
+  const avoidName = avoid[0] ? localizeBusinessName(avoid[0].business_id, avoid[0].business_name, loc).toLowerCase() : "";
 
   yield {
     type: "result",
@@ -1400,32 +1446,61 @@ export async function* mockAgentStream(
       heatmap_business_id: top.business_id,
       recommendations,
       avoid,
-      synthesis: templateSynthesis([
-        {
-          text: `The strongest lead is ${top.business_name.toLowerCase()} in ${top.area_name}: ${top.comparable_areas.peer_count} similar areas average ${formatDecimal(top.comparable_areas.peer_avg_existing)} of them, and ${top.scores.existing_count} operate here (gap ${formatSigned(top.scores.gap)}).`,
-          step: similar,
-        },
-        {
-          text: `It sits in the top quarter of the city for feasibility (${top.scores.feasibility}/100).`,
-          step: scoreStep,
-        },
-        {
-          text: `To pay back ${formatIdr(top.break_even_defaults.initial_capital_idr)} in ${top.break_even_defaults.payback_months} months it needs about ${Math.ceil(perDay)} customers a day under the default assumptions.`,
-          step: breakEven,
-        },
-        {
-          text: `Licensing is ${top.permit.license_summary.split(" — ")[0].toLowerCase()}; zoning is unverified because RDTR data is not available.`,
-          step: permit,
-        },
-        ...(saturatedStep && avoid.length > 0
+      synthesis: templateSynthesis(
+        isId
           ? [
               {
-                text: `Avoid ${avoid[0].business_name.toLowerCase()} around ${avoid[0].area_name} (gap ${formatSigned(avoid[0].gap)}).`,
-                step: saturatedStep,
+                text: `Peluang terkuat adalah ${topName} di ${top.area_name}: ${top.comparable_areas.peer_count} area serupa rata-rata memiliki ${formatDecimal(top.comparable_areas.peer_avg_existing)} usaha, dan baru ada ${top.scores.existing_count} di sini (celah ${formatSigned(top.scores.gap)}).`,
+                step: similar,
               },
+              {
+                text: `Area ini masuk 25% teratas kota untuk permintaan lokal (${top.scores.feasibility}/100).`,
+                step: scoreStep,
+              },
+              {
+                text: `Untuk balik modal ${formatIdr(top.break_even_defaults.initial_capital_idr)} dalam ${top.break_even_defaults.payback_months} bulan dibutuhkan sekitar ${Math.ceil(perDay)} pelanggan/hari pada asumsi bawaan.`,
+                step: breakEven,
+              },
+              {
+                text: `Tingkat perizinannya ${localizePermitRisk(top.permit.risk_level, "id").toLowerCase()}; zonasi belum terverifikasi otomatis karena data RDTR belum tersedia.`,
+                step: permit,
+              },
+              ...(saturatedStep && avoid.length > 0
+                ? [
+                    {
+                      text: `Hindari ${avoidName} di sekitar ${avoid[0].area_name} (celah ${formatSigned(avoid[0].gap)}).`,
+                      step: saturatedStep,
+                    },
+                  ]
+                : []),
             ]
-          : []),
-      ]),
+          : [
+              {
+                text: `The strongest lead is ${top.business_name.toLowerCase()} in ${top.area_name}: ${top.comparable_areas.peer_count} similar areas average ${formatDecimal(top.comparable_areas.peer_avg_existing)} of them, and ${top.scores.existing_count} operate here (gap ${formatSigned(top.scores.gap)}).`,
+                step: similar,
+              },
+              {
+                text: `It sits in the top quarter of the city for feasibility (${top.scores.feasibility}/100).`,
+                step: scoreStep,
+              },
+              {
+                text: `To pay back ${formatIdr(top.break_even_defaults.initial_capital_idr)} in ${top.break_even_defaults.payback_months} months it needs about ${Math.ceil(perDay)} customers a day under the default assumptions.`,
+                step: breakEven,
+              },
+              {
+                text: `Licensing is ${top.permit.license_summary.split(" — ")[0].toLowerCase()}; zoning is unverified because RDTR data is not available.`,
+                step: permit,
+              },
+              ...(saturatedStep && avoid.length > 0
+                ? [
+                    {
+                      text: `Avoid ${avoid[0].business_name.toLowerCase()} around ${avoid[0].area_name} (gap ${formatSigned(avoid[0].gap)}).`,
+                      step: saturatedStep,
+                    },
+                  ]
+                : []),
+            ],
+      ),
     },
   };
 }
@@ -1556,7 +1631,7 @@ export async function mockCalibrate(req: CalibrateRequest): Promise<CalibrationR
     profile: req.profile,
   });
   if (!item) return null;
-  return computeCalibration(item, req.findings, req.break_even_overrides);
+  return computeCalibration(item, req.findings, req.break_even_overrides, undefined, req.language ?? "en");
 }
 
 /* ----------------------------------------------------- mock search & compare cities */
