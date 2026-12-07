@@ -8,6 +8,7 @@ import { computeCalibration, hasFieldChanges, spotStorageKey } from "@/lib/calib
 import { currentCity } from "@/lib/city";
 import { formatDecimal, formatInt, formatSigned } from "@/lib/format";
 import { localizeGapLabel, localizePattern } from "@/lib/i18n";
+import { localizeAvoidNote, localizeEmptyText, localizeRankingNote } from "@/lib/i18nData";
 import { effectiveBasis, rankedGap } from "@/lib/ranking";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
@@ -41,7 +42,7 @@ function RecommendationCard({
   const shownBasis = effectiveBasis(item, basis);
   const gap = rankedGap(item, shownBasis);
   const verified = hasFieldChanges(findings);
-  const cal = verified && findings ? computeCalibration(item, findings, overrides, basis) : null;
+  const cal = verified && findings ? computeCalibration(item, findings, overrides, basis, locale) : null;
   const displayName = bizName(item.business_id, item.business_name);
   const patternCopy = localizePattern(item.competition_pattern, locale);
   const activeGap = cal ? cal.adjusted_ranked_gap : gap;
@@ -190,7 +191,7 @@ function RecommendationCard({
 
 function AvoidRow({ item }: { item: SaturatedItem }) {
   const selectCell = useWorkspaceStore((s) => s.selectCell);
-  const { bizName } = useI18n();
+  const { locale, bizName } = useI18n();
   return (
     <li>
       <button
@@ -205,7 +206,7 @@ function AvoidRow({ item }: { item: SaturatedItem }) {
           </span>
           <span className="shrink-0 font-mono text-[13px] font-semibold text-ink">{formatSigned(item.gap)}</span>
         </span>
-        <span className="block text-[12px] leading-snug text-ink-2">{item.note}</span>
+        <span className="block text-[12px] leading-snug text-ink-2">{localizeAvoidNote(item.note, locale)}</span>
       </button>
     </li>
   );
@@ -234,7 +235,7 @@ export function RecommendationList() {
   const runStatus = useWorkspaceStore((s) => s.runStatus);
   const mode = useWorkspaceStore((s) => s.mode);
   const openCompare = useWorkspaceStore((s) => s.openCompare);
-  const { t, bi } = useI18n();
+  const { locale, t, bi } = useI18n();
 
   // Nothing to show before the first run, or when a run failed before producing a result.
   if (!result && runStatus !== "running") return null;
@@ -279,7 +280,9 @@ export function RecommendationList() {
             )}
           </p>
           {basis && basis !== "mean" && result.ranking?.note && (
-            <p className="mt-0.5 text-[11.5px] leading-snug text-ink-3">{result.ranking.note}</p>
+            <p className="mt-0.5 text-[11.5px] leading-snug text-ink-3">
+              {localizeRankingNote(result.ranking.note, basis, locale)}
+            </p>
           )}
         </div>
       )}
@@ -292,12 +295,12 @@ export function RecommendationList() {
             <SearchX aria-hidden size={16} strokeWidth={1.5} className="mt-px shrink-0 text-ink-3" />
             {bi("No strong openings found with these filters", "Belum ada peluang kuat untuk filter ini")}
           </p>
-          <p className="mt-1 text-[13px] leading-snug text-ink-2">{result.empty.reason}</p>
+          <p className="mt-1 text-[13px] leading-snug text-ink-2">{localizeEmptyText(result.empty.reason, locale)}</p>
           <ul className="mt-2 space-y-1">
             {result.empty.suggestions.map((suggestion) => (
               <li key={suggestion} className="flex gap-1.5 text-[12.5px] leading-snug text-ink-2">
                 <span aria-hidden className="mt-[7px] size-1 shrink-0 bg-signal" />
-                {suggestion}
+                {localizeEmptyText(suggestion, locale)}
               </li>
             ))}
           </ul>

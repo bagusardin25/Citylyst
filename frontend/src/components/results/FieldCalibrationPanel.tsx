@@ -26,9 +26,10 @@ import {
 } from "@/lib/calibration";
 import { currentCity } from "@/lib/city";
 import { formatDistance, formatIdr, formatInt, formatSigned } from "@/lib/format";
+import { localizeChecklistItem } from "@/lib/i18nData";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
-import type { CalibrationVerdict, RecommendationItem, ZoningCheck } from "@/types/citylyst";
+import type { CalibrationVerdict, Locale, RecommendationItem, ZoningCheck } from "@/types/citylyst";
 
 const VERDICT_STYLE: Record<
   CalibrationVerdict,
@@ -105,6 +106,7 @@ export function FieldCalibrationPanel({
   const { locale, bi } = useI18n();
   const [loadingContext, setLoadingContext] = useState(!fieldContext);
   const [verifyingAi, setVerifyingAi] = useState(false);
+  const [serverCalLocale, setServerCalLocale] = useState<Locale | null>(null);
 
   // Load spot-specific competitors, nearby anchors, and checklist once per spot.
   useEffect(() => {
@@ -138,10 +140,11 @@ export function FieldCalibrationPanel({
   }, [fieldContext, item.h3_index, item.business_id, budgetIdr, profile, home, spotKey, setFieldContext]);
 
   const localCal = useMemo(
-    () => computeCalibration(item, findings, overrides, runBasis),
-    [item, findings, overrides, runBasis],
+    () => computeCalibration(item, findings, overrides, runBasis, locale),
+    [item, findings, overrides, runBasis, locale],
   );
-  const cal = serverCalibration ?? localCal;
+  const useServerCal = serverCalibration && (!serverCalLocale || serverCalLocale === locale);
+  const cal = useServerCal ? serverCalibration : localCal;
   const style = VERDICT_STYLE[cal.verdict];
   const VerdictIcon = style.Icon;
   const modified = hasFieldChanges(storedFindings);
@@ -181,7 +184,10 @@ export function FieldCalibrationPanel({
         break_even_overrides: overrides,
         language: locale,
       });
-      if (res) setCalibrationResult(spotKey, res);
+      if (res) {
+        setServerCalLocale(locale);
+        setCalibrationResult(spotKey, res);
+      }
     } finally {
       setVerifyingAi(false);
     }
@@ -531,7 +537,8 @@ export function FieldCalibrationPanel({
           </p>
         ) : fieldContext && fieldContext.checklist.length > 0 ? (
           <ul className="mt-2 space-y-1.5">
-            {fieldContext.checklist.map((task) => {
+            {fieldContext.checklist.map((rawTask) => {
+              const task = localizeChecklistItem(rawTask, locale);
               const done = findings.checked_items.includes(task.id);
               const cat = CATEGORY_LABEL[task.category];
               return (

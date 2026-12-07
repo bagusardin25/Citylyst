@@ -18,17 +18,23 @@ import { cityMeta } from "@/lib/city";
 import { api } from "@/lib/api/client";
 import { useIsDesktop, useMounted, usePrefersReducedMotion } from "@/lib/hooks";
 import { decodeSharePayload } from "@/lib/shareSpot";
+import { localizeReadinessReason } from "@/lib/i18nData";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { BusinessType, CityProfile } from "@/types/citylyst";
 
+function CityMapLoading() {
+  const { bi } = useI18n();
+  return (
+    <div className="bp-grid flex h-full w-full items-center justify-center bg-canvas">
+      <p className="mono-label bp-pulse text-ink-3">{bi("Loading map canvas…", "Memuat kanvas peta…")}</p>
+    </div>
+  );
+}
+
 const CityMapCanvas = dynamic(() => import("@/components/map/CityMapCanvas"), {
   ssr: false,
-  loading: () => (
-    <div className="bp-grid flex h-full w-full items-center justify-center bg-canvas">
-      <p className="mono-label bp-pulse text-ink-3">Loading map canvas…</p>
-    </div>
-  ),
+  loading: () => <CityMapLoading />,
 });
 
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -114,13 +120,13 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
 
   return (
     <section
-      aria-label="Workspace panels"
+      aria-label={bi("Workspace panels", "Panel workspace")}
       className="absolute inset-x-0 bottom-0 z-20 flex flex-col border-t border-strong bg-surface shadow-float transition-[height] duration-300 ease-bp"
       style={{ height: SNAP_HEIGHT[snap] }}
     >
       <button
         type="button"
-        aria-label={snap === "full" ? "Collapse panel" : "Expand panel"}
+        aria-label={snap === "full" ? bi("Collapse panel", "Kecilkan panel") : bi("Expand panel", "Perbesar panel")}
         onClick={() => setSnap((current) => (current === "peek" ? "half" : current === "half" ? "full" : "peek"))}
         onPointerDown={(event) => {
           dragStart.current = event.clientY;
@@ -138,7 +144,7 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
       >
         <span aria-hidden className="h-1 w-10 rounded-full bg-hairline" />
       </button>
-      <div role="tablist" aria-label="Panels" className="flex shrink-0 border-b border-hairline px-2">
+      <div role="tablist" aria-label={bi("Panels", "Panel")} className="flex shrink-0 border-b border-hairline px-2">
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -188,7 +194,7 @@ export function Workspace() {
   const selected = useWorkspaceStore((s) => s.selected);
   const result = useWorkspaceStore((s) => s.result);
   const runStatus = useWorkspaceStore((s) => s.runStatus);
-  const { bi } = useI18n();
+  const { locale, bi } = useI18n();
   const [city, setCity] = useState<CityProfile | null>(null);
   const [businessTypes, setBusinessTypes] = useState<BusinessType[]>([]);
   const [bootError, setBootError] = useState(false);
@@ -222,7 +228,11 @@ export function Workspace() {
       if (payload) {
         void store.openSharedSpot(payload);
       } else {
-        store.setNotice("That shared link looks incomplete or expired.");
+        store.setNotice(
+          store.locale === "id"
+            ? "Tautan yang dibagikan tampak tidak lengkap atau kedaluwarsa."
+            : "That shared link looks incomplete or expired.",
+        );
       }
       return;
     }
@@ -257,7 +267,7 @@ export function Workspace() {
             "Read results as leads to check on the ground, not final recommendations.",
             "Jadikan hasil sebagai petunjuk awal untuk dicek langsung di lapangan.",
           )}{" "}
-          {city.readiness.reasons.join(" ")}
+          {city.readiness.reasons.map((r) => localizeReadinessReason(r, locale)).join(" ")}
         </p>
       )}
 

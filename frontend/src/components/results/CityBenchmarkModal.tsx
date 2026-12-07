@@ -6,6 +6,7 @@ import { Button, FixtureBadge, MonoLabel, cx } from "@/components/blueprint/prim
 import { IS_FIXTURE, api } from "@/lib/api/client";
 import { cityMeta, currentCity, switchCity } from "@/lib/city";
 import { formatIdr, formatInt, formatSigned } from "@/lib/format";
+import { localizeCompareCitiesNote, localizeRankingBasisName } from "@/lib/i18nData";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { BusinessType, CompareCitiesResponse } from "@/types/citylyst";
@@ -27,7 +28,7 @@ export function CityBenchmarkModal({ businessTypes }: { businessTypes: BusinessT
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const activeCity = currentCity();
-  const { t, bi, bizName, bizShort } = useI18n();
+  const { locale, t, bi, bizName, bizShort } = useI18n();
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -55,7 +56,11 @@ export function CityBenchmarkModal({ businessTypes }: { businessTypes: BusinessT
       })
       .catch((err) => {
         if (!ctrl.signal.aborted && !(err instanceof DOMException && err.name === "AbortError")) {
-          setError("Could not compare cities right now. Try again.");
+          setError(
+            useWorkspaceStore.getState().locale === "id"
+              ? "Gagal membandingkan kota saat ini. Coba lagi."
+              : "Could not compare cities right now. Try again.",
+          );
         }
       })
       .finally(() => {
@@ -81,7 +86,7 @@ export function CityBenchmarkModal({ businessTypes }: { businessTypes: BusinessT
             <h2 id="city-benchmark-title" className="text-[16px] font-semibold tracking-tight">
               {t("modal.benchmarkTitle")}
             </h2>
-            {IS_FIXTURE && <FixtureBadge />}
+            {IS_FIXTURE && <FixtureBadge locale={locale} />}
             <span className="mono-label ml-1 hidden text-ink-3 sm:inline">
               {bi("Budget:", "Modal:")} {formatIdr(budgetIdr)}
             </span>
@@ -205,7 +210,9 @@ export function CityBenchmarkModal({ businessTypes }: { businessTypes: BusinessT
                               <p className="text-[12px] text-ink-2">{lead.area_name}</p>
                               <dl className="mt-2 space-y-0.5 font-mono text-[11.5px]">
                                 <div className="flex justify-between">
-                                  <dt className="text-ink-3">{bi("Gap", "Celah")} ({data.ranking_basis})</dt>
+                                  <dt className="text-ink-3">
+                                    {bi("Gap", "Celah")} ({localizeRankingBasisName(data.ranking_basis, locale)})
+                                  </dt>
                                   <dd className="font-semibold text-ink">{formatSigned(lead.ranked_gap)}</dd>
                                 </div>
                                 <div className="flex justify-between">
@@ -251,7 +258,7 @@ export function CityBenchmarkModal({ businessTypes }: { businessTypes: BusinessT
 
                 <p className="flex items-start gap-1.5 text-[11.5px] leading-snug text-ink-2">
                   <ShieldAlert aria-hidden size={13} className="mt-0.5 shrink-0 text-ink-3" />
-                  <span>{data.note}</span>
+                  <span>{localizeCompareCitiesNote(data.note, locale)}</span>
                 </p>
               </>
             )}

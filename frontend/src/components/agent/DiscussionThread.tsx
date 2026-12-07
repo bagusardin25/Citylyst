@@ -20,6 +20,7 @@ import { cx } from "@/components/blueprint/primitives";
 import { IS_FIXTURE, api } from "@/lib/api/client";
 import { hasFieldChanges, spotStorageKey } from "@/lib/calibration";
 import { currentCity } from "@/lib/city";
+import { localizeStepSummary } from "@/lib/i18nData";
 import { formatLatency, formatModelBadge, summarizeHealthProviders } from "@/lib/llmDisplay";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
@@ -148,7 +149,9 @@ function StepAuditList({ steps }: { steps: AgentStepEvent[] }) {
               >
                 <span className="text-[12px] font-medium text-ink">{stepTitle(step, locale)}</span>
                 {step.summary && (
-                  <span className="min-w-0 flex-1 truncate text-[11.5px] text-ink-2">{step.summary}</span>
+                  <span className="min-w-0 flex-1 truncate text-[11.5px] text-ink-2">
+                    {localizeStepSummary(step.summary, locale)}
+                  </span>
                 )}
                 {step.raw_output && (
                   <ChevronRight
@@ -212,7 +215,9 @@ function StepReasoningPill({ steps }: { steps: AgentStepEvent[] }) {
               : bi(`Analyzed ${steps.length} data tools`, `Menganalisis ${steps.length} sumber data`)}
           </span>
           {steps.length === 1 && steps[0].summary && (
-            <span className="hidden max-w-[260px] truncate text-ink-3 sm:inline">· {steps[0].summary}</span>
+            <span className="hidden max-w-[260px] truncate text-ink-3 sm:inline">
+              · {localizeStepSummary(steps[0].summary, locale)}
+            </span>
           )}
           <ChevronRight
             aria-hidden
