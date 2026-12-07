@@ -166,7 +166,7 @@ const LIMITATIONS_EN: { title: string; body: string }[] = [
   },
   {
     title: "Bias toward well-off areas",
-    body: "Data is denser where money is. Showing the reason behind every score, and a planned service-desert view, are the counterweights.",
+    body: "Data is denser where money is. Showing the reason behind every score, and our Service Deserts mode, are the counterweights.",
   },
 ];
 

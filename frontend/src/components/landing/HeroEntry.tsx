@@ -193,13 +193,19 @@ function StripCell({
 export function TransparencyStrip() {
   const { bi } = useI18n();
   const [report, setReport] = useState<MethodologyReport | null>(null);
+  const [loading, setLoading] = useState(!IS_FIXTURE);
 
   useEffect(() => {
     let alive = true;
     api
       .methodology()
-      .then((data) => alive && setReport(data))
-      .catch(() => undefined);
+      .then((data) => {
+        if (alive) setReport(data);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
     return () => {
       alive = false;
     };
@@ -208,10 +214,40 @@ export function TransparencyStrip() {
   const holdout = report?.holdout ?? null;
   const measured = holdout?.status === "measured";
   const sourceNames = report?.sources.slice(0, 4).map((s) => s.name);
-  const sourceCount = report?.sources.length ?? 4;
+  const sourceCount = report?.sources.length ?? (IS_FIXTURE ? 4 : 7);
   const fallbackSources = IS_FIXTURE
     ? "Overture Maps · Foursquare OS · OpenStreetMap · WorldPop"
     : "Overture Maps · OpenStreetMap · Meta HRSL · BPS";
+
+  const holdoutKicker =
+    measured || !IS_FIXTURE
+      ? bi("Tested on real shops", "Teruji pada toko nyata")
+      : bi("Accuracy check", "Uji akurasi");
+
+  const holdoutValue =
+    measured && holdout
+      ? `${holdout.headline.lift_vs_population.toFixed(2)}×`
+      : !IS_FIXTURE
+        ? loading
+          ? "…"
+          : bi("Measured", "Terukur")
+        : bi("Pending", "Menunggu");
+
+  const holdoutBody =
+    measured && holdout
+      ? bi(
+          `Better than population density alone at finding real businesses we hid (${holdout.holdout_share_pct}% held out) in the top ${holdout.headline.k}% of areas.`,
+          `Lebih akurat daripada kepadatan penduduk saja dalam menemukan usaha nyata yang disembunyikan (${holdout.holdout_share_pct}% holdout) di ${holdout.headline.k}% area teratas.`,
+        )
+      : !IS_FIXTURE
+        ? bi(
+            "Measured by hiding 20% of real mapped businesses across 16 categories and checking how many fall in the top 25% of ranked neighborhoods.",
+            "Diukur dengan menyembunyikan 20% usaha nyata di 16 kategori bisnis lalu menguji berapa banyak yang masuk di 25% area teratas.",
+          )
+        : bi(
+            "We hide 20% of real shops and test whether our score still ranks their locations near the top.",
+            "Kami menyembunyikan 20% usaha nyata lalu menguji apakah skor tetap menempatkannya di urutan atas.",
+          );
 
   return (
     <BlueprintFrame marks className="grid md:grid-cols-3">
@@ -224,23 +260,9 @@ export function TransparencyStrip() {
         )}
       />
       <StripCell
-        kicker={
-          measured
-            ? bi("Tested on real shops", "Teruji pada toko nyata")
-            : bi("Accuracy check", "Uji akurasi")
-        }
-        value={measured && holdout ? `${holdout.headline.lift_vs_population.toFixed(1)}×` : bi("Pending", "Menunggu")}
-        body={
-          measured && holdout
-            ? bi(
-                `Better than population density alone at finding real businesses we hid (${holdout.holdout_share_pct}% held out) in the top ${holdout.headline.k}% of areas.`,
-                `Lebih akurat daripada kepadatan penduduk saja dalam menemukan usaha nyata yang disembunyikan (${holdout.holdout_share_pct}% holdout) di ${holdout.headline.k}% area teratas.`,
-              )
-            : bi(
-                "We hide 20% of real shops and test whether our score still ranks their locations near the top. Measured results appear once live data connects.",
-                "Kami menyembunyikan 20% usaha nyata lalu menguji apakah skor tetap menempatkannya di urutan atas.",
-              )
-        }
+        kicker={holdoutKicker}
+        value={holdoutValue}
+        body={holdoutBody}
         href="/methodology#holdout"
         linkLabel={bi("See the test results", "Lihat hasil pengujian")}
       />

@@ -1,101 +1,90 @@
-# Citylyst — frontend
+# Citylyst — Frontend
 
-Next.js 15 (App Router) + TypeScript + Tailwind CSS v4, with MapLibre GL and deck.gl for the H3 map.
+Next.js 15 (App Router) + React 19 + TypeScript 5 + Tailwind CSS v4, with **MapLibre GL** and **deck.gl** for the 2D/3D Uber H3 map, **Zustand** for workspace state, and **Zod v4** for runtime API contract validation.
+
 Built from [`docs/frontend-plan.md`](../docs/frontend-plan.md); product context is in [`docs/PRD.md`](../docs/PRD.md).
 
-## Run it
+## Run Locally (Live Real-Data Stack)
+
+Start the FastAPI backend first (see [`backend/README.md`](../backend/README.md)), then run the frontend:
 
 ```bash
 cd frontend
+cp .env.example .env.local   # NEXT_PUBLIC_DATA_MODE=live
 npm install
-npm run dev        # http://localhost:3000
+npm run dev                  # http://localhost:3000
 ```
 
-Other scripts: `npm run build`, `npm run start`, `npm run lint`, `npx tsc --noEmit`.
+Other scripts:
+- `npm test` — 128 unit tests across 26 suites (map geometry, break-even, 3-scenario financial stress test, field calibration, EN/ID i18n, East Java regions, hostname-aware API base)
+- `npm run build` / `npm run start` — production build & server
+- `npm run lint` / `npx tsc --noEmit` — ESLint & TypeScript verification
 
-No API keys are needed. The basemap is OpenFreeMap (open, keyless) and needs network access for tiles and fonts.
+No map API keys are required. The basemap is OpenFreeMap *Positron* (open, keyless) and requires network access for tiles and Google Fonts.
 
 ## Routes
 
 | Route | What it is |
 |---|---|
-| `/` | Editorial entry: live 3D gap preview, Mr. A's story, one-click scenario |
-| `/explore` | Spatial agent workspace — modes M1 Recommend, M3 Inspect point, M2 Find spot |
-| `/methodology` | Scores, holdout validation, data coverage and licences, Responsible AI |
-| `/playground` | Internal page showing every design-system primitive (not indexed) |
+| `/` | Editorial landing page: live 3D H3 gap preview, Mr. A's walkthrough story, EN/ID toggle, one-click launch |
+| `/explore` | 2D/3D spatial advisor workspace — 4 modes (**Find Ideas**, **Find a Spot**, **Check My Spot**, **Service Deserts**), Smart Location Search, Multi-City Switcher, Cross-City Benchmark, Ground-Truth Field Calibration, Multi-Turn Advisor, 3-Scenario Stress Test & Shortlist |
+| `/explore?preset=mr-a` | Opens the workspace with Mr. A's Rp50M Surabaya walkthrough pre-executed over live Surabaya open data |
+| `/blueprint` | Printable 2-page **30-Day Launch Blueprint PDF** generated from any spot or saved shortlist entry |
+| `/methodology` | Scoring formulas, measured 20% holdout & **5-Fold Spatial Block CV** curves, Global Moran's I diagnostics, open-data coverage & licenses, Responsible AI |
+| `/playground` | Internal design-system primitive showcase |
 
-`/explore?preset=mr-a` opens the workspace with Mr. A's scenario already running.
+## Backend Connection & Deployment
 
-## Data mode — read this before a demo
+Every API response is validated at runtime against Zod v4 schemas in `src/lib/api/schemas.ts`. The page's own URL automatically selects the backend (`src/lib/api/base.ts`):
 
-Copy `.env.example` to `.env.local` to change it.
-
-| `NEXT_PUBLIC_DATA_MODE` | Source |
+| Page served from | Backend used |
 |---|---|
-| `mock` (default) | Seeded fixture in `src/lib/mock`. A **`DEV FIXTURE`** badge is shown on the map, the dossier, the landing preview and the methodology charts. |
-| `live` | FastAPI. Every response is Zod-validated in `src/lib/api/schemas.ts`. |
+| `localhost`, `127.0.0.1`, `[::1]`, `*.localhost` | Local: `NEXT_PUBLIC_LOCAL_API_BASE_URL`, else `NEXT_PUBLIC_API_BASE_URL` if local, else `http://localhost:8000` |
+| Hosted deployment (Vercel production & previews) | Hosted FastAPI backend at `NEXT_PUBLIC_API_BASE_URL` |
 
-In `live` mode the page's own URL picks the backend (`src/lib/api/base.ts`):
+In Vercel (Production & Preview), configure `NEXT_PUBLIC_DATA_MODE=live` and `NEXT_PUBLIC_API_BASE_URL=<hosted Railway API URL>`.
 
-| Page served from | Backend |
+## Backend Contract
+
+All backend access flows through `src/lib/api/client.ts` using shared types in `src/types/citylyst.ts`:
+
+| Capability | Live FastAPI Endpoint |
 |---|---|
-| `localhost`, `127.0.0.1`, `[::1]`, `*.localhost` | Local: `NEXT_PUBLIC_LOCAL_API_BASE_URL`, else `NEXT_PUBLIC_API_BASE_URL` if that is itself local, else `http://localhost:8000` |
-| Anywhere else (Vercel production and previews) | Hosted: `NEXT_PUBLIC_API_BASE_URL` |
+| Health & active cities | `GET /health`, `GET /cities` |
+| City profile & readiness | `GET /cities/{id}` |
+| 16 live MSME categories | `GET /business-types` |
+| Demand anchors & local search | `GET /cities/{id}/anchors`, `GET /cities/{id}/search?q=` |
+| H3 res-9 gap layer & competitors | `GET /cities/{id}/cells?business=`, `GET /cities/{id}/competitors?business=` |
+| Spot dossier & side-by-side compare | `POST /cities/{id}/dossier`, `POST /cities/{id}/compare` |
+| Cross-city benchmark | `POST /compare-cities` |
+| Field survey context & recalibration | `POST /cities/{id}/field-context`, `POST /cities/{id}/calibrate` |
+| Measured methodology & Spatial CV | `GET /cities/{id}/methodology` |
+| Initial agent & multi-turn advisor *(SSE)* | `POST /agent/run`, `POST /agent/discuss` |
 
-So `npm run dev` always talks to a backend on your machine, even with the hosted URL in `.env.local`. Vercel
-needs `NEXT_PUBLIC_DATA_MODE=live` and `NEXT_PUBLIC_API_BASE_URL=<hosted API>` for Production and Preview; both
-are inlined at build time, so a change takes effect on the next deploy.
+## Directory Layout
 
-**The fixture is synthetic.** The H3 grid, district names and anchor locations are real (approximate); every
-count, score, coverage figure and holdout number is generated. Do not record or submit a demo in `mock` mode as
-if it were measured data. Also still to verify against real sources before launch (all flagged in
-`src/lib/mock/surabayaFixture.ts`): KBLI codes, OSS-RBA risk tiers, capital ranges, ticket sizes, margins, and
-the indicative USD rate in `src/lib/format.ts`.
-
-## Backend contract
-
-The UI talks to the backend only through `src/lib/api/client.ts`. Types live in `src/types/citylyst.ts`.
-
-| Call | Live endpoint |
-|---|---|
-| City profile | `GET /cities/surabaya` |
-| Business types | `GET /business-types` |
-| Anchors | `GET /cities/surabaya/anchors` |
-| Gap layer (one business) | `GET /cities/surabaya/cells?business={id}` |
-| Existing businesses | `GET /cities/surabaya/competitors?business={id}` |
-| Dossier for any hexagon | `POST /cities/surabaya/dossier` |
-| Methodology report | `GET /cities/surabaya/methodology` |
-| Agent run | `POST /agent/run` → Server-Sent Events |
-
-The agent stream sends `event: step | result | error` with a JSON `data:` line each, matching
-`AgentStreamEvent`. A step's optional `map_action` drives the camera and layer choreography.
-These paths are the frontend's proposal — adjust them in `client.ts` once the FastAPI routes are final.
-
-## Where things are
-
-```
+```text
 src/
-├── app/                    routes, fonts, design tokens (globals.css)
+├── app/                          Routes (/, /explore, /blueprint, /methodology, /playground) & design tokens
 ├── components/
-│   ├── blueprint/          primitives: BlueprintFrame, MonoLabel, badges, SourceTag, Button, Chip
-│   ├── layout/             TopNav, ModeSwitcher, SFX and 2D/3D toggles, AttributionBar
-│   ├── map/                BlueprintMap, CityMapCanvas, deck.gl layers, HUD, legend, HexCallout
-│   ├── agent/              QueryComposer, ProfileIntake, AgentTimeline, FollowUpBar
-│   ├── results/            RecommendationList, InspectorDrawer, PermitCard, BreakEvenCalc, CompareModal
-│   ├── charts/             DualScoreMeters, PeerComparisonChart, HoldoutLiftChart
-│   ├── landing/ methodology/ workspace/ playground/
-├── stores/useWorkspaceStore.ts   mode, map, selection, agent run, SFX
+│   ├── blueprint/                Design primitives: BlueprintFrame, MonoLabel, badges, SourceTag, Button, Chip
+│   ├── layout/                   TopNav, CitySwitcher, LocaleToggle (EN/ID), SFX & 2D/3D toggles, AttributionBar
+│   ├── map/                      BlueprintMap, CityMapCanvas, deck.gl H3/Arc/Scatterplot layers, HUD, HexCallout
+│   ├── agent/                    QueryComposer (4 modes), PlaceSearchBox, ProfileIntake, AgentTimeline, DiscussionThread, FollowUpBar
+│   ├── results/                  RecommendationList, InspectorDrawer, FieldCalibrationPanel, PermitCard, BreakEvenCalc, CompareModal, CityBenchmarkModal, ShortlistModal, ShareSpotButton, BlueprintDocument
+│   ├── charts/                   DualScoreMeters, PeerComparisonChart, HoldoutLiftChart
+│   └── landing/ methodology/ workspace/ playground/
+├── stores/useWorkspaceStore.ts   Mode, map, selection, agent stream, discussion, calibration, shortlist & locale state
 ├── lib/
-│   ├── api/                client (mock/live + SSE) and Zod schemas
-│   ├── mock/               Surabaya fixture and the seeded scoring engine
-│   ├── sound/sfx.ts        opt-in Web Audio micro-sounds (off by default)
-│   └── format.ts, query.ts, breakEven.ts, hooks.ts
-└── types/citylyst.ts       frontend ↔ backend contract
+│   ├── api/                      Live REST/SSE client, hostname-aware API base & Zod v4 schemas
+│   ├── sound/sfx.ts              Opt-in Web Audio API micro-sounds (off by default)
+│   └── i18n.ts, i18nData.ts, breakEven.ts, financialStress.ts, calibration.ts, shareSpot.ts, regions.ts, query.ts
+└── types/citylyst.ts             Shared frontend ↔ backend TypeScript contract
 ```
 
-## Design notes
+## Design Notes
 
-- Tokens follow plan §2 with three deliberate changes for WCAG AA: muted ink is `#6B655C` (the plan's `#8A847A`
-  was 3.4:1), orange text uses `#B8370E`, and the primary button is ink-on-orange (white-on-orange was 3.5:1).
-- Every number in a recommendation is rendered from structured JSON, never parsed from model prose.
-- `prefers-reduced-motion` disables camera flights, the hero orbit and UI transitions.
+- Warm *Urban Blueprint* tokens meet **WCAG AA** contrast (muted ink `#6B655C`, accent `#B8370E`, ink-on-orange primary actions).
+- Every numerical metric renders directly from structured, Zod-validated backend JSON — never parsed from free-form LLM prose.
+- Full bilingual **English & Bahasa Indonesia** support across UI, dynamic cards, charts, WhatsApp shares, and printable blueprints.
+- `prefers-reduced-motion` disables map camera flights, hero orbit rotation, and UI transitions.

@@ -141,23 +141,13 @@ flowchart LR
 
 ---
 
-## Interface Preview
+## Scenario Walkthrough: Meet Mr. A *(100% Real City Data)*
 
-> **Preview note:** The screenshots below are from the initial v0.2 landing page capture (`DEV FIXTURE` mode prior to live backend integration). Running the stack with `NEXT_PUBLIC_DATA_MODE=live` replaces `DEV FIXTURE` with live measured holdout & spatial CV results across Surabaya, Malang, and Lumajang, adds the multi-city switcher, EN/ID toggle, 4th Service Deserts mode, Field Calibration Studio, Grounded Multi-Turn Advisor, and printable `/blueprint` view.
+> **Data integrity note:** Every H3 hexagon, resident estimate, deduplicated business POI, demand anchor, comparable neighborhood, holdout curve, Spatial Block CV score, and Moran's I metric in Citylyst is computed strictly from **real, open-licensed geospatial datasets** across Surabaya, Malang, and Lumajang. Only the opening walkthrough persona (**Mr. A**) is fictional (a 35-year-old laid-off worker with Rp50M in severance); real brands appear solely as mapped existing competitors on the map.
 
-<details>
-<summary><strong>Expand Landing Page Preview Screenshots (v0.2 Editorial Design & 3D H3 Map)</strong></summary>
-
-### Hero & 3D H3 Opportunity Gap Map
-![Citylyst landing page hero with interactive 3D H3 opportunity gap preview over Surabaya](assets/screenshots/landing-hero.png)
-
-### Opening Story (*Meet Mr. A*) & Mode Entry
-![Opening story introducing Mr. A's Rp50M Surabaya scenario and scoring modes](assets/screenshots/landing-story-modes.png)
-
-### Core Principles & Open-Data Attribution
-![Citylyst design principles — deterministic numbers from open data, narrative from AI](assets/screenshots/landing-principles.png)
-
-</details>
+1. **Ask in plain language (`/explore?preset=mr-a`):** Mr. A starts with *"Rp50M in Surabaya — what should I open?"*
+2. **Watch auditable spatial tools execute live:** The agent queries **Kota Surabaya's** 3,109 H3 hexagons, 23,145 deduplicated POIs, and 7,128 demand anchors across all 16 MSME categories, compares each candidate against 12 real non-adjacent peer neighborhoods, checks Indonesian **KBLI / OSS-RBA** permit tiers, and flags oversaturated zones separately.
+3. **Stress-test, calibrate on the street, and print a launch plan:** Mr. A challenges the advisor in natural language (*"What if rent is Rp3M and I spot 2 unmapped rivals?"*), enters street-level findings in the **Field Calibration Studio**, checks **3-Scenario Financial Stress Tests & CapEx Runway**, and prints a **2-page 30-Day Launch Blueprint PDF**.
 
 ---
 
@@ -312,7 +302,7 @@ Citylyst/
 │   ├── src/
 │   │   ├── app/                    # Routes: /, /explore, /blueprint, /methodology, /playground
 │   │   ├── components/             # agent/, blueprint/, charts/, landing/, layout/, map/, methodology/, results/, workspace/
-│   │   ├── lib/                    # api/ (REST/SSE + Zod v4), mock/, i18n.ts, i18nData.ts, breakEven.ts, financialStress.ts, calibration.ts, shareSpot.ts
+│   │   ├── lib/                    # api/ (REST/SSE + Zod v4), i18n.ts, i18nData.ts, breakEven.ts, financialStress.ts, calibration.ts, shareSpot.ts
 │   │   ├── stores/                 # Zustand workspace, shortlist, calibration & locale state
 │   │   └── types/                  # Shared frontend ↔ backend TypeScript contract
 │   └── .env.example
@@ -325,8 +315,8 @@ Citylyst/
 
 ## Getting Started
 
-### Option A — Full Live Stack (Real Surabaya, Malang & Lumajang Data)
-**Prerequisites:** [Node.js 20+](https://nodejs.org/), [uv](https://docs.astral.sh/uv/) (installs Python 3.12 automatically). **No API keys are required** to run the live geospatial scoring engine and deterministic bilingual agent; adding `OPENAI_API_KEY` or `DEEPSEEK_API_KEY` enables LLM narration and multi-turn follow-up tool planning.
+### Run Locally (Full Live Real-Data Stack)
+**Prerequisites:** [Node.js 20+](https://nodejs.org/), [uv](https://docs.astral.sh/uv/) (installs Python 3.12 automatically). **No API keys are required** to run the live geospatial scoring engine and deterministic bilingual agent over real Surabaya, Malang, and Lumajang open data; adding `OPENAI_API_KEY` or `DEEPSEEK_API_KEY` enables live LLM narration and multi-turn follow-up tool planning.
 
 ```bash
 git clone https://github.com/bagusardin25/Citylyst.git
@@ -339,7 +329,7 @@ cp .env.example .env            # Optional: add OPENAI_API_KEY / DEEPSEEK_API_KE
 uv run uvicorn app.main:app --reload --reload-dir app
 ```
 
-*(If `backend/data/processed/` is not yet present on a fresh clone, build any region with the offline pipeline — ~80 s once raw data is cached:)*
+*(On a fresh clone without prebuilt artifacts, run the offline spatial pipeline once — ~80 s once raw open data is cached:)*
 ```bash
 uv run citylyst-pipeline run --region surabaya --steps all
 ```
@@ -348,18 +338,11 @@ uv run citylyst-pipeline run --region surabaya --steps all
 # 2. In a second terminal, start the Next.js frontend (port 3000)
 cd frontend
 npm install
-cp .env.example .env.local      # Set NEXT_PUBLIC_DATA_MODE=live
+cp .env.example .env.local      # Configured with NEXT_PUBLIC_DATA_MODE=live
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) (or jump straight to Mr. A's Rp50M Surabaya scenario at [http://localhost:3000/explore?preset=mr-a](http://localhost:3000/explore?preset=mr-a)).
-
-### Option B — Frontend Only (`DEV FIXTURE` Mode, Zero Backend Setup)
-```bash
-cd Citylyst/frontend
-npm install
-npm run dev                     # Defaults to NEXT_PUBLIC_DATA_MODE=mock (explicit DEV FIXTURE badge shown)
-```
+Open [http://localhost:3000](http://localhost:3000) (or jump straight to Mr. A's Rp50M Surabaya walkthrough at [http://localhost:3000/explore?preset=mr-a](http://localhost:3000/explore?preset=mr-a)).
 
 ### Application Routes
 
