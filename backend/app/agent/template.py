@@ -203,9 +203,18 @@ async def stream(run: Run) -> AsyncIterator[dict]:
 
         basis = run.basis
         ranked = [engine.build_item(region, bid, cell, req.budget_idr, req.profile, home=req.home) for bid in types]
-        ranked = sorted(
-            [r for r in ranked if r],
-            key=lambda r: (FIT_ORDER[r["user_fit"]["level"]], -engine.relative_gap(r, basis)),
+        ranked = [r for r in ranked if r]
+        for r in ranked:
+            r["scores"]["opportunity"] = engine.opportunity_for_item(region, r, req.budget_idr, req.profile, basis)
+        # One spot, so every type shares the same street: the index (headroom, payback, capital fit...) separates
+        # them instead of a saturated relative gap that ties at 1.0 and falls back to catalogue order.
+        ranked.sort(
+            key=lambda r: (
+                FIT_ORDER[r["user_fit"]["level"]],
+                -engine.opportunity_score(r),
+                -engine.relative_gap(r, basis),
+                r["business_id"],
+            )
         )
         open_gap = [r for r in ranked if engine.ranked_gap(r, basis) > engine.MIN_GAP]
         positive = [dict(r, rank=i + 1) for i, r in enumerate(open_gap[:5])]
@@ -579,20 +588,45 @@ async def stream(run: Run) -> AsyncIterator[dict]:
     max_km = req.max_distance_km or 3
     within = (lambda lat, lng: engine.haversine_km(lat, lng, home[1], home[0]) <= max_km) if home else None
     is_find = req.mode == "find_location"
+    preference_note = None
     if is_find:
         scoped = [bid for bid in types if bid == req.business_id]
     else:
-        scoped = [bid for bid, bt in types.items() if bt["capital_idr"]["min"] <= req.budget_idr]
+        affordable = [bid for bid, bt in types.items() if bt["capital_idr"]["min"] <= req.budget_idr]
+        excluded = set(req.excluded_business_ids)
+        scoped = [bid for bid in affordable if bid not in excluded] or affordable
+        wanted = [bid for bid in req.preferred_business_ids if bid in types]
+        if wanted:
+            fitting = [bid for bid in scoped if bid in wanted]
+            if fitting:
+                scoped = fitting
+                preference_note = f"limited to the requested types: {', '.join(fitting)}"
+            else:
+                need = min(types[bid]["capital_idr"]["min"] for bid in wanted)
+                preference_note = (
+                    f"requested types ({', '.join(wanted)}) need at least {fmt_idr(need)} to start; "
+                    "showing every type the budget covers instead"
+                )
 
     basis = run.basis
     pool = []
+
+    def with_opportunity(item: dict) -> dict:
+        item["scores"]["opportunity"] = engine.opportunity_for_item(region, item, req.budget_idr, req.profile, basis)
+        return item
+
     for bid in scoped:
-        for cell in engine.top_cells(
-            region, bid, limit=5 if is_find else 2, min_sep_km=1.5 if is_find else 1.2, within=within, basis=basis
-        ):
+        cells = (
+            engine.top_cells(region, bid, limit=5, min_sep_km=1.5, within=within, basis=basis)
+            if is_find
+            else engine.top_cells_by_opportunity(
+                region, bid, req.budget_idr, req.profile, limit=3, min_sep_km=1.2, within=within, basis=basis
+            )
+        )
+        for cell in cells:
             item = engine.build_item(region, bid, cell, req.budget_idr, req.profile, home=home)
             if item:
-                pool.append(item)
+                pool.append(with_opportunity(item))
     # Own premises at the home pin compete on the same market filters as every other cell (rent never enters
     # the ranking), but they are always checked, so the person learns what their own place supports.
     own = engine.home_cell(region, home) if "owns_space" in req.profile.assets else None
@@ -602,15 +636,19 @@ async def stream(run: Run) -> AsyncIterator[dict]:
             if own in engine.candidates(region, bid, basis).index:
                 item = engine.build_item(region, bid, own, req.budget_idr, req.profile, home=home)
                 if item:
-                    own_items.append(item)
+                    own_items.append(with_opportunity(item))
         listed = {r["id"] for r in pool}
         pool.extend(r for r in own_items if r["id"] not in listed)
-    own_best = max(own_items, key=lambda r: engine.relative_gap(r, basis)) if own_items else None
+    own_best = (
+        max(own_items, key=lambda r: (engine.opportunity_score(r), engine.relative_gap(r, basis))) if own_items else None
+    )
     if is_find:
         pool.sort(key=lambda r: -engine.ranked_gap(r, basis))
+        top = pool[:5]
     else:
-        pool.sort(key=lambda r: (FIT_ORDER[r["user_fit"]["level"]], -engine.relative_gap(r, basis)))
-    recommendations = [dict(r, rank=i + 1) for i, r in enumerate(pool[:5])]
+        # One idea per business type first, ordered by fit tier and the opportunity index (engine.diverse_top).
+        top = engine.diverse_top(pool, basis)
+    recommendations = [dict(r, rank=i + 1) for i, r in enumerate(top)]
     avoid = [] if is_find else engine.saturated(region, within)
     engine.mark_same_name(avoid, recommendations)
     n_cells = len(next(iter(region.scores.values())))
@@ -620,10 +658,18 @@ async def stream(run: Run) -> AsyncIterator[dict]:
         "mode": req.mode,
         "budget_idr": req.budget_idr,
         "business_id": req.business_id if is_find else "all within budget",
+        "preferred_business_ids": req.preferred_business_ids or None,
+        "excluded_business_ids": req.excluded_business_ids or None,
+        "preference_note": preference_note,
         "home": home,
         "max_distance_km": max_km if home else None,
         "feasibility_threshold": f"top {100 - engine.FEASIBILITY_THRESHOLD_PCT}% of city",
-        "cross_type_ranking": None if is_find else "share of expected supply that is missing",
+        "cross_type_ranking": None
+        if is_find
+        else "opportunity index 0-100: market headroom (gap shrunk toward 0 for small counts, discounted where the "
+        "business type is thinly mapped), local demand, payback realism, capital fit with the budget, data "
+        "confidence, licensing ease and purchasing power; one business type per slot first",
+        "opportunity_weights": None if is_find else engine.OPPORTUNITY_WEIGHTS,
         "ranking_basis": basis,
         "ranking_note": engine.BASIS_NOTE[basis],
         "own_premises": (
@@ -662,7 +708,9 @@ async def stream(run: Run) -> AsyncIterator[dict]:
                         "rank": r["rank"],
                         "business_id": r["business_id"],
                         "area_name": r["area_name"],
+                        "kecamatan": r.get("kecamatan"),
                         "h3_index": r["h3_index"],
+                        "opportunity_score": engine.opportunity_score(r),
                         "feasibility": r["scores"]["feasibility"],
                         "feasibility_percentile": r["scores"]["feasibility_percentile"],
                         "top_percent_of_city": max(1, 100 - r["scores"]["feasibility_percentile"]),

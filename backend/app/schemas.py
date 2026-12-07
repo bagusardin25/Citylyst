@@ -29,6 +29,9 @@ AgentToolName = Literal[
     "alternatives_at_cell",
     "simulate_what_if",
     "compare_cities",
+    "business_plan",
+    "budget_scenarios",
+    "top_spots",
 ]
 ZoningCheck = Literal["unchecked", "allowed", "restricted"]
 CalibrationVerdict = Literal["go", "caution", "reconsider"]
@@ -72,6 +75,21 @@ class PeerSpread(BaseModel):
     peers_with_more: int = Field(ge=0)
 
 
+class OpportunityComponent(BaseModel):
+    id: Literal["headroom", "demand", "payback", "capital_fit", "confidence", "ease", "purchasing_power"]
+    value: float = Field(ge=0, le=1)
+    weight: float = Field(ge=0, le=1)
+
+
+class Opportunity(BaseModel):
+    """The cross-type opportunity index (0–100) and its published parts (engine.opportunity_for_item)."""
+
+    score: float = Field(ge=0, le=100)
+    components: list[OpportunityComponent]
+    # How completely the open maps record this business type in the region (0–1).
+    type_coverage: float = Field(ge=0, le=1)
+
+
 class Scores(BaseModel):
     feasibility: float = Field(ge=0, le=100)
     feasibility_percentile: float = Field(ge=0, le=100)
@@ -79,6 +97,7 @@ class Scores(BaseModel):
     existing_count: float
     gap: float
     peer_spread: PeerSpread | None = None
+    opportunity: Opportunity | None = None
 
 
 RankingBasis = Literal["mean", "median", "conservative"]
@@ -160,6 +179,8 @@ class RecommendationItem(BaseModel):
     business_id: str
     business_name: str
     area_name: str
+    # Kecamatan (district) of the cell, from the BPS boundary join; area_name is its kelurahan.
+    kecamatan: str | None = None
     h3_index: str
     centroid: LngLat
     catchment_radius_m: float
@@ -209,12 +230,56 @@ class AgentRunRequest(BaseModel):
     home: LngLat | None = None
     max_distance_km: float | None = None
     business_id: str | None = None
+    # Recommend mode: business types the person asked for ("kuliner") or ruled out ("bukan laundry").
+    preferred_business_ids: list[str] = []
+    excluded_business_ids: list[str] = []
     point: LngLat | None = None
     profile: UserProfile = UserProfile()
     locale: Literal["en", "id"] | None = None
     # Data provenance passed to the LLM via context_block. Defaults to fail-closed mock.
     data_mode: Literal["mock", "live"] = "mock"
     demo_preset: bool = False
+
+
+class IntentRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    # The city the person is looking at; used when the text names none.
+    city: str | None = None
+
+
+class IntentArea(BaseModel):
+    name: str
+    kind: Literal["kecamatan", "kelurahan", "landmark"]
+    kecamatan: str | None = None
+    position: LngLat
+
+
+class IntentProfile(BaseModel):
+    skills: list[str] = []
+    time: Literal["full_time", "part_time", "passive"] | None = None
+    risk: Literal["low", "medium", "high"] | None = None
+    assets: list[Asset] = []
+    payback_months: int | None = None
+    income_target_idr: float | None = None
+
+
+class IntentResult(BaseModel):
+    """What one free-text sentence says, field by field. Empty fields were not in the text."""
+
+    city_id: str | None
+    city_source: Literal["text", "default"]
+    unsupported_city: str | None = None
+    budget_idr: float | None = None
+    budget_range: list[float] | None = None
+    rent_idr: float | None = None
+    area: IntentArea | None = None
+    max_distance_km: float | None = None
+    business_ids: list[str] = []
+    excluded_business_ids: list[str] = []
+    sectors: list[str] = []
+    goals: list[Literal["long_term", "fast_payback", "side_income", "passive", "full_time", "beginner", "low_risk", "high_risk"]] = []
+    profile: IntentProfile = IntentProfile()
+    mode_hint: Literal["recommend", "find_location"] | None = None
 
 
 class DossierRequest(BaseModel):
@@ -285,6 +350,16 @@ class AreaName(BaseModel):
     position: LngLat
 
 
+class FeaturedArea(BaseModel):
+    """A district where many ideas have open room: drives example prompts and quick picks per city."""
+
+    name: str
+    kelurahan: str | None = None
+    position: LngLat
+    open_spots: int
+    business_types: int
+
+
 class Readiness(BaseModel):
     """Backend-only (not in the frontend contract yet): whether the region's data supports recommendations."""
 
@@ -309,6 +384,7 @@ class CityProfile(BaseModel):
     h3_resolution: int
     data_layers: list[str]
     area_names: list[AreaName]
+    featured_areas: list[FeaturedArea] = []
     # Extra fields; the frontend schema ignores keys it does not know.
     readiness: Readiness | None = None
     data_limitations: list[DataLimitation] = []
@@ -369,6 +445,39 @@ class BreakEvenOverrides(BaseModel):
     gross_margin_pct: float | None = Field(default=None, gt=0, le=100)
     payback_months: float | None = Field(default=None, ge=1, le=120)
     owner_income_idr: float | None = Field(default=None, ge=0)
+
+
+class PlanOverrides(BreakEvenOverrides):
+    """The break-even sliders plus the two plan inputs a document revision can change."""
+
+    initial_capital_idr: float | None = Field(default=None, ge=1_000_000, le=50_000_000_000)
+    other_monthly_costs_idr: float | None = Field(default=None, ge=0)
+
+
+class BusinessPlanRequest(BaseModel):
+    h3_index: str
+    business_id: str
+    budget_idr: float
+    profile: UserProfile = UserProfile()
+    home: LngLat | None = None
+    overrides: PlanOverrides | None = None
+
+
+class ReviseDocumentRequest(BaseModel):
+    city: str
+    h3_index: str
+    business_id: str
+    budget_idr: float
+    profile: UserProfile = UserProfile()
+    home: LngLat | None = None
+    overrides: dict[str, float] = {}
+    # Which document sections are shown, by id (missing ids keep their default).
+    sections: dict[str, bool] = {}
+    strategy: str | None = Field(default=None, max_length=4000)
+    strategy_origin: Literal["llm", "template"] | None = None
+    instruction: str = Field(min_length=1, max_length=1000)
+    locale: Literal["en", "id"] | None = None
+    data_mode: Literal["mock", "live"] = "mock"
 
 
 class CalibrateRequest(BaseModel):

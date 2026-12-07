@@ -30,6 +30,8 @@ class RegionData:
     poi_counts: dict[str, dict[str, int]] = field(default_factory=dict)
     # h3_index → anchor rows in that cell (every anchor, same set the features counted)
     anchors_by_cell: dict[str, list[tuple]] = field(default_factory=dict)
+    # Derived values the engine computes once per region (type coverage, wealth percentiles, featured areas).
+    cache: dict = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def citations(self) -> list[dict]:

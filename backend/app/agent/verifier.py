@@ -45,6 +45,8 @@ CITATION = re.compile(r"\[\s*S\d+(?:\s*[,;/]\s*S?\d+)*\s*\]", re.IGNORECASE)
 
 # Scale constants a writer may use without a tool output: "0 businesses", "87/100".
 ALWAYS_ALLOWED = (0.0, 100.0)
+# An age or size band named in a field key: "elderly_60_plus_800m" → 60.
+_KEY_BAND = re.compile(r"(?<![a-z0-9])(\d{1,3})_plus(?![a-z0-9])")
 
 
 def _readings(raw: str) -> list[tuple[float, float]]:
@@ -109,7 +111,10 @@ def _walk(value, out: list[float]) -> None:
         for item in extract(value):
             out.extend(v for v, _ in item["candidates"])
     elif isinstance(value, dict):
-        for v in value.values():
+        for k, v in value.items():
+            # Band thresholds live in key names ("elderly_60_plus_800m"): "warga 60+" quotes the band.
+            if isinstance(k, str):
+                out.extend(float(n) for n in _KEY_BAND.findall(k))
             _walk(v, out)
     elif isinstance(value, list | tuple):
         for v in value:

@@ -53,6 +53,12 @@ def test_numbers_inside_tool_strings_are_allowed():
     assert verifier.check("The grid has 3,109 cells.", allowed) == []
 
 
+def test_age_band_in_key_name_is_allowed_but_other_key_digits_are_not():
+    allowed = verifier.allowed_values([{"demographics": {"elderly_60_plus_800m": 417, "h3_res9": 1}}])
+    assert verifier.check("417 warga 60+ dalam jangkauan.", allowed) == []
+    assert verifier.check("Ada 9 pesaing.", allowed) == ["9"]
+
+
 # --------------------------------------------------------------------------------- fake LLM plumbing
 class FakeLLM:
     """Plays back scripted answers. Each script entry is a function of the messages so far."""

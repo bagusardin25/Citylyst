@@ -100,7 +100,10 @@ def ranking_basis(profile: UserProfile) -> str:
 
 def ranking_info(basis: str, mode: str) -> dict:
     """What orders the result list, for the list header and the narrator."""
-    what = "gap" if mode == "find_location" else "share of expected supply missing"
+    what = {
+        "find_location": "gap",
+        "recommend": "opportunity index (headroom, demand, payback, capital fit, confidence)",
+    }.get(mode, "share of expected supply missing")
     qualifier = {"mean": "", "median": " · median of similar areas", "conservative": " · low end of similar areas"}
     return {"basis": basis, "label": f"ranked by {what}{qualifier[basis]}", "note": BASIS_NOTE[basis]}
 
@@ -514,12 +517,14 @@ def build_item(
             f"Paying you {fmt_idr(profile.income_target_idr)} a month on top of costs needs about {per_day} "
             "customers a day under the default assumptions."
         )
+    kecamatan = cell_ctx.get("kecamatan") if cell_ctx is not None else None
     return {
         "id": f"{business_id}:{cell}",
         "rank": rank,
         "business_id": business_id,
         "business_name": bt["name"],
         "area_name": row["area_name"],
+        "kecamatan": str(kecamatan) if isinstance(kecamatan, str) and kecamatan.strip() else None,
         "h3_index": cell,
         "centroid": (round(row["lon"], 6), round(row["lat"], 6)),
         "catchment_radius_m": radius,
@@ -591,6 +596,272 @@ def relative_gap(item: dict, basis: str = "mean") -> float:
     """Share of the expected supply that is missing, so business types with very different counts compare.
     Under a median or conservative basis both the gap and the expected supply come from that peer quantile."""
     return ranked_gap(item, basis) / max(ranked_expected(item, basis), 1.0)
+
+
+# ------------------------------------------------------------------ Opportunity index (cross-type ranking)
+# `relative_gap` tops out at 1.0 whenever nothing of a type is mapped in a cell. In thinly mapped regions most
+# types tie there, and the tie was settled by the order of business_types.yaml (laundry first), whatever the
+# budget. The index keeps the gap as its largest part but
+#   - shrinks it with an empirical-Bayes prior: a gap of 1.5 against an expected 1.5 is weak evidence, a gap of
+#     18 against 21 is strong (the same smoothing small-area rate estimates use for small counts);
+#   - discounts it for business types the open maps barely record in this region, where "0 existing" mostly
+#     means "not mapped";
+# and adds what the gap never saw: local demand, how achievable the break-even is, how well the budget matches
+# the business, data confidence, licensing and operating ease, and purchasing power for higher-ticket trades.
+# Each part is a 0–1 value published with the item, so the order can always be explained.
+OPPORTUNITY_WEIGHTS = {
+    "headroom": 0.30,
+    "demand": 0.20,
+    "payback": 0.18,
+    "capital_fit": 0.12,
+    "confidence": 0.10,
+    "ease": 0.05,
+    "purchasing_power": 0.05,
+}
+HEADROOM_PRIOR = 2.0  # pseudo-count added to the expected supply before taking the missing share
+COVERAGE_REF_POIS = 60  # mapped outlets of one type in a region from which its existing counts are fully trusted
+PAYBACK_HALF_SHARE_PCT = 0.5  # daily customers needed, as % of catchment residents, that scores 0.5
+NO_RESIDENTS_PAYBACK = 0.35  # no residents mapped: customers must be workers or passers-by
+CONFIDENCE_FACTOR = {"high": 1.0, "medium": 0.8, "low": 0.55}
+PERMIT_EASE = {"low": 1.0, "medium_low": 0.92, "medium_high": 0.8, "high": 0.7}
+RISK_EASE = {"low": 1.0, "medium": 0.93, "high": 0.85}
+TOP_SLOTS = 5
+
+
+def type_coverage(region: RegionData, business_id: str) -> float:
+    """0–1: how completely the open maps record this business type in this region (mapped outlets / reference)."""
+    cache = region.cache.setdefault("type_coverage", {})
+    if business_id not in cache:
+        n = int((region.poi["business_id"] == business_id).sum())
+        cache[business_id] = round(min(1.0, n / COVERAGE_REF_POIS), 3)
+    return cache[business_id]
+
+
+def _wealth_percentile(region: RegionData) -> pd.Series:
+    """Relative Wealth Index as a within-region percentile (0–1) per cell; empty when the layer is missing."""
+    if "wealth_pct" not in region.cache:
+        col = region.cells.get("relative_wealth_index", None)
+        region.cache["wealth_pct"] = col.rank(pct=True) if col is not None else pd.Series(dtype=float)
+    return region.cache["wealth_pct"]
+
+
+def capital_fit(bt: dict, budget_idr: float, profile: UserProfile | None = None) -> float:
+    """0–1: a business that puts the budget to work scores higher than one that leaves most of it idle, and one
+    that needs nearly all of it (no buffer) scores lower. A low-risk owner is penalised less for idle money."""
+    if budget_idr <= 0:
+        return 1.0
+    cap_min, cap_max = bt["capital_idr"]["min"], bt["capital_idr"]["max"]
+    used = min(budget_idr, cap_max) / budget_idr
+    cautious = profile is not None and profile.risk == "low"
+    fit = (0.75 + 0.25 * used) if cautious else (0.55 + 0.45 * used)
+    buffer = (budget_idr - cap_min) / budget_idr
+    if buffer < 0.2:
+        fit *= 0.7 + 1.5 * max(buffer, 0.0)
+    return round(min(1.0, fit), 3)
+
+
+def ease_factor(bt: dict) -> float:
+    """0–1: lighter licensing (OSS-RBA risk tier) and steadier earnings make a business easier to start."""
+    return round(PERMIT_EASE.get(bt.get("permit_risk") or "", 0.9) * RISK_EASE.get(bt.get("risk_class") or "", 0.93), 3)
+
+
+def _ticket_sensitivity(bt: dict) -> float:
+    """0 for everyday purchases (≤ IDR 25k a visit), rising to 1 for tickets of IDR 65k and more."""
+    ticket = float(bt["money"]["avg_ticket_idr"] or 0)
+    return min(1.0, max(0.0, (ticket - 25_000) / 40_000))
+
+
+def purchasing_power(bt: dict, wealth_pct: float | None) -> float:
+    """0–1: higher-ticket businesses need local spending power; everyday ones barely depend on it."""
+    sensitivity = _ticket_sensitivity(bt)
+    if wealth_pct is None or (isinstance(wealth_pct, float) and math.isnan(wealth_pct)):
+        return round(1.0 - 0.15 * sensitivity, 3)
+    return round(1.0 - sensitivity * (0.5 - 0.5 * float(wealth_pct)), 3)
+
+
+def payback_realism(per_day: float, residents: float) -> float:
+    """0–1 from the daily customers the break-even needs as a share of catchment residents (0.5 % scores 0.5)."""
+    if residents <= 0:
+        return NO_RESIDENTS_PAYBACK
+    share_pct = per_day / residents * 100
+    return round(1.0 / (1.0 + share_pct / PAYBACK_HALF_SHARE_PCT), 3)
+
+
+def headroom_value(gap: float, expected: float, coverage: float) -> float:
+    if gap <= 0:
+        return 0.0
+    shrunk = gap / (max(expected, 0.0) + HEADROOM_PRIOR)
+    return round(min(1.0, max(0.0, shrunk * (0.6 + 0.4 * coverage))), 3)
+
+
+def demand_value(feasibility_percentile: float) -> float:
+    """Candidates are already top-quartile for demand; this spreads the 50th–100th percentile over 0–1."""
+    return round(min(1.0, max(0.0, (float(feasibility_percentile) - 50.0) / 50.0)), 3)
+
+
+def _default_break_even(bt: dict, budget_idr: float, profile: UserProfile) -> dict:
+    """Break-even inputs build_item uses for a rented cell, without the cell (residents are added per cell)."""
+    cap_min, cap_max = bt["capital_idr"]["min"], bt["capital_idr"]["max"]
+    money = bt["money"]
+    return {
+        "initial_capital_idr": min(max(budget_idr, cap_min), cap_max) if budget_idr > 0 else cap_min,
+        "monthly_rent_idr": money["monthly_rent_idr"],
+        "other_monthly_costs_idr": money["other_monthly_costs_idr"],
+        "avg_ticket_idr": money["avg_ticket_idr"],
+        "gross_margin_pct": money["gross_margin_pct"],
+        "payback_months": profile.payback_months or PAYBACK_MONTHS,
+        "open_days_per_month": OPEN_DAYS,
+        "owner_income_idr": profile.income_target_idr or 0,
+    }
+
+
+def _score(parts: dict[str, float]) -> float:
+    return round(100 * sum(OPPORTUNITY_WEIGHTS[k] * v for k, v in parts.items()), 1)
+
+
+def opportunity_frame(
+    region: RegionData, business_id: str, budget_idr: float, profile: UserProfile, basis: str = "mean"
+) -> pd.DataFrame:
+    """Candidate cells of one business type with every opportunity part and the 0–100 index (vectorised)."""
+    bt = region.business_types[business_id]
+    cand = candidates(region, business_id, basis)
+    if cand.empty:
+        return cand.assign(opportunity=pd.Series(dtype=float))
+    if basis == "mean" or "peer_existing_median" not in cand:
+        expected = cand["expected_count"]
+    else:
+        expected = cand["peer_existing_q25" if basis == "conservative" else "peer_existing_median"]
+    coverage = type_coverage(region, business_id)
+    head = (cand["_rank_gap"].clip(lower=0) / (expected.clip(lower=0) + HEADROOM_PRIOR) * (0.6 + 0.4 * coverage)).clip(
+        0, 1
+    )
+    demand = ((cand["feasibility_percentile"] - 50.0) / 50.0).clip(0, 1)
+    per_day = required_customers_per_day(_default_break_even(bt, budget_idr, profile))
+    residents = cand["catchment_residents"].astype(float)
+    payback = (1.0 / (1.0 + (per_day / residents.where(residents > 0) * 100) / PAYBACK_HALF_SHARE_PCT)).fillna(
+        NO_RESIDENTS_PAYBACK
+    )
+    confidence = cand["confidence_level"].map(CONFIDENCE_FACTOR).fillna(0.8)
+    wealth = _wealth_percentile(region).reindex(cand.index)
+    sensitivity = _ticket_sensitivity(bt)
+    power = (1.0 - sensitivity * (0.5 - 0.5 * wealth)).fillna(1.0 - 0.15 * sensitivity)
+    w = OPPORTUNITY_WEIGHTS
+    score = 100 * (
+        w["headroom"] * head
+        + w["demand"] * demand
+        + w["payback"] * payback
+        + w["capital_fit"] * capital_fit(bt, budget_idr, profile)
+        + w["confidence"] * confidence
+        + w["ease"] * ease_factor(bt)
+        + w["purchasing_power"] * power
+    )
+    return cand.assign(opportunity=score.round(1))
+
+
+def top_cells_by_opportunity(
+    region: RegionData,
+    business_id: str,
+    budget_idr: float,
+    profile: UserProfile,
+    limit: int,
+    min_sep_km: float,
+    within: Callable[[float, float], bool] | None = None,
+    basis: str = "mean",
+) -> list[str]:
+    """Best cells of one business type on the opportunity index, at least `min_sep_km` apart."""
+    cand = opportunity_frame(region, business_id, budget_idr, profile, basis)
+    if within and not cand.empty:
+        cand = cand[[within(lat, lng) for lat, lng in zip(cand["lat"], cand["lon"], strict=True)]]
+    picked: list[tuple[str, float, float]] = []
+    for cell, r in cand.sort_values(["opportunity", "_rank_gap"], ascending=False).iterrows():
+        if len(picked) >= limit:
+            break
+        if any(haversine_km(r["lat"], r["lon"], la, ln) < min_sep_km for _, la, ln in picked):
+            continue
+        picked.append((cell, r["lat"], r["lon"]))
+    return [c for c, _, _ in picked]
+
+
+def opportunity_for_item(
+    region: RegionData, item: dict, budget_idr: float, profile: UserProfile, basis: str = "mean"
+) -> dict:
+    """The index for one built item, from the same numbers the item shows (own premises included)."""
+    bt = region.business_types[item["business_id"]]
+    coverage = type_coverage(region, item["business_id"])
+    wealth = _wealth_percentile(region).get(item["h3_index"])
+    d = item["break_even_defaults"]
+    parts = {
+        "headroom": headroom_value(ranked_gap(item, basis), ranked_expected(item, basis), coverage),
+        "demand": demand_value(item["scores"]["feasibility_percentile"]),
+        "payback": payback_realism(required_customers_per_day(d), d["catchment_population"]),
+        "capital_fit": capital_fit(bt, budget_idr, profile),
+        "confidence": CONFIDENCE_FACTOR.get(item["confidence"]["level"], 0.8),
+        "ease": ease_factor(bt),
+        "purchasing_power": purchasing_power(bt, None if wealth is None else float(wealth)),
+    }
+    return {
+        "score": _score(parts),
+        "components": [{"id": k, "value": v, "weight": OPPORTUNITY_WEIGHTS[k]} for k, v in parts.items()],
+        "type_coverage": coverage,
+    }
+
+
+def opportunity_score(item: dict) -> float:
+    opp = item["scores"].get("opportunity")
+    return float(opp["score"]) if opp else 0.0
+
+
+AREA_SWAP_MARGIN = 2.5  # index points a type may give up to move its lead to a neighbourhood not yet listed
+
+
+def diverse_top(pool: list[dict], basis: str = "mean", limit: int = TOP_SLOTS) -> list[dict]:
+    """Rank by fit tier then opportunity, one item per business type first. A type only repeats (at another
+    spot) when fewer distinct types qualify than there are slots, so the list reads as different ideas. When a
+    type's best spot sits in a kelurahan already listed and its next spot is nearly as good, the next one is
+    shown, so five leads do not all point at one neighbourhood."""
+    ordered = sorted(
+        pool,
+        key=lambda r: (
+            FIT_ORDER[r["user_fit"]["level"]],
+            -opportunity_score(r),
+            -relative_gap(r, basis),
+            r["business_id"],
+            r["h3_index"],
+        ),
+    )
+    picked: list[dict] = []
+    seen: set[str] = set()
+    areas: set[str] = set()
+    for r in ordered:
+        if r["business_id"] in seen:
+            continue
+        choice = r
+        if r["area_name"] in areas:
+            alternative = next(
+                (
+                    o
+                    for o in ordered
+                    if o["business_id"] == r["business_id"]
+                    and o["area_name"] not in areas
+                    and FIT_ORDER[o["user_fit"]["level"]] == FIT_ORDER[r["user_fit"]["level"]]
+                    and opportunity_score(o) >= opportunity_score(r) - AREA_SWAP_MARGIN
+                ),
+                None,
+            )
+            choice = alternative or r
+        picked.append(choice)
+        seen.add(choice["business_id"])
+        areas.add(choice["area_name"])
+        if len(picked) >= limit:
+            break
+    # Keep the distinct ideas ordered by the index after swaps (a swapped-in spot scores a little lower); repeats
+    # of a type only fill the slots left over, after them.
+    picked.sort(
+        key=lambda r: (FIT_ORDER[r["user_fit"]["level"]], -opportunity_score(r), -relative_gap(r, basis), r["business_id"])
+    )
+    if len(picked) < limit:
+        picked.extend([r for r in ordered if r not in picked][: limit - len(picked)])
+    return picked
 
 
 def saturated(region: RegionData, within: Callable[[float, float], bool] | None = None) -> list[dict]:
@@ -1174,10 +1445,12 @@ def alternatives_at_cell(
         centroid = item["centroid"]
         g = round(ranked_gap(item, basis), 2)
         per_day = math.ceil(required_customers_per_day(item["break_even_defaults"]))
+        opportunity = opportunity_for_item(region, item, budget_idr, profile, basis)
         rows.append(
             {
                 "business_id": bid,
                 "business_name": item["business_name"],
+                "opportunity_score": opportunity["score"],
                 "feasibility": item["scores"]["feasibility"],
                 "expected_count": item["scores"]["expected_count"],
                 "existing_count": item["scores"]["existing_count"],
@@ -1192,7 +1465,7 @@ def alternatives_at_cell(
         )
     if not rows:
         return None
-    rows.sort(key=lambda r: (FIT_ORDER[r["user_fit"]], -r["ranked_gap"]))
+    rows.sort(key=lambda r: (FIT_ORDER[r["user_fit"]], -r["opportunity_score"], -r["ranked_gap"], r["business_id"]))
     return {
         "h3_index": cell,
         "area_name": area_name,
@@ -1218,6 +1491,62 @@ ANCHOR_KIND_LABEL = {
 }
 
 _SEARCH_CACHE: dict[str, list[dict]] = {}
+
+
+FEATURED_GAP_CAP = 5.0  # one very empty cell should not make a whole district look like the best place to start
+
+
+def featured_areas(region: RegionData, limit: int = 5) -> list[dict]:
+    """The districts (kecamatan) where most open business room sits, for example prompts and quick picks.
+
+    Sums the open gap (capped per cell) over every cell that may be recommended for any business type, per
+    kecamatan, so a district ranks high when many ideas have room there, not when it is merely big or dense.
+    Each entry names its busiest kelurahan and sits at the gap-weighted centre of those cells, so a click
+    lands where the opportunities are rather than on the district's geometric middle."""
+    cached = region.cache.get("featured_areas")
+    if cached is not None:
+        return cached[:limit]
+    if "kecamatan" not in region.cells.columns:
+        region.cache["featured_areas"] = []
+        return []
+    parts = []
+    for bid in region.business_types:
+        cand = candidates(region, bid, "mean")
+        if cand.empty:
+            continue
+        parts.append(
+            pd.DataFrame(
+                {
+                    "gap": cand["_rank_gap"].clip(upper=FEATURED_GAP_CAP).to_numpy(),
+                    "lat": cand["lat"].to_numpy(),
+                    "lon": cand["lon"].to_numpy(),
+                    "bid": bid,
+                },
+                index=cand.index,
+            )
+        )
+    if not parts:
+        region.cache["featured_areas"] = []
+        return []
+    pairs = pd.concat(parts).join(region.cells[["kecamatan", "kelurahan"]], how="left")
+    pairs = pairs[pairs["kecamatan"].map(lambda v: isinstance(v, str) and bool(v.strip()))]
+    out: list[dict] = []
+    for kec, grp in sorted(pairs.groupby("kecamatan"), key=lambda kv: (-kv[1]["gap"].sum(), kv[0])):
+        weight = grp["gap"].to_numpy()
+        lat = float((grp["lat"] * weight).sum() / weight.sum())
+        lon = float((grp["lon"] * weight).sum() / weight.sum())
+        kel = grp.groupby("kelurahan")["gap"].sum().sort_values(ascending=False)
+        out.append(
+            {
+                "name": str(kec),
+                "kelurahan": str(kel.index[0]) if len(kel) else None,
+                "position": (round(lon, 6), round(lat, 6)),
+                "open_spots": int(grp.index.nunique()),
+                "business_types": int(grp["bid"].nunique()),
+            }
+        )
+    region.cache["featured_areas"] = out
+    return out[:limit]
 
 
 def _place_index(region: RegionData) -> list[dict]:
@@ -1425,14 +1754,19 @@ def compare_cities(
                 & (frame["expected_count"] >= 0.5)
             )
             desert_cells += int(desert_mask.sum())
-            picks = top_cells(region, bid, limit=1, min_sep_km=1.2, basis=basis)
+            picks = (
+                top_cells(region, bid, limit=1, min_sep_km=1.2, basis=basis)
+                if business_id
+                else top_cells_by_opportunity(region, bid, budget_idr, profile, limit=1, min_sep_km=1.2, basis=basis)
+            )
             if picks:
                 item = build_item(region, bid, picks[0], budget_idr, profile)
                 if item:
+                    item["scores"]["opportunity"] = opportunity_for_item(region, item, budget_idr, profile, basis)
                     sort_key = (
                         (0, -ranked_gap(item, basis))
                         if business_id
-                        else (FIT_ORDER[item["user_fit"]["level"]], -relative_gap(item, basis))
+                        else (FIT_ORDER[item["user_fit"]["level"]], -opportunity_score(item))
                     )
                     if sort_key < best_key:
                         best_key = sort_key
@@ -1451,6 +1785,7 @@ def compare_cities(
                 "existing_count": best_item["scores"]["existing_count"],
                 "gap": best_item["scores"]["gap"],
                 "ranked_gap": round(ranked_gap(best_item, basis), 2),
+                "opportunity_score": opportunity_score(best_item),
                 "required_customers_per_day": per_day,
             }
 
