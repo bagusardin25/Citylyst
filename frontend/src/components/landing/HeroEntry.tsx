@@ -14,13 +14,20 @@ import { useI18n } from "@/lib/useI18n";
 import { MR_A_PRESET, useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { MethodologyReport } from "@/types/citylyst";
 
+function HeroPreviewLoading() {
+  const { bi } = useI18n();
+  return (
+    <div className="bp-grid flex h-full w-full items-center justify-center bg-canvas">
+      <p className="mono-label bp-pulse text-ink-3">
+        {bi("Loading live preview…", "Memuat pratinjau peta…")}
+      </p>
+    </div>
+  );
+}
+
 const HeroPreviewMap = dynamic(() => import("./HeroPreviewMap"), {
   ssr: false,
-  loading: () => (
-    <div className="bp-grid flex h-full w-full items-center justify-center bg-canvas">
-      <p className="mono-label bp-pulse text-ink-3">Loading live preview…</p>
-    </div>
-  ),
+  loading: () => <HeroPreviewLoading />,
 });
 
 export function HeroMapFrame() {
@@ -63,7 +70,7 @@ export function HeroEntry() {
     try {
       const city = await api.cityProfile();
       const area = parseArea(value, city.area_names);
-      if (area) store.setHome(area.position, `near ${area.name}`);
+      if (area) store.setHome(area.position, locale === "id" ? `dekat ${area.name}` : `near ${area.name}`);
       const km = parseDistanceKm(value);
       if (km) store.setMaxDistance(Math.min(10, Math.max(1, km)));
     } catch {
@@ -161,11 +168,12 @@ function StripCell({
   linkLabel?: string;
   badge?: boolean;
 }) {
+  const { locale, bi } = useI18n();
   return (
     <div className="flex flex-col border-b border-hairline p-4 last:border-b-0 md:border-b-0 md:border-r md:last:border-r-0 lg:p-5">
       <p className="mono-label flex items-center gap-2 text-ink-3">
         {kicker}
-        {badge && <FixtureBadge label="Fixture" />}
+        {badge && <FixtureBadge locale={locale} label={bi("Fixture", "Contoh")} />}
       </p>
       <p className="mt-2 font-mono text-[26px] font-semibold leading-none tracking-tight text-ink">{value}</p>
       <p className="mt-2 max-w-[38ch] text-[13.5px] leading-relaxed text-ink-2">{body}</p>

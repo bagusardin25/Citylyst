@@ -12,7 +12,7 @@ export default function BlueprintPage() {
     <Suspense
       fallback={
         <div className="bp-grid flex min-h-dvh items-center justify-center bg-canvas">
-          <p className="mono-label bp-pulse text-ink-3">Preparing Launch Blueprint…</p>
+          <p className="mono-label bp-pulse text-ink-3">Citylyst · Blueprint…</p>
         </div>
       }
     >

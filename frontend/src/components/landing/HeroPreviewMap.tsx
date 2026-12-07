@@ -9,6 +9,7 @@ import { HexCallout } from "@/components/map/HexCallout";
 import { gapHexLayer } from "@/components/map/layers";
 import { IS_FIXTURE, api } from "@/lib/api/client";
 import { usePrefersReducedMotion } from "@/lib/hooks";
+import { useI18n } from "@/lib/useI18n";
 import type { HexCell, RecommendationItem } from "@/types/citylyst";
 
 const PREVIEW_BUSINESS = "laundry";
@@ -23,6 +24,7 @@ export default function HeroPreviewMap() {
   const cityId = useCurrentCity();
   const containerRef = useRef<HTMLDivElement>(null);
   const reducedMotion = usePrefersReducedMotion();
+  const { locale, bi, bizName, bizShort } = useI18n();
   const [cells, setCells] = useState<HexCell[] | null>(null);
   const [lead, setLead] = useState<RecommendationItem | null>(null);
   const [ready, setReady] = useState(false);
@@ -130,7 +132,7 @@ export default function HeroPreviewMap() {
         {lead && (
           <HexCallout
             position={lead.centroid}
-            title={`Ex: ${lead.business_name}`}
+            title={`${bi("Ex:", "Cth:")} ${bizName(lead.business_id, lead.business_name)}`}
             expected={lead.scores.expected_count}
             existing={lead.scores.existing_count}
             gap={lead.scores.gap}
@@ -141,27 +143,35 @@ export default function HeroPreviewMap() {
       </BlueprintMap>
 
       <div className="pointer-events-none absolute left-3 top-3 border border-hairline bg-surface/95 px-2.5 py-1.5">
-        <p className="mono-label text-ink-3">{cityMeta(cityId).label} · 3D neighborhood map</p>
-        <p className="text-[12px] font-medium text-ink">Laundry — room to open</p>
-        <p className="text-[11px] text-ink-3">Taller = stronger demand · Orange = more room</p>
+        <p className="mono-label text-ink-3">
+          {cityMeta(cityId).label} · {bi("3D neighborhood map", "Peta lingkungan 3D")}
+        </p>
+        <p className="text-[12px] font-medium text-ink">
+          {bizShort(PREVIEW_BUSINESS, "Laundry")} — {bi("room to open", "ruang buka")}
+        </p>
+        <p className="text-[11px] text-ink-3">
+          {bi("Taller = stronger demand · Orange = more room", "Lebih tinggi = permintaan kuat · Oranye = peluang besar")}
+        </p>
       </div>
 
       <div className="absolute bottom-3 left-3">
         {IS_FIXTURE ? (
-          <FixtureBadge label="Sample preview data" />
+          <FixtureBadge locale={locale} label={bi("Sample preview data", "Data contoh pratinjau")} />
         ) : (
-          <span className="mono-label border border-strong bg-surface px-1.5 py-0.5 text-ink">Live city data</span>
+          <span className="mono-label border border-strong bg-surface px-1.5 py-0.5 text-ink">
+            {bi("Live city data", "Data kota live")}
+          </span>
         )}
       </div>
 
       {(!cells || !ready) && !failed && (
         <p className="mono-label bp-pulse absolute right-3 top-3 border border-hairline bg-surface px-1.5 py-1 text-ink-3">
-          Loading map…
+          {bi("Loading map…", "Memuat peta…")}
         </p>
       )}
       {failed && (
         <p className="absolute right-3 top-3 border border-avoid/50 bg-surface px-2 py-1 text-[12px] text-avoid">
-          Preview map could not load
+          {bi("Preview map could not load", "Peta pratinjau gagal dimuat")}
         </p>
       )}
     </div>
