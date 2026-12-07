@@ -18,6 +18,7 @@ import { cityMeta } from "@/lib/city";
 import { api } from "@/lib/api/client";
 import { useIsDesktop, useMounted, usePrefersReducedMotion } from "@/lib/hooks";
 import { decodeSharePayload } from "@/lib/shareSpot";
+import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { BusinessType, CityProfile } from "@/types/citylyst";
 
@@ -58,6 +59,7 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
   const result = useWorkspaceStore((s) => s.result);
   const pinMode = useWorkspaceStore((s) => s.pinMode);
   const openStepId = useWorkspaceStore((s) => s.openStepId);
+  const { bi } = useI18n();
   const [tab, setTab] = useState<SheetTab>("search");
   const [snap, setSnap] = useState<SheetSnap>("half");
   const dragStart = useRef<number | null>(null);
@@ -105,9 +107,9 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
     setSnap((current) => order[Math.min(2, Math.max(0, order.indexOf(current) + direction))]);
 
   const tabs: { id: SheetTab; label: string; disabled?: boolean }[] = [
-    { id: "search", label: "Search & steps" },
-    { id: "results", label: "Results", disabled: !result && runStatus !== "running" },
-    { id: "inspector", label: "Details", disabled: !selected },
+    { id: "search", label: bi("Search", "Cari") },
+    { id: "results", label: bi("Results", "Hasil"), disabled: !result && runStatus !== "running" },
+    { id: "inspector", label: bi("Details", "Rincian"), disabled: !selected },
   ];
 
   return (
@@ -184,6 +186,9 @@ export function Workspace() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const selected = useWorkspaceStore((s) => s.selected);
+  const result = useWorkspaceStore((s) => s.result);
+  const runStatus = useWorkspaceStore((s) => s.runStatus);
+  const { bi } = useI18n();
   const [city, setCity] = useState<CityProfile | null>(null);
   const [businessTypes, setBusinessTypes] = useState<BusinessType[]>([]);
   const [bootError, setBootError] = useState(false);
@@ -240,13 +245,19 @@ export function Workspace() {
       <TopNav variant="workspace" />
       {bootError && (
         <p role="alert" className="border-b border-avoid/40 bg-surface px-4 py-1.5 text-[12.5px] text-avoid">
-          Could not load the city profile. Reload the page to try again.
+          {bi("Could not load the city profile. Reload the page to try again.", "Gagal memuat data kota. Muat ulang halaman untuk mencoba lagi.")}
         </p>
       )}
       {city?.readiness?.status === "limited_data" && (
         <p role="status" className="border-b border-warn/50 bg-surface px-4 py-1.5 text-[12.5px] leading-snug text-ink-2">
-          <span className="font-medium text-ink">Limited data for {cityMeta().label}.</span> Read results as leads to
-          check on the ground, not recommendations. {city.readiness.reasons.join(" ")}
+          <span className="font-medium text-ink">
+            {bi(`Limited data for ${cityMeta().label}.`, `Data terbatas untuk ${cityMeta().label}.`)}
+          </span>{" "}
+          {bi(
+            "Read results as leads to check on the ground, not final recommendations.",
+            "Jadikan hasil sebagai petunjuk awal untuk dicek langsung di lapangan.",
+          )}{" "}
+          {city.readiness.reasons.join(" ")}
         </p>
       )}
 
@@ -254,13 +265,13 @@ export function Workspace() {
         // Layout depends on the viewport, which the server cannot know: hold a neutral
         // canvas until hydration instead of flashing the wrong layout.
         <div className="bp-grid flex min-h-0 flex-1 items-center justify-center">
-          <p className="mono-label bp-pulse text-ink-3">Preparing workspace…</p>
+          <p className="mono-label bp-pulse text-ink-3">{bi("Preparing workspace…", "Menyiapkan aplikasi…")}</p>
         </div>
       ) : isDesktop ? (
         <>
           <div className="flex min-h-0 flex-1">
             <aside
-              aria-label="Query, agent and results"
+              aria-label={bi("Search and results", "Pencarian dan hasil")}
               className="scroll-thin w-[360px] shrink-0 overflow-y-auto border-r border-hairline bg-surface"
             >
               <LeftPanel city={city} businessTypes={businessTypes} />
@@ -272,21 +283,21 @@ export function Workspace() {
               {selected && (
                 <motion.aside
                   key="inspector"
-                  aria-label="Recommendation inspector"
+                  aria-label={bi("Location details", "Rincian lokasi")}
                   initial={reducedMotion ? false : { width: 0, opacity: 0 }}
-                  animate={{ width: 400, opacity: 1 }}
+                  animate={{ width: 416, opacity: 1 }}
                   exit={reducedMotion ? { opacity: 0 } : { width: 0, opacity: 0 }}
                   transition={{ duration: 0.26, ease: EASE }}
                   className="shrink-0 overflow-hidden border-l border-hairline bg-surface"
                 >
-                  <div className="h-full w-[400px]">
+                  <div className="h-full w-[416px]">
                     <InspectorDrawer key={selected.id} item={selected} />
                   </div>
                 </motion.aside>
               )}
             </AnimatePresence>
           </div>
-          <FollowUpBar />
+          {(result || runStatus === "running") && <FollowUpBar />}
         </>
       ) : (
         <div className="relative min-h-0 flex-1">

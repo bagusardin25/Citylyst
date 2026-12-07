@@ -4,20 +4,21 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Building2, GraduationCap, MapPin, Search, X } from "lucide-react";
 import { cx } from "@/components/blueprint/primitives";
 import { api } from "@/lib/api/client";
+import { useI18n } from "@/lib/useI18n";
 import type { SearchPlaceResult } from "@/types/citylyst";
 
-const KIND_BADGE: Record<string, string> = {
-  area: "DISTRICT",
-  kecamatan: "KEC",
-  kelurahan: "KEL",
-  campus: "CAMPUS",
-  station: "TRANSIT",
-  hospital: "HOSPITAL",
-  market: "MARKET",
-  mall: "MALL",
-  office: "OFFICE",
-  school: "SCHOOL",
-  puskesmas: "CLINIC",
+const KIND_BADGE: Record<string, { en: string; id: string }> = {
+  area: { en: "AREA", id: "AREA" },
+  kecamatan: { en: "KEC", id: "KEC" },
+  kelurahan: { en: "KEL", id: "KEL" },
+  campus: { en: "CAMPUS", id: "KAMPUS" },
+  station: { en: "TRANSIT", id: "STASIUN" },
+  hospital: { en: "HOSPITAL", id: "RS" },
+  market: { en: "MARKET", id: "PASAR" },
+  mall: { en: "MALL", id: "MAL" },
+  office: { en: "OFFICE", id: "KANTOR" },
+  school: { en: "SCHOOL", id: "SEKOLAH" },
+  puskesmas: { en: "CLINIC", id: "KLINIK" },
 };
 
 function PlaceIcon({ kind }: { kind: string }) {
@@ -52,6 +53,7 @@ export function PlaceSearchBox({
   const [activeIndex, setActiveIndex] = useState(-1);
   const rootRef = useRef<HTMLDivElement>(null);
   const listId = useId();
+  const { locale, bi } = useI18n();
 
   useEffect(() => {
     if (!open) return;
@@ -149,7 +151,7 @@ export function PlaceSearchBox({
               setQuery("");
               setOpen(true);
             }}
-            aria-label="Clear search"
+            aria-label={bi("Clear search", "Hapus pencarian")}
             className="mr-1 flex size-6 shrink-0 items-center justify-center rounded-bp text-ink-3 hover:bg-subtle hover:text-ink"
           >
             <X aria-hidden size={12} />
@@ -164,9 +166,13 @@ export function PlaceSearchBox({
           className="scroll-thin absolute left-0 right-0 top-full z-40 mt-1 max-h-60 overflow-y-auto border border-strong bg-surface shadow-float"
         >
           {loading && results.length === 0 ? (
-            <li className="mono-label px-2.5 py-2 text-ink-3">Searching local places…</li>
+            <li className="mono-label px-2.5 py-2 text-ink-3">
+              {bi("Searching local places…", "Mencari nama tempat…")}
+            </li>
           ) : results.length === 0 ? (
-            <li className="px-2.5 py-2 text-[12px] text-ink-3">No matching neighborhood or landmark in this city.</li>
+            <li className="px-2.5 py-2 text-[12px] text-ink-3">
+              {bi("No matching area or landmark in this city.", "Area atau landmark tidak ditemukan di kota ini.")}
+            </li>
           ) : (
             results.map((place, idx) => (
               <li key={place.id} role="option" aria-selected={idx === activeIndex}>
@@ -188,7 +194,11 @@ export function PlaceSearchBox({
                     <span className="block truncate text-[11px] text-ink-3">{place.subtitle}</span>
                   </span>
                   <span className="mono-label mt-0.5 shrink-0 rounded-[2px] bg-subtle px-1 py-0.5 text-[9px] text-ink-2">
-                    {KIND_BADGE[place.kind] ?? place.kind.toUpperCase()}
+                    {KIND_BADGE[place.kind]
+                      ? locale === "id"
+                        ? KIND_BADGE[place.kind].id
+                        : KIND_BADGE[place.kind].en
+                      : place.kind.toUpperCase()}
                   </span>
                 </button>
               </li>

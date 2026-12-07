@@ -260,7 +260,7 @@ export default function HomePage() {
         </section>
       </main>
 
-      <AttributionBar />
+      <AttributionBar showWordmark />
     </div>
   );
 }

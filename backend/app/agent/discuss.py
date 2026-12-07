@@ -47,7 +47,9 @@ or user inputs.
 5. Be honest about limits: open data under-counts informal/home-based MSMEs, RDTR zoning is unverified unless the \
 user confirmed it, and break-even numbers reflect assumptions — not revenue forecasts.
 6. Language: answer strictly in the language requested at the end of the user message (Indonesian or English).
-7. Format: 2–4 crisp sentences (55–150 words), plain text. No markdown, no bullet lists, no H3 cell IDs."""
+7. Format: write like a clear, conversational AI business advisor (60–190 words). Start with a direct 1–2 sentence \
+takeaway, then optionally add 2–4 concise "- " bullet points for comparisons, trade-offs, or field checks. You may \
+use **bold** for key areas, businesses, or verified figures. No # headings, no code blocks, and no H3 cell IDs."""
 
 
 class DiscussRun:
@@ -654,6 +656,9 @@ async def stream_discussion(
                     "citations": llm_answer["citations"],
                     "flagged_numbers": llm_answer["flagged_numbers"],
                     "origin": "llm",
+                    "provider": llm_answer.get("provider"),
+                    "model": llm_answer.get("model"),
+                    "latency_ms": llm_answer.get("latency_ms"),
                     "suggested_prompts": suggestions,
                 },
             }
@@ -675,6 +680,9 @@ async def stream_discussion(
             "citations": done_payload["citations"],
             "flagged_numbers": [],
             "origin": "template",
+            "provider": None,
+            "model": None,
+            "latency_ms": None,
             "suggested_prompts": suggestions,
         },
     }
@@ -703,6 +711,7 @@ async def _run_discuss_tool(run: DiscussRun, name: str, args: dict, lang_code: s
 
 
 async def _llm_discuss(run: DiscussRun, llm: LLM, language: str, lang_code: str) -> AsyncIterator[dict]:
+    started = time.perf_counter()
     settings = get_settings()
     deadline = time.monotonic() + settings.agent_llm_budget_s
     context = _build_context(run.region, run.req, lang_code)
@@ -780,8 +789,43 @@ async def _llm_discuss(run: DiscussRun, llm: LLM, language: str, lang_code: str)
         and len(synthesis["text"]) >= 25
         and not off_language(text)
     )
+    last_comp = usage[-1] if usage else None
+    log.info(
+        "discuss llm turn=%s outcome=%s provider=%s model=%s tools=%d flagged=%s off_lang=%s llm_ms=%d total_ms=%d",
+        run.turn_id,
+        "llm" if accepted else "template",
+        last_comp.provider if last_comp else None,
+        last_comp.model if last_comp else None,
+        calls,
+        synthesis["flagged_numbers"] if synthesis else None,
+        off_language(text),
+        sum(u.latency_ms for u in usage),
+        round((time.perf_counter() - started) * 1000),
+    )
     if accepted:
+        synthesis["provider"] = last_comp.provider if last_comp else None
+        synthesis["model"] = last_comp.model if last_comp else None
+        synthesis["latency_ms"] = sum(u.latency_ms for u in usage) if usage else None
         yield {"type": "_llm_done", "data": synthesis}
+
+
+_HEADING_PREFIX = re.compile(r"^\s*#{1,6}\s+")
+_BULLET_PREFIX = re.compile(r"^\s*(?:[*•]|-)\s+")
+
+
+def _clean_discuss_markdown(text: str) -> str:
+    """Keep clean paragraphs, **bold** emphasis, and '- ' bullets while stripping citations and headings."""
+    clean = verifier.CITATION.sub("", text)
+    clean = orchestrator._OTHER_MARKERS.sub("", clean)
+    clean = clean.replace("\r\n", "\n").replace("\r", "\n").replace("`", "")
+    lines: list[str] = []
+    for raw_line in clean.split("\n"):
+        line = _HEADING_PREFIX.sub("", raw_line)
+        line = _BULLET_PREFIX.sub("- ", line)
+        line = re.sub(r"[ \t]+", " ", line).strip()
+        line = re.sub(r"[ \t]+([.,;:!?)])", r"\1", line)
+        lines.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
 def _parse_discuss_reply(text: str, run: DiscussRun, extra_sources: list) -> dict:
@@ -802,11 +846,7 @@ def _parse_discuss_reply(text: str, run: DiscussRun, extra_sources: list) -> dic
         + extra_sources
     )
     flagged = verifier.check(text, allowed)
-    clean = verifier.CITATION.sub("", text)
-    clean = orchestrator._OTHER_MARKERS.sub("", clean)
-    clean = orchestrator._MARKDOWN.sub("", clean)
-    clean = re.sub(r"\s+", " ", clean)
-    clean = re.sub(r"\s+([.,;:!?)])", r"\1", clean).strip()
+    clean = _clean_discuss_markdown(text)
     return {"text": clean, "citations": citations, "flagged_numbers": flagged}
 
 
@@ -856,6 +896,9 @@ async def narrate_calibration(
                 "citations": [{"step_id": "calibration", "label": "Field calibration math"}],
                 "flagged_numbers": [],
                 "origin": "llm",
+                "provider": comp.provider,
+                "model": comp.model,
+                "latency_ms": comp.latency_ms,
             }
     except Exception:
         log.debug("calibration llm narration skipped; keeping template")

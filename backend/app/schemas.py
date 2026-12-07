@@ -389,6 +389,9 @@ class AgentSynthesisModel(BaseModel):
     citations: list[SynthesisCitation] = []
     flagged_numbers: list[str] = []
     origin: Literal["template", "llm"] = "template"
+    provider: str | None = None
+    model: str | None = None
+    latency_ms: int | None = None
 
 
 class CalibrationResult(BaseModel):

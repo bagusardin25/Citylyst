@@ -264,8 +264,20 @@ async def _narrate(run: Run, result: dict, llm: LLM, key: str) -> AsyncIterator[
         round((time.perf_counter() - started) * 1000),
     )
     if accepted:
+        last_comp = usage[-1] if usage else None
+        synthesis["provider"] = last_comp.provider if last_comp else None
+        synthesis["model"] = last_comp.model if last_comp else None
+        synthesis["latency_ms"] = sum(u.latency_ms for u in usage) if usage else None
         result["synthesis"] = synthesis
-        CACHE.put(key, {"calls": calls, "text": text})
+        CACHE.put(
+            key,
+            {
+                "calls": calls,
+                "text": text,
+                "provider": synthesis["provider"],
+                "model": synthesis["model"],
+            },
+        )
 
 
 async def _replay(run: Run, result: dict, cached: dict) -> AsyncIterator[dict]:
@@ -276,4 +288,8 @@ async def _replay(run: Run, result: dict, cached: dict) -> AsyncIterator[dict]:
             yield ev
     synthesis = parse_narrative(cached["text"], run, [prompts.context_block(run, result)])
     if synthesis["citations"] and len(synthesis["flagged_numbers"]) <= MAX_FLAGGED_AFTER_RETRY:
+        if cached.get("provider"):
+            synthesis["provider"] = cached["provider"]
+        if cached.get("model"):
+            synthesis["model"] = cached["model"]
         result["synthesis"] = synthesis

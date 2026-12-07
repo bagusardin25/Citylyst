@@ -23,6 +23,7 @@ log = logging.getLogger("citylyst.agent")
 
 BASE_URLS = {
     "openai": None,
+    "anthropic": "https://api.anthropic.com/v1/",
     "deepseek": "https://api.deepseek.com",
     "openrouter": "https://openrouter.ai/api/v1",
 }
@@ -177,20 +178,21 @@ class LLM:
 def _provider(settings: Settings, name: str, model: str, effort: str, share: float = 0.0) -> Provider | None:
     key = {
         "openai": settings.openai_api_key,
+        "anthropic": settings.anthropic_api_key,
         "deepseek": settings.deepseek_api_key,
         "openrouter": settings.openrouter_api_key,
     }.get(name, "")
     if not key or not model or name not in BASE_URLS:
         return None
     extra: dict = {}
-    if effort:
+    if effort and name != "anthropic":
         # gpt-6-luna only accepts function tools on /chat/completions with reasoning_effort="none".
         # On DeepSeek "none" switches thinking off (see Settings.llm_secondary_reasoning_effort).
         extra["reasoning_effort"] = effort
     if name == "openai":
         extra["max_completion_tokens"] = 1500
         client = AsyncOpenAI(api_key=key, max_retries=1)
-    elif name == "deepseek":
+    elif name in ("anthropic", "deepseek"):
         extra["max_tokens"] = 1500
         client = AsyncOpenAI(api_key=key, base_url=BASE_URLS[name], max_retries=1)
     else:

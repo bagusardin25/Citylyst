@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { formatCoord, formatDecimal, formatSigned } from "@/lib/format";
+import { formatDecimal, formatSigned } from "@/lib/format";
+import { useI18n } from "@/lib/useI18n";
 import type { AnchorPoint, HexCell } from "@/types/citylyst";
 
 /** What is under the pointer, refreshed at most once per frame while it moves over the map. */
@@ -68,6 +69,7 @@ export function MapTooltip({
   aim: "pin" | "check" | null;
 }) {
   const pointer = usePointer(store);
+  const { bi } = useI18n();
   const wanted = !suspended && pointer && (aim || pointer.cell || pointer.anchor) ? pointer : null;
   const [open, setOpen] = useState(false);
   const last = useRef<PointerState | null>(null);
@@ -98,27 +100,34 @@ export function MapTooltip({
     >
       {shown.anchor ? (
         <>
-          <p className="mono-label text-blueprint">Crowd puller · {shown.anchor.type}</p>
+          <p className="mono-label text-blueprint">{bi("Busy landmark", "Pusat keramaian")} · {shown.anchor.type}</p>
           <p className="max-w-[220px] font-medium text-ink">{shown.anchor.name}</p>
         </>
       ) : aim ? (
         <>
-          <p className="font-medium text-ink">{aim === "pin" ? "Click to pin home here" : "Click to check this spot"}</p>
-          <p className="font-mono text-[10.5px] text-ink-3">{formatCoord(shown.lat, shown.lng, 4)}</p>
+          <p className="font-medium text-ink">
+            {aim === "pin"
+              ? bi("Click to pin home here", "Klik untuk menandai rumah di sini")
+              : bi("Click to check this spot", "Klik untuk cek lokasi ini")}
+          </p>
         </>
       ) : shown.cell ? (
         <>
           <p className="text-[12px] font-semibold text-ink">{shown.cell.area_name}</p>
           <p className="mt-0.5 text-ink">
-            Demand <span className="font-mono font-medium">{shown.cell.feasibility}/100</span> ·{" "}
-            <span className="font-mono font-medium">{formatSigned(shown.cell.gap)}</span> room
+            {bi("Demand", "Permintaan")} <span className="font-mono font-medium">{shown.cell.feasibility}/100</span> ·{" "}
+            <span className="font-mono font-medium">{formatSigned(shown.cell.gap)}</span>{" "}
+            {bi("room", "ruang buka")}
           </p>
           <p className="text-ink-2">
-            Typical <span className="font-mono">{formatDecimal(shown.cell.expected_count)}</span> ·{" "}
-            <span className="font-mono">{shown.cell.existing_count}</span> here now
+            {bi("Here now:", "Di sini:")} <span className="font-mono">{shown.cell.existing_count}</span> ·{" "}
+            {bi("similar areas avg.", "area mirip ~")}{" "}
+            <span className="font-mono">{formatDecimal(shown.cell.expected_count)}</span>
           </p>
           {!shown.cell.eligible && (
-            <p className="mt-0.5 text-[11px] text-ink-3">Lower demand (outside city&apos;s top 25%)</p>
+            <p className="mt-0.5 text-[11px] text-ink-3">
+              {bi("Lower demand (outside city's top 25%)", "Permintaan lebih rendah (di luar 25% teratas kota)")}
+            </p>
           )}
         </>
       ) : null}
