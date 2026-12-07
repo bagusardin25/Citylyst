@@ -21,3 +21,12 @@ desktop.ini
 .vscode/
 .idea/
 *.swp
+
+# Local demo video production, submission drafts, and ad-hoc exports
+docs/demo-video/
+docs/demo-video-plan*.md
+docs/devpost-submission.md
+assets/devpost/*
+!assets/devpost/citylyst-youtube-thumbnail-16x9.png
+citylyst-agent-system-prompt-v2.md
+Launch Blueprint*.pdf
