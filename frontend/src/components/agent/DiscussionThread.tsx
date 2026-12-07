@@ -342,8 +342,8 @@ function MessageRow({
               title={
                 IS_FIXTURE
                   ? bi(
-                      "Frontend is running in offline mock mode (NEXT_PUBLIC_DATA_MODE is not set to live)",
-                      "Frontend sedang berjalan di mode demo offline (NEXT_PUBLIC_DATA_MODE belum live)",
+                      "Offline demo mode: example figures are only available for the Mr. A walkthrough, not measured live results. Switch to live mode (NEXT_PUBLIC_DATA_MODE=live) for real city data.",
+                      "Mode demo offline: angka contoh hanya tersedia untuk contoh Mr A, bukan hasil terukur. Pindah ke mode live (NEXT_PUBLIC_DATA_MODE=live) untuk data kota nyata.",
                     )
                   : bi(
                       "Answered using deterministic local template because the live AI timed out or numbers failed verification",
@@ -353,7 +353,7 @@ function MessageRow({
             >
               <ShieldCheck aria-hidden size={11} strokeWidth={2} />
               {IS_FIXTURE
-                ? bi("Offline demo (mock)", "Mode offline (mock)")
+                ? bi("Demo mode (Mr A only)", "Mode demo (khusus Mr A)")
                 : bi("Local data (fallback)", "Data lokal (fallback)")}
             </span>
           )}
@@ -474,7 +474,7 @@ export function DiscussionThread() {
         {IS_FIXTURE ? (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-warn/35 bg-warn/10 px-2 py-0.5 font-mono text-[10px] font-medium text-warn-text">
             <span className="size-1.5 rounded-full bg-warn" />
-            {bi("Offline Mock", "Demo Offline")}
+            {bi("Demo mode (Mr A only)", "Mode demo (khusus Mr A)")}
           </span>
         ) : health?.narration === "llm" ? (
           <span

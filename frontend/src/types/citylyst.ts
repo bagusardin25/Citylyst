@@ -212,6 +212,10 @@ export interface AgentRunRequest {
   point?: LngLat;
   profile: UserProfile;
   locale?: Locale;
+  /** Explicit data provenance passed to the backend LLM. */
+  data_mode?: DataMode;
+  /** True only when triggered via the Mr. A demo preset button/link. */
+  demo_preset?: boolean;
 }
 
 export interface AgentSynthesis {
@@ -257,6 +261,7 @@ export interface AgentRunResult {
   empty?: {
     reason: string;
     suggestions: string[];
+    code?: "mock_gate";
   };
 }
 
@@ -548,6 +553,8 @@ export interface AgentDiscussRequest {
   recommendations: DiscussionRecommendationRef[];
   selected?: DiscussionSelectedSpot;
   locale?: Locale;
+  data_mode?: DataMode;
+  demo_preset?: boolean;
 }
 
 export interface DiscussionMessagePayload {

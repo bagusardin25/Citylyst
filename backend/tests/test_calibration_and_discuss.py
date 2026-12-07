@@ -51,7 +51,8 @@ def sample_spot():
 
 def _stream_discuss(client: TestClient, body: dict) -> list[tuple[str, dict]]:
     events, current = [], None
-    with client.stream("POST", "/agent/discuss", json=body) as response:
+    payload = {"data_mode": "live", **body}
+    with client.stream("POST", "/agent/discuss", json=payload) as response:
         assert response.status_code == 200
         for line in response.iter_lines():
             if line.startswith("event:"):
@@ -264,6 +265,7 @@ def test_discuss_llm_calls_tool_and_verifies_numbers(monkeypatch, sample_spot):
         selected=DiscussionSelectedSpot(
             business_id=top["business_id"], h3_index=top["h3_index"], area_name=top["area_name"]
         ),
+        data_mode="live",
     )
 
     fake = _FakeLLM(
@@ -295,6 +297,7 @@ def test_discuss_llm_hallucinated_numbers_fall_back_to_template(monkeypatch, sam
         selected=DiscussionSelectedSpot(
             business_id=top["business_id"], h3_index=top["h3_index"], area_name=top["area_name"]
         ),
+        data_mode="live",
     )
     bad = _FakeLLM(
         lambda _m: "You will earn Rp987 juta and get 7777 daily visitors guaranteed!",
@@ -328,6 +331,45 @@ def test_anthropic_provider_supported_via_openai_compat():
     assert p.model == "claude-3-5-sonnet-latest"
     assert "reasoning_effort" not in p.extra
     assert p.extra["max_tokens"] == 1500
+
+
+def test_discuss_mock_gate_and_mr_a_demo_prefix(monkeypatch, sample_spot):
+    from app.agent import prompts, verifier
+
+    region, items = sample_spot
+    top = items[0]
+    monkeypatch.setattr(discuss, "get_llm", lambda: None)
+
+    # Mock + not demo preset -> fail closed, no tool steps, no numbers
+    blocked_req = AgentDiscussRequest(
+        city="surabaya",
+        message="What if rent is Rp3M?",
+        budget_idr=50_000_000,
+        profile=UserProfile(**PROFILE),
+        selected=DiscussionSelectedSpot(business_id=top["business_id"], h3_index=top["h3_index"]),
+        data_mode="mock",
+        demo_preset=False,
+        locale="id",
+    )
+    blocked_events = asyncio.run(_collect(discuss.stream_discussion(region, blocked_req, client_key="test")))
+    assert len(blocked_events) == 1 and blocked_events[0]["type"] == "message"
+    assert verifier.extract(blocked_events[0]["data"]["text"]) == []
+
+    # Mock + Mr A demo preset -> opens with demo disclaimer in Indonesian
+    demo_req = AgentDiscussRequest(
+        city="surabaya",
+        message="cek pesaing di sini",
+        budget_idr=50_000_000,
+        profile=UserProfile(**PROFILE),
+        selected=DiscussionSelectedSpot(business_id=top["business_id"], h3_index=top["h3_index"]),
+        data_mode="mock",
+        demo_preset=True,
+        locale="id",
+    )
+    demo_events = asyncio.run(_collect(discuss.stream_discussion(region, demo_req, client_key="test")))
+    assert demo_events[-1]["type"] == "message"
+    assert demo_events[-1]["data"]["text"].startswith("Ini contoh demo Mr A, bukan hasil terukur.")
+    assert prompts.has_demo_label_first_sentence(demo_events[-1]["data"]["text"])
 
 
 async def _collect(gen):

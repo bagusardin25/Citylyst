@@ -16,7 +16,7 @@ npm run dev                  # http://localhost:3000
 ```
 
 Other scripts:
-- `npm test` — 128 unit tests across 26 suites (map geometry, break-even, 3-scenario financial stress test, field calibration, EN/ID i18n, East Java regions, hostname-aware API base)
+- `npm test` — 132 unit tests across 27 suites (map geometry, break-even, 3-scenario financial stress test, field calibration, EN/ID i18n, East Java regions, hostname-aware API base)
 - `npm run build` / `npm run start` — production build & server
 - `npm run lint` / `npx tsc --noEmit` — ESLint & TypeScript verification
 

@@ -142,7 +142,7 @@ async def stream(region: RegionData, req: AgentRunRequest, client_key: str | Non
     result = result_event["data"]
 
     llm = get_llm()
-    if llm is not None and result.get("synthesis"):
+    if llm is not None and result.get("synthesis") and not prompts.is_mock_blocked(req):
         key = _cache_key(region, req, llm)
         cached = CACHE.get(key)
         try:
@@ -188,10 +188,18 @@ async def _narrate(run: Run, result: dict, llm: LLM, key: str) -> AsyncIterator[
     calls: list[tuple[str, dict]] = []
     usage: list[Completion] = []
     language = prompts.narrative_language(run.req.query_text, run.req.locale)
+    needs_demo_label = prompts.is_mock_demo(run.req)
+    forbid_mock = prompts.is_live_mode(run.req)
 
     def off_language(text: str) -> bool:
         """The prompt names the language, yet a model can follow the Indonesian place names instead."""
         return bool(text) and prompts.text_language(text) != language
+
+    def missing_demo(text: str) -> bool:
+        return needs_demo_label and not prompts.has_demo_label_first_sentence(text)
+
+    def leaked_mock(text: str) -> bool:
+        return forbid_mock and prompts.mentions_mock_in_live(text)
 
     async def complete(tool_choice: str) -> Completion:
         comp = await llm.complete(messages, tools=schemas, tool_choice=tool_choice, deadline=deadline)
@@ -224,7 +232,14 @@ async def _narrate(run: Run, result: dict, llm: LLM, key: str) -> AsyncIterator[
         text = comp.content
         context = prompts.context_block(run, result)
         synthesis = parse_narrative(text, run, [context]) if text else None
-        if synthesis is None or synthesis["flagged_numbers"] or not synthesis["citations"] or off_language(text):
+        if (
+            synthesis is None
+            or synthesis["flagged_numbers"]
+            or not synthesis["citations"]
+            or off_language(text)
+            or missing_demo(text)
+            or leaked_mock(text)
+        ):
             flagged = synthesis["flagged_numbers"] if synthesis else []
             messages.append({"role": "assistant", "content": text or ""})
             problems = []
@@ -235,6 +250,10 @@ async def _narrate(run: Run, result: dict, llm: LLM, key: str) -> AsyncIterator[
             if off_language(text):
                 log.info("agent llm run=%s wrote in the wrong language (%s wanted), asked again", run.run_id, language)
                 problems.append(prompts.RETRY_LANGUAGE.format(language=language))
+            if missing_demo(text):
+                problems.append(prompts.RETRY_DEMO_LABEL)
+            if leaked_mock(text):
+                problems.append(prompts.RETRY_NO_MOCK_IN_LIVE)
             messages.append({"role": "user", "content": " ".join(problems)})
             comp = await complete("none")
             text = comp.content
@@ -249,6 +268,8 @@ async def _narrate(run: Run, result: dict, llm: LLM, key: str) -> AsyncIterator[
         and len(synthesis["flagged_numbers"]) <= MAX_FLAGGED_AFTER_RETRY
         and len(synthesis["text"]) >= 40
         and not off_language(text)
+        and not missing_demo(text)
+        and not leaked_mock(text)
     )
     log.info(
         "agent llm run=%s outcome=%s calls=%d follow_ups=%s flagged=%s providers=%s tokens=%d/%d llm_ms=%d total_ms=%d",

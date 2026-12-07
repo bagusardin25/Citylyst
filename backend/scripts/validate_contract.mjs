@@ -90,7 +90,11 @@ const runs = {
 };
 for (const c of otherCities) runs[`M1 recommend ${c}`] = { mode: "recommend", city: c, budget_idr: 50e6, profile };
 for (const [name, body] of Object.entries(runs)) {
-  const res = await fetch(API + "/agent/run", { method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" }, body: JSON.stringify(body) });
+  const res = await fetch(API + "/agent/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    body: JSON.stringify({ data_mode: "live", ...body }),
+  });
   const text = await res.text();
   let n = 0, bad = 0, sawResult = false, origin = "none";
   for (const block of text.split("\n\n").filter(Boolean)) {
@@ -115,6 +119,7 @@ for (const [name, body] of Object.entries(runs)) {
       profile,
       history: [],
       recommendations: [],
+      data_mode: "live",
     }),
   });
   const text = await res.text();

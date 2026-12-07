@@ -212,6 +212,9 @@ class AgentRunRequest(BaseModel):
     point: LngLat | None = None
     profile: UserProfile = UserProfile()
     locale: Literal["en", "id"] | None = None
+    # Data provenance passed to the LLM via context_block. Defaults to fail-closed mock.
+    data_mode: Literal["mock", "live"] = "mock"
+    demo_preset: bool = False
 
 
 class DossierRequest(BaseModel):
@@ -458,6 +461,9 @@ class AgentDiscussRequest(BaseModel):
     recommendations: list[DiscussionRecommendationRef] = []
     selected: DiscussionSelectedSpot | None = None
     locale: Literal["en", "id"] | None = None
+    # Data provenance passed to the LLM via discussion context. Defaults to fail-closed mock.
+    data_mode: Literal["mock", "live"] = "mock"
+    demo_preset: bool = False
 
 
 # ------------------------------------------------------------------ Location search & cross-city benchmark

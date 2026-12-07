@@ -113,7 +113,14 @@ def fast_and_clean(monkeypatch):
 
 
 def _run(region, fake, **overrides):
-    body = {"mode": "recommend", "city": region.id, "budget_idr": 50_000_000, "profile": PROFILE, **overrides}
+    body = {
+        "mode": "recommend",
+        "city": region.id,
+        "budget_idr": 50_000_000,
+        "profile": PROFILE,
+        "data_mode": "live",
+        **overrides,
+    }
     req = AgentRunRequest(**body)
 
     async def collect():
@@ -464,3 +471,99 @@ def test_context_markers_are_removed(region):
     fake = FakeLLM(lambda m: _good_narrative(m).replace("Zoning", "[context] Zoning"))
     syn = _run(region, fake)[-1]["data"]["synthesis"]
     assert syn["origin"] == "llm" and "[context]" not in syn["text"]
+
+
+# ------------------------------------------------------------------ data_mode & demo_preset rules (v2)
+@pytest.mark.parametrize("overrides", [{}, {"data_mode": "mock", "demo_preset": False}])
+def test_mock_non_demo_fails_closed_with_no_scores_or_numbers(region, overrides):
+    """Rule 8b / 8d: mock (or missing data_mode) without Mr A never exposes scores, counts, or break-even numbers."""
+    body = {"mode": "recommend", "city": region.id, "budget_idr": 50_000_000, "profile": PROFILE, **overrides}
+    req = AgentRunRequest(**body)
+    fake = FakeLLM(lambda _m: "Feasibility is 88/100 with gap +4.2 and 25 customers/day [S1].")
+
+    async def collect():
+        return [ev async for ev in orchestrator.stream(region, req, client_key="test")]
+
+    orchestrator_get = orchestrator.get_llm
+    orchestrator.get_llm = lambda: fake
+    try:
+        events = asyncio.run(collect())
+    finally:
+        orchestrator.get_llm = orchestrator_get
+
+    result = events[-1]["data"]
+    assert result["recommendations"] == []
+    assert result["avoid"] == []
+    assert result["empty"] is not None
+    syn = result["synthesis"]
+    assert syn is not None and syn["origin"] == "template"
+    assert verifier.extract(syn["text"]) == []
+    assert fake.calls == []  # LLM is never invoked on blocked mock requests
+
+
+@pytest.mark.parametrize(
+    ("locale", "expected_phrase"),
+    [
+        ("id", "Ini contoh demo Mr A, bukan hasil terukur"),
+        ("en", "Mr. A demo example, not measured live results"),
+    ],
+)
+def test_mock_mr_a_demo_preset_opens_with_demo_label_on_template_and_llm(region, locale, expected_phrase):
+    """Rule 8a + template parity: mock + Mr A opens its first sentence with the demo disclaimer."""
+    # Template fallback path
+    tpl_res = _run(region, None, data_mode="mock", demo_preset=True, locale=locale)[-1]["data"]
+    assert tpl_res["recommendations"]
+    assert expected_phrase in tpl_res["synthesis"]["text"].splitlines()[0]
+    assert prompts.has_demo_label_first_sentence(tpl_res["synthesis"]["text"])
+
+    # LLM path: omitting the demo label triggers a retry; persisting falls back to the labelled template.
+    def unlabeled(messages):
+        ctx = _data(messages)["context"]
+        assert ctx["data_mode"] == "mock" and ctx["demo_preset"] is True
+        if locale == "id":
+            similar = next(s for s in _data(messages)["steps"] if s["tool"] == "get_similar_areas")
+            raw = similar["raw_output"]
+            return (
+                f"Peluang terkuat ada di {raw['area_name']}: area serupa rata-rata memiliki "
+                f"{raw['peer_avg_existing']} dan baru ada {raw['existing_count']} di sini [{similar['step']}]. "
+                "Zonasi belum dapat dicek."
+            )
+        return _good_narrative(messages)
+
+    fake_persisting = FakeLLM(unlabeled, unlabeled)
+    fallback_syn = _run(region, fake_persisting, data_mode="mock", demo_preset=True, locale=locale)[-1]["data"][
+        "synthesis"
+    ]
+    assert len(fake_persisting.calls) == 2  # retried once for missing demo label
+    assert fallback_syn["origin"] == "template"
+    assert prompts.has_demo_label_first_sentence(fallback_syn["text"])
+
+    # LLM path: adding the demo label on retry is accepted as LLM output.
+    def labeled_on_retry(messages):
+        prefix = (
+            "Ini contoh demo Mr A, bukan hasil terukur. "
+            if locale == "id"
+            else "This is the Mr. A demo example, not measured live results. "
+        )
+        return prefix + unlabeled(messages)
+
+    fake_fixed = FakeLLM(unlabeled, labeled_on_retry)
+    ok_syn = _run(region, fake_fixed, data_mode="mock", demo_preset=True, locale=locale)[-1]["data"]["synthesis"]
+    assert ok_syn["origin"] == "llm"
+    assert prompts.has_demo_label_first_sentence(ok_syn["text"])
+
+
+def test_live_mode_passes_provenance_and_blocks_mock_mentions(region):
+    """Rule 8c: live mode sends data_mode='live' to the LLM and rejects narratives mentioning mock/fixture."""
+    seen: list[dict] = []
+
+    def mentions_mock(messages):
+        seen.append(_data(messages)["context"])
+        return "In this mock DEV FIXTURE example, " + _good_narrative(messages)
+
+    fake = FakeLLM(mentions_mock, _good_narrative)
+    syn = _run(region, fake, data_mode="live", demo_preset=False)[-1]["data"]["synthesis"]
+    assert seen[0]["data_mode"] == "live" and seen[0]["demo_preset"] is False
+    assert len(fake.calls) == 2  # retried because first reply mentioned mock/DEV FIXTURE
+    assert syn["origin"] == "llm"
+    assert not prompts.mentions_mock_in_live(syn["text"])

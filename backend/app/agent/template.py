@@ -27,12 +27,14 @@ _LICENSE_RISK_ID = {
 _GAP_LABEL_ID = {"mean": "ruang buka", "median": "celah median", "conservative": "celah aman"}
 
 
-def synthesis(parts: list[tuple[str, dict | None]]) -> dict:
+def synthesis(parts: list[tuple[str, dict | None]], *, demo_label: str | None = None) -> dict:
     citations = []
     for _, step in parts:
         if step and not any(c["step_id"] == step["step_id"] for c in citations):
             citations.append({"step_id": step["step_id"], "label": step["tool"]})
-    return {"text": " ".join(t for t, _ in parts), "citations": citations, "flagged_numbers": [], "origin": "template"}
+    body = " ".join(t for t, _ in parts)
+    text = f"{demo_label} {body}".strip() if demo_label else body
+    return {"text": text, "citations": citations, "flagged_numbers": [], "origin": "template"}
 
 
 def _spread_fields(item: dict, basis: str) -> dict:
@@ -123,6 +125,42 @@ async def stream(run: Run) -> AsyncIterator[dict]:
     city = region.city
     types = region.business_types
     is_id = prompts.narrative_language(req.query_text, req.locale) == "Indonesian"
+    demo_label = prompts.demo_prefix(is_id) if prompts.is_mock_demo(req) else None
+
+    # Rule 8b / 8d: fail closed when data_mode is mock (or missing) and this is not the Mr A demo preset.
+    if prompts.is_mock_blocked(req):
+        yield {
+            "type": "result",
+            "data": {
+                **run.base_result(),
+                "heatmap_business_id": None,
+                "recommendations": [],
+                "avoid": [],
+                "synthesis": {
+                    "text": prompts.mock_blocked_text(is_id),
+                    "citations": [],
+                    "flagged_numbers": [],
+                    "origin": "template",
+                },
+                "empty": {
+                    "reason": prompts.mock_blocked_text(is_id),
+                    "suggestions": (
+                        [
+                            "Coba contoh demo Mr A untuk melihat simulasi alur lengkap.",
+                            "Hubungkan backend live (NEXT_PUBLIC_DATA_MODE=live) untuk analisis data kota nyata.",
+                            "Gunakan alur kalibrasi lapangan untuk memverifikasi kondisi nyata di lokasi.",
+                        ]
+                        if is_id
+                        else [
+                            "Try the Mr. A demo example to walk through the full workflow.",
+                            "Switch to live mode (NEXT_PUBLIC_DATA_MODE=live) for measured city data.",
+                            "Use the field-calibration flow to log on-site ground truth.",
+                        ]
+                    ),
+                },
+            },
+        }
+        return
 
     # ------------------------------------------------------------------ M3: inspect a point
     if req.mode == "inspect_point":
@@ -314,7 +352,7 @@ async def stream(run: Run) -> AsyncIterator[dict]:
                 "recommendations": positive,
                 "avoid": avoid,
                 "inspected_point": inspected,
-                "synthesis": synthesis(parts_text),
+                "synthesis": synthesis(parts_text, demo_label=demo_label),
             },
         }
         return
@@ -527,7 +565,7 @@ async def stream(run: Run) -> AsyncIterator[dict]:
                 "heatmap_business_id": top["business_id"],
                 "recommendations": recommendations,
                 "avoid": [],
-                "synthesis": synthesis(parts_text),
+                "synthesis": synthesis(parts_text, demo_label=demo_label),
             },
         }
         return
@@ -849,6 +887,6 @@ async def stream(run: Run) -> AsyncIterator[dict]:
             "heatmap_business_id": top["business_id"],
             "recommendations": recommendations,
             "avoid": avoid,
-            "synthesis": synthesis(parts_text),
+            "synthesis": synthesis(parts_text, demo_label=demo_label),
         },
     }

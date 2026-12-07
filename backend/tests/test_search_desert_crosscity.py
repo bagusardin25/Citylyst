@@ -30,7 +30,8 @@ def fast_pacing(monkeypatch):
 
 def _stream(client: TestClient, path: str, body: dict) -> list[tuple[str, dict]]:
     events, current = [], None
-    with client.stream("POST", path, json=body) as response:
+    payload = {"data_mode": "live", **body}
+    with client.stream("POST", path, json=payload) as response:
         assert response.status_code == 200
         for line in response.iter_lines():
             if line.startswith("event:"):

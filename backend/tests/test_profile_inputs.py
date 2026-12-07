@@ -90,6 +90,7 @@ def test_recommend_always_checks_own_premises(region):
         "home": list(_centroid(cell)),
         "max_distance_km": 3,
         "profile": {"skills": [], "time": None, "risk": None, "assets": ["owns_space"], "payback_months": 24},
+        "data_mode": "live",
     }
     events = []
     with TestClient(app).stream("POST", "/agent/run", json=body) as response:
@@ -123,6 +124,7 @@ def test_home_pin_never_reaches_the_llm(region):
         home=home,
         max_distance_km=3,
         profile=UserProfile(assets=["owns_space"]),
+        data_mode="live",
     )
     run = Run(region, req, pacing_s=0)
 
@@ -206,6 +208,7 @@ def test_template_narrative_does_not_say_avoid_the_area_of_a_lead(region):
         home=(112.72973549477337, -7.286338399696646),
         max_distance_km=3,
         profile=UserProfile(skills=["cooking"], time="full_time", risk="medium"),
+        data_mode="live",
     )
     run = Run(region, req, pacing_s=0)
 

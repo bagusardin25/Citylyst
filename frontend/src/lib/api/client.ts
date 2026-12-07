@@ -41,6 +41,12 @@ import {
 } from "./schemas";
 import { currentCity, DEFAULT_CITY } from "@/lib/city";
 import { pickApiBase } from "./base";
+import {
+  buildMockBlockedDiscussMessage,
+  buildMockBlockedRunResult,
+  ensureDemoPrefix,
+  isMockCustomBlocked,
+} from "./mockGate";
 
 /**
  * Single data boundary for the app.
@@ -248,11 +254,29 @@ export const api = {
     onEvent: (event: AgentDiscussStreamEvent) => void,
     signal?: AbortSignal,
   ): Promise<void> {
+    const wiredReq: AgentDiscussRequest = {
+      ...req,
+      data_mode: DATA_MODE,
+      demo_preset: Boolean(req.demo_preset),
+    };
+
     if (IS_FIXTURE) {
-      const { mockDiscussStream } = await engine();
-      for await (const event of mockDiscussStream(req, signal)) {
+      if (isMockCustomBlocked(DATA_MODE, wiredReq.demo_preset)) {
         if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-        onEvent(event);
+        onEvent({ type: "message", data: buildMockBlockedDiscussMessage(wiredReq) });
+        return;
+      }
+      const { mockDiscussStream } = await engine();
+      for await (const event of mockDiscussStream(wiredReq, signal)) {
+        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        if (event.type === "message") {
+          onEvent({
+            ...event,
+            data: { ...event.data, text: ensureDemoPrefix(event.data.text, wiredReq.locale) },
+          });
+        } else {
+          onEvent(event);
+        }
       }
       return;
     }
@@ -264,7 +288,7 @@ export const api = {
       response = await fetch(`${base}/agent/discuss`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        body: JSON.stringify(req),
+        body: JSON.stringify(wiredReq),
         signal,
       });
     } catch (error) {
@@ -296,11 +320,35 @@ export const api = {
     onEvent: (event: AgentStreamEvent) => void,
     signal?: AbortSignal,
   ): Promise<void> {
+    const wiredReq: AgentRunRequest = {
+      ...req,
+      data_mode: DATA_MODE,
+      demo_preset: Boolean(req.demo_preset),
+    };
+
     if (IS_FIXTURE) {
-      const { mockAgentStream } = await engine();
-      for await (const event of mockAgentStream(req, signal)) {
+      if (isMockCustomBlocked(DATA_MODE, wiredReq.demo_preset)) {
         if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-        onEvent(event);
+        onEvent({ type: "result", data: buildMockBlockedRunResult(wiredReq) });
+        return;
+      }
+      const { mockAgentStream } = await engine();
+      for await (const event of mockAgentStream(wiredReq, signal)) {
+        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        if (event.type === "result" && event.data.synthesis) {
+          onEvent({
+            ...event,
+            data: {
+              ...event.data,
+              synthesis: {
+                ...event.data.synthesis,
+                text: ensureDemoPrefix(event.data.synthesis.text, wiredReq.locale),
+              },
+            },
+          });
+        } else {
+          onEvent(event);
+        }
       }
       return;
     }
@@ -312,7 +360,7 @@ export const api = {
       response = await fetch(`${base}/agent/run`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        body: JSON.stringify(req),
+        body: JSON.stringify(wiredReq),
         signal,
       });
     } catch (error) {

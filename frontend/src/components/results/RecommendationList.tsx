@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { motion } from "motion/react";
-import { Ban, Bookmark, ChevronRight, GitCompareArrows, SearchX } from "lucide-react";
-import { BadgeConfidence, BadgeFit, cx } from "@/components/blueprint/primitives";
+import { Ban, Bookmark, ChevronRight, GitCompareArrows, Play, SearchX } from "lucide-react";
+import { BadgeConfidence, BadgeFit, Button, cx } from "@/components/blueprint/primitives";
 import { gapCss } from "@/components/map/layers";
 import { computeCalibration, hasFieldChanges, spotStorageKey } from "@/lib/calibration";
 import { currentCity } from "@/lib/city";
@@ -235,6 +236,8 @@ export function RecommendationList() {
   const runStatus = useWorkspaceStore((s) => s.runStatus);
   const mode = useWorkspaceStore((s) => s.mode);
   const openCompare = useWorkspaceStore((s) => s.openCompare);
+  const applyMrAPreset = useWorkspaceStore((s) => s.applyMrAPreset);
+  const run = useWorkspaceStore((s) => s.run);
   const { locale, t, bi } = useI18n();
 
   // Nothing to show before the first run, or when a run failed before producing a result.
@@ -293,17 +296,42 @@ export function RecommendationList() {
         <div className="border border-hairline bg-canvas p-3">
           <p className="flex items-start gap-1.5 text-[13.5px] font-medium text-ink">
             <SearchX aria-hidden size={16} strokeWidth={1.5} className="mt-px shrink-0 text-ink-3" />
-            {bi("No strong openings found with these filters", "Belum ada peluang kuat untuk filter ini")}
+            {result.empty.code === "mock_gate"
+              ? bi("Offline demo mode — live data required", "Mode demo offline — butuh data live")
+              : bi("No strong openings found with these filters", "Belum ada peluang kuat untuk filter ini")}
           </p>
-          <p className="mt-1 text-[13px] leading-snug text-ink-2">{localizeEmptyText(result.empty.reason, locale)}</p>
+          <p className="mt-1 text-[13px] leading-snug text-ink-2">
+            {result.empty.code === "mock_gate" ? result.empty.reason : localizeEmptyText(result.empty.reason, locale)}
+          </p>
           <ul className="mt-2 space-y-1">
             {result.empty.suggestions.map((suggestion) => (
               <li key={suggestion} className="flex gap-1.5 text-[12.5px] leading-snug text-ink-2">
                 <span aria-hidden className="mt-[7px] size-1 shrink-0 bg-signal" />
-                {localizeEmptyText(suggestion, locale)}
+                {result.empty?.code === "mock_gate" ? suggestion : localizeEmptyText(suggestion, locale)}
               </li>
             ))}
           </ul>
+          {result.empty.code === "mock_gate" && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => {
+                  applyMrAPreset();
+                  void run();
+                }}
+              >
+                <Play aria-hidden size={12} strokeWidth={2} />
+                {bi("Try Mr. A's example", "Coba contoh Mr A")}
+              </Button>
+              <Link
+                href="/methodology#data"
+                className="inline-flex h-7 items-center rounded-bp border border-hairline bg-surface px-2.5 text-[12px] font-medium text-ink hover:border-strong"
+              >
+                {bi("Switch to live mode", "Pindah ke mode live")}
+              </Link>
+            </div>
+          )}
         </div>
       )}
 

@@ -190,6 +190,9 @@ export const agentRunRequestSchema = z.object({
   business_id: z.string().optional(),
   point: lngLat.optional(),
   profile: userProfileSchema,
+  locale: z.enum(["en", "id"]).optional(),
+  data_mode: z.enum(["mock", "live"]).optional(),
+  demo_preset: z.boolean().optional(),
 });
 
 export const agentRunResultSchema = z.object({
@@ -230,6 +233,7 @@ export const agentRunResultSchema = z.object({
     .object({
       reason: z.string(),
       suggestions: z.array(z.string()),
+      code: z.enum(["mock_gate"]).optional(),
     })
     .optional(),
 }) satisfies z.ZodType<AgentRunResult>;

@@ -10,7 +10,7 @@
 [![Stack](https://img.shields.io/badge/Next.js_15_+_FastAPI-Full--Stack_Live-111827?style=for-the-badge)](#tech-stack--architecture)
 [![Spatial Unit](https://img.shields.io/badge/Uber_H3_Res--9-13%2C518_Hexagons-2563EB?style=for-the-badge)](#spatial-statistics--measured-validation)
 [![Bilingual](https://img.shields.io/badge/Bilingual-EN_%7C_ID-0F766E?style=for-the-badge)](#end-to-end-product-capabilities)
-[![Tests](https://img.shields.io/badge/Automated_Tests-298_Cases_%28170_BE_%2B_128_FE%29-15803D?style=for-the-badge)](#testing--contract-verification)
+[![Tests](https://img.shields.io/badge/Automated_Tests-308_Passed_%28176_BE_%2B_132_FE%29-15803D?style=for-the-badge)](#testing--contract-verification)
 [![Open Data](https://img.shields.io/badge/Data-100%25_Open_Licensed-4B5563?style=for-the-badge)](#open-data-sources--licenses)
 [![License: MIT](https://img.shields.io/badge/License-MIT-6B7280?style=for-the-badge)](LICENSE)
 
@@ -36,7 +36,7 @@
 | **Measured Model Lift** | **Kota Surabaya:** **58.9%** random 20% holdout Recall@25% (**1.11×** over population density, **2.36×** over random) · **57.9%** strict **5-Fold Spatial Block CV** Recall@25% (**1.08×** lift across 20 H3 res-6 blocks) · **Global Moran's I** residual diagnostics across all 16 types. |
 | **Auditable AI Agent** | Multi-provider tool-calling chain (**OpenAI ↔ DeepSeek** load-sharing + **OpenRouter** fallback + circuit breaker + bilingual template fallback), **14 deterministic tools** across initial analysis & **multi-turn grounded advisor** (`POST /agent/discuss`), inline `[S#]` step citations, **0 invented numbers** permitted, and home-pin privacy redaction. |
 | **Decision-to-Launch UX** | **4 workspace modes** (Find Ideas, Find a Spot, Check My Spot, **Service Deserts**), 2D/3D WebGL MapLibre + deck.gl H3 map, **Ground-Truth Field Calibration Studio**, **3-Scenario Financial Stress Test & CapEx Runway**, **Cross-City Benchmark**, **Zero-Login WhatsApp Share**, **Printable 2-Page 30-Day Launch Blueprint PDF**, and **full EN/ID localization**. |
-| **Verification & Deploy** | **170** backend `pytest` cases + **128** frontend unit tests + live **Zod v4** contract validator (`validate_contract.mjs`); runtime-slim multi-stage **Docker/Railway** backend (~14 MB precomputed API artifacts) + **Vercel**-ready Next.js 15 frontend. |
+| **Verification & Deploy** | **176** backend `pytest` cases + **132** frontend unit tests (**308 passing**) + live **Zod v4** contract validator (`validate_contract.mjs`); runtime-slim multi-stage **Docker/Railway** backend (~14 MB precomputed API artifacts) + **Vercel**-ready Next.js 15 frontend. |
 
 ---
 
@@ -296,7 +296,7 @@ Citylyst/
 │   ├── configs/                    # business_types.yaml (310 types), vocabulary.yaml, poi_mapping.yaml, regions/*.yaml
 │   ├── pipeline/steps/             # 19-step offline ETL, classify_llm, Poisson GLM/kNN, Spatial Block CV & Moran's I
 │   ├── scripts/                    # validate_contract.mjs (Zod live verifier), package_artifacts.py
-│   ├── tests/                      # 170 pytest test cases
+│   ├── tests/                      # 176 pytest test cases
 │   └── Dockerfile                  # Multi-stage runtime-slim container for Railway
 ├── frontend/
 │   ├── src/
@@ -360,13 +360,13 @@ Open [http://localhost:3000](http://localhost:3000) (or jump straight to Mr. A's
 ## Testing & Contract Verification
 
 ```bash
-# Backend: 170 pytest cases (engine, spatial CV, Moran's I, verifier, LLM failover, privacy, calibration, discuss)
+# Backend: 176 pytest cases (engine, spatial CV, Moran's I, verifier, LLM failover, privacy, calibration, discuss)
 cd backend
 uv run pytest
 uv run ruff check . && uv run ruff format --check app pipeline tests
 uv run citylyst-pipeline validate
 
-# Frontend: 128 unit tests across 26 suites (map geometry, break-even, stress test, calibration, i18n, regions)
+# Frontend: 132 unit tests across 27 suites (map geometry, break-even, stress test, calibration, i18n, regions)
 cd frontend
 npm test
 npm run lint && npx tsc --noEmit

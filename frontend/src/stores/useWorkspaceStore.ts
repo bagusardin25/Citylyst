@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { Basemap } from "@/components/map/BlueprintMap";
-import { ApiError, api } from "@/lib/api/client";
+import { ApiError, DATA_MODE, api } from "@/lib/api/client";
 import { EMPTY_FIELD_FINDINGS, spotStorageKey } from "@/lib/calibration";
 import { cityMeta, currentCity } from "@/lib/city";
 import { loadSavedLocale, localizeBusinessName, mrAQueryForLocale, saveLocale } from "@/lib/i18n";
@@ -76,6 +76,8 @@ interface WorkspaceState {
   profile: UserProfile;
   findBusinessId: string | null;
   desertBusinessId: string | null;
+  /** True ONLY when explicitly activated via the Mr. A preset; resets on any user input edit. */
+  demoPreset: boolean;
 
   // Agent run
   runStatus: RunStatus;
@@ -374,6 +376,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     profile: emptyProfile,
     findBusinessId: null,
     desertBusinessId: null,
+    demoPreset: false,
 
     runStatus: "idle",
     steps: [],
@@ -423,6 +426,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       playSfx("tick");
       set({
         mode,
+        demoPreset: false,
         pinMode: false,
         runStatus: "idle",
         steps: [],
@@ -469,35 +473,39 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       set({ basemap });
     },
 
-    setQueryText: (queryText) => set({ queryText }),
-    setBudget: (budgetIdr) => set({ budgetIdr }),
-    setHome: (home, label = null) => set({ home, homeLabel: home ? label : null, pinMode: false }),
-    setMaxDistance: (maxDistanceKm) => set({ maxDistanceKm }),
+    setQueryText: (queryText) => set({ queryText, demoPreset: false }),
+    setBudget: (budgetIdr) => set({ budgetIdr, demoPreset: false }),
+    setHome: (home, label = null) => set({ home, homeLabel: home ? label : null, pinMode: false, demoPreset: false }),
+    setMaxDistance: (maxDistanceKm) => set({ maxDistanceKm, demoPreset: false }),
     setPinMode: (pinMode) => set({ pinMode }),
     toggleSkill: (skill) =>
       set((state) => {
         const has = state.profile.skills.includes(skill);
         return {
+          demoPreset: false,
           profile: {
             ...state.profile,
             skills: has ? state.profile.skills.filter((s) => s !== skill) : [...state.profile.skills, skill],
           },
         };
       }),
-    setTime: (time) => set((state) => ({ profile: { ...state.profile, time } })),
-    setRisk: (risk) => set((state) => ({ profile: { ...state.profile, risk } })),
+    setTime: (time) => set((state) => ({ demoPreset: false, profile: { ...state.profile, time } })),
+    setRisk: (risk) => set((state) => ({ demoPreset: false, profile: { ...state.profile, risk } })),
     toggleAsset: (asset) =>
       set((state) => {
         const assets = state.profile.assets ?? [];
         return {
+          demoPreset: false,
           profile: {
             ...state.profile,
             assets: assets.includes(asset) ? assets.filter((a) => a !== asset) : [...assets, asset],
           },
         };
       }),
-    setPaybackMonths: (payback_months) => set((state) => ({ profile: { ...state.profile, payback_months } })),
-    setIncomeTarget: (income_target_idr) => set((state) => ({ profile: { ...state.profile, income_target_idr } })),
+    setPaybackMonths: (payback_months) =>
+      set((state) => ({ demoPreset: false, profile: { ...state.profile, payback_months } })),
+    setIncomeTarget: (income_target_idr) =>
+      set((state) => ({ demoPreset: false, profile: { ...state.profile, income_target_idr } })),
     applyMrAPreset: () =>
       set({
         mode: "recommend",
@@ -506,10 +514,25 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         home: null,
         homeLabel: null,
         profile: emptyProfile,
+        demoPreset: true,
       }),
 
     run: async (overrides) => {
       const state = get();
+      const overridesChangeQuery = Boolean(
+        overrides &&
+          (overrides.budget_idr !== undefined ||
+            overrides.query_text !== undefined ||
+            overrides.business_id !== undefined ||
+            overrides.point !== undefined ||
+            overrides.home !== undefined ||
+            (overrides.mode !== undefined && overrides.mode !== "recommend")),
+      );
+      const isDemoPreset =
+        overrides?.demo_preset !== undefined ? overrides.demo_preset : overridesChangeQuery ? false : state.demoPreset;
+      if (overridesChangeQuery && overrides?.demo_preset === undefined && state.demoPreset) {
+        set({ demoPreset: false });
+      }
       const request: AgentRunRequest = {
         mode: state.mode,
         city: currentCity(),
@@ -530,6 +553,8 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         point: state.mode === "inspect_point" ? (state.inspectPoint ?? undefined) : undefined,
         profile: state.profile,
         locale: state.locale,
+        data_mode: DATA_MODE,
+        demo_preset: isDemoPreset,
         ...overrides,
       };
       await execute(request);
@@ -544,20 +569,20 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     },
     inspectAt: async (point) => {
       playSfx("tick");
-      set({ inspectPoint: point });
-      await get().run({ mode: "inspect_point", point });
+      set({ inspectPoint: point, demoPreset: false });
+      await get().run({ mode: "inspect_point", point, demo_preset: false });
     },
     findLocationsFor: async (businessId) => {
       playSfx("tick");
-      set({ findBusinessId: businessId, heatmapBusinessId: businessId });
-      await get().run({ mode: "find_location", business_id: businessId });
+      set({ findBusinessId: businessId, heatmapBusinessId: businessId, demoPreset: false });
+      await get().run({ mode: "find_location", business_id: businessId, demo_preset: false });
     },
-    setDesertBusinessId: (desertBusinessId) => set({ desertBusinessId }),
+    setDesertBusinessId: (desertBusinessId) => set({ desertBusinessId, demoPreset: false }),
     runServiceDeserts: async (businessId) => {
       playSfx("tick");
       const nextBiz = businessId === undefined ? get().desertBusinessId : businessId;
-      set({ desertBusinessId: nextBiz, heatmapBusinessId: nextBiz });
-      await get().run({ mode: "service_desert", business_id: nextBiz ?? undefined });
+      set({ desertBusinessId: nextBiz, heatmapBusinessId: nextBiz, demoPreset: false });
+      await get().run({ mode: "service_desert", business_id: nextBiz ?? undefined, demo_preset: false });
     },
     setCityBenchmarkOpen: (cityBenchmarkOpen) => set({ cityBenchmarkOpen }),
 
@@ -888,6 +913,8 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
             }
           : undefined,
         locale: state.locale,
+        data_mode: DATA_MODE,
+        demo_preset: state.demoPreset,
       };
 
       set((s) => ({

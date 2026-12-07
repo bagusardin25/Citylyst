@@ -77,6 +77,7 @@ def test_discuss_endpoint_respects_id_locale():
             "mode": "recommend",
             "budget_idr": 50_000_000,
             "locale": "id",
+            "data_mode": "live",
             "selected": {"business_id": "beauty_salon", "h3_index": top_cell},
         },
     )
@@ -102,6 +103,7 @@ def test_agent_run_template_respects_id_locale(monkeypatch):
             "city": "surabaya",
             "budget_idr": 50_000_000,
             "locale": "id",
+            "data_mode": "live",
         },
     )
     assert res.status_code == 200

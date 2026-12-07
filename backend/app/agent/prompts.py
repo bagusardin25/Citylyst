@@ -7,7 +7,7 @@ import re
 
 from app.agent.run import Run
 
-PROMPT_VERSION = "2026-12-06.3"
+PROMPT_VERSION = "2026-12-07.1"
 
 SYSTEM = """You are Citylyst's spatial analyst. You help someone in Indonesia decide where to open a small \
 business, using only the outputs of deterministic tools. The core tools have already run; their outputs are \
@@ -34,6 +34,31 @@ that the results are leads to check on the ground, not recommendations.
 6. Language: write in the language the instruction at the end names, whatever language the place names are in.
 7. Format: one paragraph of 90–160 words, plain text. No markdown, no lists, no H3 cell ids, no step labels \
 other than the [S#] citations.
+8. Data mode — the most important rule. context.data_mode is "mock" or "live", and context.demo_preset is true \
+only when this request is the Mr A demo preset (Rp50M, Surabaya):
+   a. Mock numbers may be used ONLY when data_mode is "mock" AND demo_preset is true. Then your first sentence \
+must say these are demo example numbers (in Indonesian: "Ini contoh demo Mr A, bukan hasil terukur"), and never \
+call them measured, live, or real-time.
+   b. When data_mode is "mock" and demo_preset is false, do NOT present fixture numbers as results. Say the \
+live data is not connected, offer the Mr A demo or the field-calibration flow instead, and write no scores, \
+counts, or break-even figures.
+   c. When data_mode is "live", every number comes from the tools; never mention mock or demo.
+   d. If data_mode is missing or anything other than "live", treat it as "mock" and follow (a) or (b).
+9. Purity: every claim about demand, competition, licensing, or break-even must trace to a tool output or the \
+context block. Never add general-knowledge claims about a specific place or business (for example, do not say \
+an area is busy unless a tool says so). Never invent a KBLI code, risk tier, or licensing rule that is not in \
+the steps.
+10. No revenue forecasts: the only money-outcome figure you may give is the reverse break-even from the \
+break-even tool (customers per day). Never invent monthly profit or revenue.
+11. Assumptions: when you mention an input the user can change (rent, price, payback horizon, income target), \
+say whether it is an assumption (a default) or the user's own value, as the steps tag it.
+12. Missing data: if a tool returns empty or unavailable, say the data is not available and suggest the next \
+verified step (field calibration, or another area). Never fill the gap with a plausible number.
+13. Confidence and scope: when a step reports low confidence or limited data, say so plainly instead of hiding \
+it behind a confident sentence. Never soften a RECONSIDER or avoid verdict — state it plainly. When the user \
+asks about a city, business, or question outside what the engine scored, say it is outside the scored scope and \
+offer the closest verified alternative; do not improvise. In multi-turn discussion, never restate a number from \
+memory: re-read the step it came from and cite it again.
 
 Structure: the strongest lead and why (similar areas vs what exists), how it fits this person (budget, profile), \
 what it takes to break even, then the main risk or what to check next. For the fit, use only the reasons in the \
@@ -51,7 +76,8 @@ say what their own place supports."""
 
 FOLLOW_UP = """Before writing, you may call up to {n} follow-up tools if they would clearly help this person's \
 decision, for example: compare the top two leads of the same business type, check demand or anchors at the top \
-cell, or look at the runner-up's similar areas. Do not repeat a call whose output is already a step. If the steps \
+cell, or look at the runner-up's similar areas. Do not repeat a call whose output is already a step. Follow-up \
+tool outputs are engine data too, so rules 8–13 apply to them exactly as they apply to the steps. If the steps \
 already answer the question, write the narrative now."""
 
 NO_FOLLOW_UP = "Write the narrative now."
@@ -118,6 +144,70 @@ RETRY_CITATIONS = "Write the paragraph again with [S#] citations after the claim
 RETRY_LANGUAGE = """Your paragraph is not in {language}. Write it again in {language}, with the same facts and \
 [S#] citations. Place and business names stay as they are."""
 
+RETRY_DEMO_LABEL = """Because data_mode is mock and demo_preset is true, your first sentence MUST clearly state \
+that these are Mr A demo example numbers and not measured live results (Indonesian: "Ini contoh demo Mr A, bukan \
+hasil terukur."). Rewrite with the same verified facts and [S#] citations."""
+
+RETRY_NO_MOCK_IN_LIVE = """Because data_mode is live, every figure comes from real city data tools. Rewrite without \
+mentioning mock, fixture, or demo example data, keeping the same verified facts and [S#] citations."""
+
+_FIRST_SENTENCE_SPLIT = re.compile(r"(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\bDr)[.!?\n]")
+_DEMO_LABEL_RE = re.compile(
+    r"\b(demo|contoh|example|simulasi|illustrative|not measured|bukan hasil terukur)\b",
+    re.IGNORECASE,
+)
+_MOCK_LEAK_RE = re.compile(
+    r"\b(mock|dev fixture|fixture|contoh demo|demo example|demo preset)\b",
+    re.IGNORECASE,
+)
+
+
+def effective_data_mode(req: object) -> str:
+    """Fail closed (rule 8d): anything other than explicit 'live' is treated as 'mock'."""
+    return "live" if getattr(req, "data_mode", "mock") == "live" else "mock"
+
+
+def is_live_mode(req: object) -> bool:
+    return effective_data_mode(req) == "live"
+
+
+def is_mock_demo(req: object) -> bool:
+    return not is_live_mode(req) and bool(getattr(req, "demo_preset", False))
+
+
+def is_mock_blocked(req: object) -> bool:
+    return not is_live_mode(req) and not bool(getattr(req, "demo_preset", False))
+
+
+def demo_prefix(is_id: bool) -> str:
+    if is_id:
+        return "Ini contoh demo Mr A, bukan hasil terukur."
+    return "This is the Mr. A demo example, not measured live results."
+
+
+def mock_blocked_text(is_id: bool) -> str:
+    if is_id:
+        return (
+            "Data live belum terhubung, jadi angka contoh tidak ditampilkan untuk pencarian kustom. "
+            "Coba contoh demo Mr A, pindah ke mode live, atau gunakan alur kalibrasi lapangan."
+        )
+    return (
+        "Live city data is not connected, so example figures are not shown for custom queries. "
+        "Try the Mr. A demo example, switch to live mode, or use the field-calibration flow instead."
+    )
+
+
+def has_demo_label_first_sentence(text: str) -> bool:
+    stripped = text.strip()
+    if not stripped:
+        return False
+    first = _FIRST_SENTENCE_SPLIT.split(stripped, maxsplit=1)[0]
+    return bool(_DEMO_LABEL_RE.search(first))
+
+
+def mentions_mock_in_live(text: str) -> bool:
+    return bool(_MOCK_LEAK_RE.search(text or ""))
+
 
 def _compact_item(item: dict) -> dict:
     return {
@@ -150,6 +240,9 @@ def context_block(run: Run, result: dict) -> dict:
     return {
         "request": {k: v for k, v in request.items() if v is not None},
         "city": {"name": run.region.city["name"], "readiness": run.region.readiness},
+        # Data provenance (rule 8); getattr keeps backwards compatibility with partial test doubles.
+        "data_mode": effective_data_mode(req),
+        "demo_preset": bool(getattr(req, "demo_preset", False)),
         "recommendations": [_compact_item(i) for i in result.get("recommendations", [])],
         "avoid": result.get("avoid", []),
         "inspected_point": result.get("inspected_point"),
