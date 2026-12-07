@@ -11,7 +11,9 @@ import {
   YAxis,
 } from "recharts";
 import { Button } from "@/components/blueprint/primitives";
-import type { HoldoutReport, HoldoutSeries } from "@/types/citylyst";
+import { localizeHoldoutSeriesLabel } from "@/lib/i18nData";
+import { useI18n } from "@/lib/useI18n";
+import type { HoldoutReport, HoldoutSeries, Locale } from "@/types/citylyst";
 
 /**
  * Model and population baseline are the two real series (validated: worst
@@ -28,13 +30,16 @@ interface ChartTooltipProps {
   active?: boolean;
   label?: string | number;
   payload?: ReadonlyArray<{ dataKey?: unknown; name?: unknown; value?: unknown; color?: string }>;
+  locale: Locale;
 }
 
-function ChartTooltip({ active, payload, label }: ChartTooltipProps) {
+function ChartTooltip({ active, payload, label, locale }: ChartTooltipProps) {
   if (!active || !payload?.length) return null;
   return (
     <div className="border border-strong bg-surface px-2 py-1.5 font-mono text-[11px] shadow-float">
-      <p className="text-ink-3">TOP {label}% OF AREAS</p>
+      <p className="text-ink-3">
+        {locale === "id" ? `${label}% AREA TERATAS` : `TOP ${label}% OF AREAS`}
+      </p>
       {payload.map((entry) => (
         <p key={String(entry.dataKey)} className="mt-0.5 flex items-center gap-1.5 text-ink">
           <span aria-hidden className="h-0.5 w-3" style={{ background: entry.color }} />
@@ -52,6 +57,7 @@ export function HoldoutLiftChart({
 }: {
   report: Pick<HoldoutReport, "k_values" | "series" | "headline"> & { holdout_share_pct?: number };
 }) {
+  const { locale, bi } = useI18n();
   const [asTable, setAsTable] = useState(false);
   const rows = report.k_values.map((k, i) => {
     const row: Record<string, number> = { k };
@@ -59,11 +65,16 @@ export function HoldoutLiftChart({
     return row;
   });
 
+  const localizedSeries = report.series.map((s) => ({
+    ...s,
+    displayLabel: localizeHoldoutSeriesLabel(s.key, s.label, locale),
+  }));
+
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <ul className="flex flex-wrap gap-x-4 gap-y-1">
-          {report.series.map((series) => {
+          {localizedSeries.map((series) => {
             const style = SERIES_STYLE[series.key];
             return (
               <li key={series.key} className="flex items-center gap-1.5 text-[12.5px] text-ink-2">
@@ -78,28 +89,33 @@ export function HoldoutLiftChart({
                     strokeDasharray={style.dash}
                   />
                 </svg>
-                {series.label}
+                {series.displayLabel}
               </li>
             );
           })}
         </ul>
         <Button size="sm" variant="secondary" aria-pressed={asTable} onClick={() => setAsTable((value) => !value)}>
-          {asTable ? "View chart" : "View as table"}
+          {asTable ? bi("View chart", "Lihat grafik") : bi("View as table", "Lihat tabel")}
         </Button>
       </div>
 
       {asTable ? (
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[420px] border-collapse text-left">
-            <caption className="sr-only">Recall of held-out businesses by share of top-ranked areas</caption>
+            <caption className="sr-only">
+              {bi(
+                "Recall of held-out businesses by share of top-ranked areas",
+                "Persentase usaha yang ditemukan kembali berdasarkan porsi area peringkat teratas",
+              )}
+            </caption>
             <thead>
               <tr className="border-b border-strong">
                 <th scope="col" className="mono-label py-1.5 pr-3 text-ink-3">
-                  Top-K% of areas
+                  {bi("Top-K% of areas", "Top-K% area")}
                 </th>
-                {report.series.map((series) => (
+                {localizedSeries.map((series) => (
                   <th key={series.key} scope="col" className="mono-label py-1.5 pr-3 text-right text-ink-3">
-                    {series.label}
+                    {series.displayLabel}
                   </th>
                 ))}
               </tr>
@@ -110,7 +126,7 @@ export function HoldoutLiftChart({
                   <th scope="row" className="py-1.5 pr-3 font-mono text-[12.5px] font-normal text-ink">
                     {row.k}%
                   </th>
-                  {report.series.map((series) => (
+                  {localizedSeries.map((series) => (
                     <td key={series.key} className="py-1.5 pr-3 text-right font-mono text-[12.5px] text-ink">
                       {row[series.key]}%
                     </td>
@@ -124,7 +140,10 @@ export function HoldoutLiftChart({
         <div
           className="mt-3 h-[280px] w-full"
           role="img"
-          aria-label={`Line chart: at the top ${report.headline.k}% of areas, the model recovers ${report.headline.model_recall_pct}% of held-out businesses, population density ${report.headline.population_recall_pct}%, random ${report.headline.random_recall_pct}%.`}
+          aria-label={bi(
+            `Line chart: at the top ${report.headline.k}% of areas, the model recovers ${report.headline.model_recall_pct}% of held-out businesses, population density ${report.headline.population_recall_pct}%, random ${report.headline.random_recall_pct}%.`,
+            `Grafik garis: pada ${report.headline.k}% area teratas, model menemukan ${report.headline.model_recall_pct}% usaha yang disembunyikan, kepadatan penduduk ${report.headline.population_recall_pct}%, acak ${report.headline.random_recall_pct}%.`,
+          )}
         >
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={rows} margin={{ top: 12, right: 16, bottom: 22, left: 4 }}>
@@ -139,7 +158,7 @@ export function HoldoutLiftChart({
                 tickLine={false}
                 axisLine={{ stroke: "var(--border-strong)" }}
                 label={{
-                  value: "TOP-K% OF AREAS, RANKED BY SCORE",
+                  value: bi("TOP-K% OF AREAS, RANKED BY SCORE", "TOP-K% AREA, DIURUTKAN MENURUT SKOR"),
                   position: "insideBottom",
                   offset: -14,
                   fontSize: 10,
@@ -158,18 +177,18 @@ export function HoldoutLiftChart({
               />
               <Tooltip
                 content={(props) => (
-                  <ChartTooltip active={props.active} label={props.label} payload={props.payload} />
+                  <ChartTooltip active={props.active} label={props.label} payload={props.payload} locale={locale} />
                 )}
                 cursor={{ stroke: "var(--ink-primary)", strokeWidth: 1, strokeDasharray: "2 3" }}
               />
-              {report.series.map((series) => {
+              {localizedSeries.map((series) => {
                 const style = SERIES_STYLE[series.key];
                 return (
                   <Line
                     key={series.key}
                     type="monotone"
                     dataKey={series.key}
-                    name={series.label}
+                    name={series.displayLabel}
                     stroke={style.color}
                     strokeWidth={style.width}
                     strokeDasharray={style.dash}
@@ -185,8 +204,14 @@ export function HoldoutLiftChart({
       )}
       <p className="mt-1 text-[12px] text-ink-3">
         {report.holdout_share_pct !== undefined
-          ? `Vertical axis: percentage of the hidden ${report.holdout_share_pct}% of real shops found inside our top-ranked areas (Recall@K). Higher is better.`
-          : "Vertical axis: percentage of real shops in held-out neighborhoods found inside our top-ranked areas (Recall@K). Higher is better."}
+          ? bi(
+              `Vertical axis: percentage of the hidden ${report.holdout_share_pct}% of real shops found inside our top-ranked areas (Recall@K). Higher is better.`,
+              `Sumbu vertikal: persentase dari ${report.holdout_share_pct}% toko nyata yang disembunyikan yang berhasil ditemukan di area peringkat teratas kami (Recall@K). Makin tinggi makin baik.`,
+            )
+          : bi(
+              "Vertical axis: percentage of real shops in held-out neighborhoods found inside our top-ranked areas (Recall@K). Higher is better.",
+              "Sumbu vertikal: persentase toko nyata pada lingkungan yang disembunyikan yang berhasil ditemukan di area peringkat teratas kami (Recall@K). Makin tinggi makin baik.",
+            )}
       </p>
     </div>
   );
