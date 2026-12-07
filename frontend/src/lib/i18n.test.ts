@@ -59,8 +59,14 @@ describe("bilingual i18n catalog", () => {
   });
 
   it("interpolates variables and localizes labels cleanly", () => {
-    assert.equal(translate("en", "landing.inputPlaceholder", { city: "Surabaya" }), "Rp50M in Surabaya, near Gubeng");
-    assert.equal(translate("id", "landing.inputPlaceholder", { city: "Malang" }), "Rp50 juta di Malang, dekat Gubeng");
+    assert.equal(
+      translate("en", "landing.inputPlaceholder", { city: "Surabaya", area: "Wonokromo" }),
+      "e.g. I have Rp50M for a business in Surabaya, near Wonokromo",
+    );
+    assert.equal(
+      translate("id", "landing.inputPlaceholder", { city: "Malang", area: "Lowokwaru" }),
+      "mis. Saya punya modal Rp50 juta untuk usaha di Malang, dekat Lowokwaru",
+    );
     assert.equal(localizeFitLabel("good_fit", "profile", "id"), "Sangat cocok");
     assert.equal(localizeConfidenceLabel("high", "id"), "Data lengkap");
     assert.match(mrAQueryForLocale("Malang", "id"), /pesangon Rp50 juta.*Malang/i);

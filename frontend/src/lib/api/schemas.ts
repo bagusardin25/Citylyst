@@ -5,6 +5,7 @@ import type {
   AgentStepEvent,
   AgentStreamEvent,
   AnchorPoint,
+  BusinessPlan,
   BusinessType,
   CalibrationResult,
   CellLayerResponse,
@@ -14,6 +15,7 @@ import type {
   MethodologyReport,
   PoiPoint,
   RecommendationItem,
+  ReviseDocumentResult,
   SaturatedItem,
   SearchPlaceResult,
   SpatialCvReport,
@@ -50,6 +52,9 @@ export const agentToolSchema = z.enum([
   "alternatives_at_cell",
   "simulate_what_if",
   "compare_cities",
+  "business_plan",
+  "budget_scenarios",
+  "top_spots",
 ]);
 
 export const mapActionSchema = z.object({
@@ -74,12 +79,33 @@ export const agentStepEventSchema = z.object({
 
 const confidenceLevel = z.enum(["high", "medium", "low"]);
 
+export const opportunitySchema = z.object({
+  score: z.number().min(0).max(100),
+  components: z.array(
+    z.object({
+      id: z.enum([
+        "headroom",
+        "demand",
+        "payback",
+        "capital_fit",
+        "confidence",
+        "ease",
+        "purchasing_power",
+      ]),
+      value: z.number().min(0).max(1),
+      weight: z.number().min(0).max(1),
+    }),
+  ),
+  type_coverage: z.number().min(0).max(1),
+});
+
 export const recommendationItemSchema = z.object({
   id: z.string(),
   rank: z.number().int(),
   business_id: z.string(),
   business_name: z.string(),
   area_name: z.string(),
+  kecamatan: z.string().nullish(),
   h3_index: z.string(),
   centroid: lngLat,
   catchment_radius_m: z.number(),
@@ -100,6 +126,7 @@ export const recommendationItemSchema = z.object({
         peers_with_more: z.number().int().min(0),
       })
       .optional(),
+    opportunity: opportunitySchema.nullish(),
   }),
   confidence: z.object({
     level: confidenceLevel,
@@ -188,11 +215,46 @@ export const agentRunRequestSchema = z.object({
   home: lngLat.optional(),
   max_distance_km: z.number().optional(),
   business_id: z.string().optional(),
+  preferred_business_ids: z.array(z.string()).optional(),
+  excluded_business_ids: z.array(z.string()).optional(),
   point: lngLat.optional(),
   profile: userProfileSchema,
   locale: z.enum(["en", "id"]).optional(),
   data_mode: z.enum(["mock", "live"]).optional(),
   demo_preset: z.boolean().optional(),
+});
+
+export const intentResultSchema = z.object({
+  city_id: z.string().nullable(),
+  city_source: z.enum(["text", "default"]),
+  unsupported_city: z.string().nullish(),
+  budget_idr: z.number().nullish(),
+  budget_range: z.array(z.number()).nullish(),
+  rent_idr: z.number().nullish(),
+  area: z
+    .object({
+      name: z.string(),
+      kind: z.enum(["kecamatan", "kelurahan", "landmark"]),
+      kecamatan: z.string().nullish(),
+      position: lngLat,
+    })
+    .nullish(),
+  max_distance_km: z.number().nullish(),
+  business_ids: z.array(z.string()),
+  excluded_business_ids: z.array(z.string()),
+  sectors: z.array(z.string()),
+  goals: z.array(
+    z.enum(["long_term", "fast_payback", "side_income", "passive", "full_time", "beginner", "low_risk", "high_risk"]),
+  ),
+  profile: z.object({
+    skills: z.array(z.string()).optional(),
+    time: z.enum(["full_time", "part_time", "passive"]).nullish(),
+    risk: z.enum(["low", "medium", "high"]).nullish(),
+    assets: z.array(z.enum(["owns_space", "owns_motorbike", "owns_car"])).optional(),
+    payback_months: z.number().nullish(),
+    income_target_idr: z.number().nullish(),
+  }),
+  mode_hint: z.enum(["recommend", "find_location"]).nullish(),
 });
 
 export const agentRunResultSchema = z.object({
@@ -298,6 +360,17 @@ export const cityProfileSchema = z.object({
   h3_resolution: z.number(),
   data_layers: z.array(z.string()),
   area_names: z.array(z.object({ name: z.string(), position: lngLat })),
+  featured_areas: z
+    .array(
+      z.object({
+        name: z.string(),
+        kelurahan: z.string().nullish(),
+        position: lngLat,
+        open_spots: z.number().int(),
+        business_types: z.number().int(),
+      }),
+    )
+    .optional(),
   readiness: z
     .object({ status: z.enum(["ready", "limited_data"]), reasons: z.array(z.string()) })
     .optional(),
@@ -539,3 +612,89 @@ export const compareCitiesResponseSchema = z.object({
   ),
   note: z.string(),
 }) satisfies z.ZodType<CompareCitiesResponse>;
+
+/* ------------------------------------------------------------------ Business plan & document revision */
+const nullableNumber = z.number().nullable();
+
+export const businessPlanScenarioSchema = z.object({
+  id: z.enum(["conservative", "base", "optimistic"]),
+  customers_per_day: z.number(),
+  monthly_revenue_idr: z.number(),
+  monthly_gross_profit_idr: z.number(),
+  monthly_operating_profit_idr: z.number(),
+  payback_months: nullableNumber,
+  annual_roi_pct: nullableNumber,
+  share_of_residents_pct: nullableNumber,
+});
+
+export const businessPlanSchema = z.object({
+  business_id: z.string(),
+  business_name: z.string(),
+  area_name: z.string(),
+  kecamatan: z.string().nullish(),
+  city: z.string(),
+  h3_index: z.string(),
+  opportunity_score: z.number(),
+  capital: z.object({
+    total_idr: z.number(),
+    budget_idr: z.number(),
+    budget_left_idr: z.number(),
+    type_range_idr: z.array(z.number()),
+    lines: z.array(
+      z.object({
+        id: z.enum(["lease_deposit", "equipment_fitout", "initial_stock", "working_capital"]),
+        idr: z.number(),
+      }),
+    ),
+  }),
+  monthly_costs: z.object({
+    rent_idr: z.number(),
+    other_idr: z.number(),
+    owner_income_idr: z.number(),
+    total_idr: z.number(),
+  }),
+  unit_economics: z.object({
+    avg_ticket_idr: z.number(),
+    gross_margin_pct: z.number(),
+    profit_per_customer_idr: z.number(),
+    open_days_per_month: z.number(),
+  }),
+  break_even: z.object({
+    operating_customers_per_day: nullableNumber,
+    operating_revenue_idr: nullableNumber,
+    payback_customers_per_day: z.number(),
+    payback_months_target: z.number(),
+  }),
+  scenarios: z.array(businessPlanScenarioSchema),
+  market: z.object({
+    catchment_residents: z.number(),
+    catchment_radius_m: z.number(),
+    existing_count: z.number(),
+    expected_count: z.number(),
+    gap: z.number(),
+    feasibility: z.number(),
+    confidence: z.string(),
+    peer_count: z.number(),
+    nearest_competitors: z.array(z.object({ name: z.string(), distance_m: z.number() })),
+  }),
+  permit: z.object({ kbli_code: z.string(), risk_level: z.string() }),
+  risks: z.array(z.string()),
+  assumptions_meta: z.record(z.string(), z.string()),
+}) satisfies z.ZodType<BusinessPlan>;
+
+export const reviseDocumentResultSchema = z.object({
+  reply: z.string(),
+  understood: z.boolean(),
+  overrides: z.record(z.string(), z.number()),
+  sections: z.record(z.string(), z.boolean()),
+  strategy: z
+    .object({
+      text: z.string(),
+      origin: z.enum(["llm", "template"]),
+      provider: z.string().nullish(),
+      model: z.string().nullish(),
+    })
+    .nullable(),
+  plan: businessPlanSchema,
+  changes: z.array(z.string()),
+}) satisfies z.ZodType<ReviseDocumentResult>;

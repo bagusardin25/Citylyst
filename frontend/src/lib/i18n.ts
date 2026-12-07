@@ -238,7 +238,7 @@ export const MESSAGES = {
     "landing.subtitle":
       "Citylyst checks every neighborhood block across 16 MSME categories to show where a small business can thrive — and where there is still room for another one. Built on open city data, never guesswork.",
     "landing.inputLabel": "Tell us your budget and city",
-    "landing.inputPlaceholder": "Rp50M in {city}, near Gubeng",
+    "landing.inputPlaceholder": "e.g. I have Rp50M for a business in {city}, near {area}",
     "landing.explore": "Explore",
     "landing.try": "Try:",
     "landing.mrAButton": "Try Mr. A's example",
@@ -412,7 +412,7 @@ export const MESSAGES = {
     "landing.subtitle":
       "Citylyst memeriksa setiap blok lingkungan di 16 kategori UMKM untuk menunjukkan di mana usaha kecil bisa berkembang — dan mana yang masih punya ruang buka. Berbasis data kota terbuka, bukan tebakan.",
     "landing.inputLabel": "Masukkan modal dan kota tujuanmu",
-    "landing.inputPlaceholder": "Rp50 juta di {city}, dekat Gubeng",
+    "landing.inputPlaceholder": "mis. Saya punya modal Rp50 juta untuk usaha di {city}, dekat {area}",
     "landing.explore": "Jelajahi",
     "landing.try": "Coba:",
     "landing.mrAButton": "Coba studi kasus Pak A",

@@ -6,9 +6,17 @@ import {
   saveBlueprintSnapshot,
   spotStorageKey,
 } from "@/lib/calibration";
+import { defaultSections, overridesFromPlan, planOverridesFrom } from "@/lib/businessDoc";
 import { cityMeta, currentCity } from "@/lib/city";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
-import type { BlueprintSnapshot, RankingBasis, RecommendationItem, SpotFieldContext } from "@/types/citylyst";
+import type {
+  BlueprintSnapshot,
+  BusinessPlan,
+  PlanOverrides,
+  RankingBasis,
+  RecommendationItem,
+  SpotFieldContext,
+} from "@/types/citylyst";
 
 /**
  * Packages everything known about a spot (scores, customized break-even sliders,
@@ -17,7 +25,7 @@ import type { BlueprintSnapshot, RankingBasis, RecommendationItem, SpotFieldCont
  */
 export async function prepareBlueprintUrl(
   item: RecommendationItem,
-  opts?: { city?: string; rankingBasis?: RankingBasis },
+  opts?: { city?: string; rankingBasis?: RankingBasis; planOverrides?: PlanOverrides },
 ): Promise<string> {
   const store = useWorkspaceStore.getState();
   const city = opts?.city ?? currentCity();
@@ -65,6 +73,23 @@ export async function prepareBlueprintUrl(
     }
   }
 
+  // The plan figures come from the same endpoint arithmetic as the chat's business_plan tool, starting
+  // from the person's sliders and any field-verified rent, so the document and the discussion agree.
+  const planOverrides = { ...planOverridesFrom(overrides, findings?.actual_monthly_rent_idr), ...opts?.planOverrides };
+  let plan: BusinessPlan | null = null;
+  try {
+    plan = await api.businessPlan(city, {
+      h3_index: item.h3_index,
+      business_id: item.business_id,
+      budget_idr: store.budgetIdr,
+      profile: store.profile,
+      home: store.home ?? undefined,
+      overrides: planOverrides,
+    });
+  } catch {
+    plan = null;
+  }
+
   const id = `${city}-${item.business_id}-${Date.now().toString(36)}`;
   const snapshot: BlueprintSnapshot = {
     id,
@@ -80,8 +105,43 @@ export async function prepareBlueprintUrl(
     fieldFindings: findings ?? null,
     calibration,
     discussionTakeaways: takeaways.slice(-4),
+    budgetIdr: store.budgetIdr,
+    profile: store.profile,
+    home: store.home ?? null,
+    plan,
+    planOverrides,
+    sections: defaultSections(),
+    strategy: null,
+    revisions: [],
   };
 
   saveBlueprintSnapshot(snapshot);
   return `/blueprint?id=${encodeURIComponent(id)}`;
+}
+
+/**
+ * Document for a spot the chat planned (`business_plan` step): reuses the loaded recommendation when it is
+ * on screen, otherwise fetches the spot's dossier, and starts the document from the chat plan's own inputs.
+ */
+export async function prepareBlueprintForPlan(plan: BusinessPlan): Promise<string | null> {
+  const store = useWorkspaceStore.getState();
+  const match = (it: RecommendationItem | null | undefined) =>
+    it && it.business_id === plan.business_id && it.h3_index === plan.h3_index ? it : null;
+  let item =
+    match(store.selected) ?? store.result?.recommendations.find((it) => match(it)) ?? null;
+  if (!item) {
+    try {
+      item = await api.dossier({
+        h3_index: plan.h3_index,
+        business_id: plan.business_id,
+        budget_idr: store.budgetIdr,
+        profile: store.profile,
+        home: store.home ?? undefined,
+      });
+    } catch {
+      item = null;
+    }
+  }
+  if (!item) return null;
+  return prepareBlueprintUrl(item, { planOverrides: overridesFromPlan(plan) });
 }

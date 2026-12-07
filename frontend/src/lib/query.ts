@@ -29,24 +29,118 @@ function parseNumber(raw: string): number {
   return Number(trimmed.replace(",", "."));
 }
 
-/** `Rp50M`, `IDR 75 million`, `30jt`, `50 juta`, `Rp 50.000.000` → rupiah. */
+const WORD_UNITS: Record<string, number> = {
+  satu: 1, dua: 2, tiga: 3, empat: 4, lima: 5, enam: 6, tujuh: 7, delapan: 8, sembilan: 9,
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+};
+const WORD_SCALE: Record<string, number> = {
+  miliar: 1e9, milyar: 1e9, billion: 1e9, juta: 1e6, jt: 1e6, million: 1e6, ribu: 1e3, thousand: 1e3,
+};
+const SE_SCALE: Record<string, number> = { sejuta: 1e6, semiliar: 1e9, semilyar: 1e9 };
+
+/** "dua ratus lima puluh" → 250, "tiga belas" → 13, "satu setengah" → 1.5. Null when a word is not a number. */
+function wordsToNumber(words: string[]): number | null {
+  let total = 0;
+  let pending = 0; // the digit group not yet multiplied by puluh / ratus
+  for (const w of words) {
+    if (w in WORD_UNITS) pending += WORD_UNITS[w];
+    else if (w === "sepuluh") total += 10;
+    else if (w === "sebelas") total += 11;
+    else if (w === "seratus") total += 100;
+    else if (w === "seribu") total += 1000;
+    else if (w === "belas") {
+      total += (pending || 1) + 10;
+      pending = 0;
+    } else if (w === "puluh") {
+      total += (pending || 1) * 10;
+      pending = 0;
+    } else if (w === "ratus" || w === "hundred") {
+      total += (pending || 1) * 100;
+      pending = 0;
+    } else if (w === "setengah" || w === "half") pending += 0.5;
+    else return null;
+  }
+  total += pending;
+  return total > 0 ? total : null;
+}
+
+const NUMBER_WORD =
+  /^(satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh|sebelas|seratus|seribu|belas|puluh|ratus|setengah|one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|half)$/;
+
+/** Budget written in words: "dua puluh juta", "seratus juta", "setengah miliar", "sejuta". */
+export function parseBudgetWords(text: string): number | null {
+  const tokens = text.toLowerCase().match(/[a-z]+/g) ?? [];
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i] in SE_SCALE) return SE_SCALE[tokens[i]];
+    if (!NUMBER_WORD.test(tokens[i])) continue;
+    let j = i;
+    while (j < tokens.length && NUMBER_WORD.test(tokens[j])) j++;
+    const scale = WORD_SCALE[tokens[j] ?? ""];
+    const value = scale ? wordsToNumber(tokens.slice(i, j)) : null;
+    if (value) return value * scale;
+    i = j;
+  }
+  return null;
+}
+
+/** `Rp50M`, `IDR 75 million`, `30jt`, `50 juta`, `Rp 50.000.000`, `dua puluh juta` → rupiah. */
 export function parseBudgetIdr(text: string): number | null {
   const units = "billion|miliar|milyar|million|juta|ribu|mio|bn|jt|rb|b|m|k";
   const withCurrency = new RegExp(`(?:rp\\.?|idr)\\s*([\\d.,]+)\\s*(${units})?\\b`, "i");
-  const withUnit = new RegExp(`([\\d.,]+)\\s*(${units})\\b`, "i");
+  const withUnit = new RegExp(`([\\d.,]+)\\s*(?:-?an\\s*)?(${units})\\b`, "i");
   const match = text.match(withCurrency) ?? text.match(withUnit);
-  if (!match) return null;
+  if (!match) return parseBudgetWords(text);
   const value = parseNumber(match[1]);
-  if (!Number.isFinite(value) || value <= 0) return null;
+  if (!Number.isFinite(value) || value <= 0) return parseBudgetWords(text);
   const unit = match[2]?.toLowerCase();
+  // "1,5M" / "Rp2M": a tiny amount with M is Indonesian shorthand for miliar, not Rp1.5 million.
+  if (unit === "m" && value < 5) return value * 1e9;
   if (unit) return value * UNIT_MULTIPLIER[unit];
   // Bare "Rp50" is shorthand for millions; large bare numbers are literal rupiah.
   return value < 10_000 ? value * 1e6 : value;
 }
 
+const CITY_ALIASES: Record<string, string[]> = {
+  surabaya: ["surabaya", "sby", "suroboyo"],
+  malang: ["malang", "mlg", "ngalam"],
+  lumajang: ["lumajang", "lmj"],
+};
+const TOWARD_WORD = /^(di|ke|kota|daerah|wilayah|kawasan|area|sekitar|in|at|tinggal),?$/;
+const AWAY_WORD = /^(dari|from|selain|bukan|kecuali)$/;
+const DISTRICT_WORD = /^(kecamatan|kec\.?|kelurahan|kel\.?|desa|jalan|jl\.?)$/;
+
+/**
+ * The supported city a sentence points at. A city after "di / ke / kota / tinggal" beats one after
+ * "dari", and among equals the later mention wins ("dari Surabaya, mau buka di Malang" → malang).
+ */
+export function parseCityId(text: string, available: string[]): string | null {
+  const haystack = text.toLowerCase();
+  let best: { score: number; at: number; id: string } | null = null;
+  for (const id of available) {
+    for (const alias of CITY_ALIASES[id] ?? [id]) {
+      for (const m of haystack.matchAll(new RegExp(`(?<![a-z])${alias}(?![a-z])`, "g"))) {
+        const at = m.index ?? 0;
+        const prev = haystack.slice(Math.max(0, at - 24), at).split(/\s+/).filter(Boolean).slice(-3);
+        let score = 1;
+        if (prev.some((w) => TOWARD_WORD.test(w))) score += 2;
+        if (prev.some((w) => AWAY_WORD.test(w))) score -= 2;
+        if (DISTRICT_WORD.test(prev[prev.length - 1] ?? "")) score -= 3;
+        if (!best || score > best.score || (score === best.score && at > best.at)) best = { score, at, id };
+      }
+    }
+  }
+  return best && best.score > 0 ? best.id : null;
+}
+
 /** Money that is about something other than the starting budget. */
 const OTHER_MONEY =
   /\b(rent|rental|lease|sewa|kontrak|salary|income|take-home|wage|gaji|upah|penghasilan|pendapatan|price|prices|harga|ticket|spend|cost|costs|biaya|expense|expenses|fee|fees|deposit|permit|izin|loan|pinjaman|cicilan|omzet|omset|revenue|turnover|profit|untung|laba|margin)\b/i;
+
+/** Questions that mention a budget but ask the advisor to compare or plan with it. */
+const PLAN_OR_COMPARE =
+  /\b(bandingkan|banding|perbandingan|compare|comparison|versus|vs|simulasi|simulate|skenario|scenario|rencana|plan|proyeksi|projection|bep|roi|break.?even)\b/i;
+const AMOUNT_WITH_UNIT = /\d[\d.,]*\s*(?:juta|jt|miliar|milyar|ribu|rb|m|k)\b/gi;
 
 /** Words that make an amount the starting budget. */
 const BUDGET_WORDS = /\b(budget|modal|capital|dana|savings|tabungan|pesangon|invest|investment|have|punya)\b/i;
@@ -62,6 +156,8 @@ const CALCULATOR_INPUTS = /\b(rent|rental|sewa|price|prices|harga|ticket|spend|m
 export function parseBudgetChange(text: string): number | null {
   const budget = parseBudgetIdr(text);
   if (!budget || OTHER_MONEY.test(text)) return null;
+  // Comparing budgets or asking for a plan at some capital is a question for the advisor, not a new search.
+  if (PLAN_OR_COMPARE.test(text) || (text.match(AMOUNT_WITH_UNIT) ?? []).length >= 2) return null;
   if (BUDGET_WORDS.test(text)) return budget;
   // A bare amount with a few filler words around it: "what about Rp100M?", "kalau 30jt?".
   const words = text

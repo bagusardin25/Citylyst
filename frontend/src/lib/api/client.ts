@@ -6,6 +6,7 @@ import type {
   AgentRunRequest,
   AgentStreamEvent,
   AnchorPoint,
+  BusinessPlan,
   BusinessType,
   CalibrateRequest,
   CalibrationResult,
@@ -14,10 +15,14 @@ import type {
   CitySummary,
   CompareCitiesResponse,
   DataMode,
+  IntentResult,
   LngLat,
   MethodologyReport,
+  PlanOverrides,
   PoiPoint,
   RecommendationItem,
+  ReviseDocumentRequest,
+  ReviseDocumentResult,
   SearchPlaceResult,
   SpotFieldContext,
   UserProfile,
@@ -26,6 +31,7 @@ import {
   agentDiscussStreamEventSchema,
   agentStreamEventSchema,
   anchorPointSchema,
+  businessPlanSchema,
   businessTypeSchema,
   calibrationResultSchema,
   cellLayerResponseSchema,
@@ -33,9 +39,11 @@ import {
   citySummarySchema,
   compareCitiesResponseSchema,
   healthResponseSchema,
+  intentResultSchema,
   methodologyReportSchema,
   poiPointSchema,
   recommendationItemSchema,
+  reviseDocumentResultSchema,
   searchPlaceResultSchema,
   spotFieldContextSchema,
 } from "./schemas";
@@ -179,6 +187,16 @@ export const api = {
     return request(`/cities/${currentCity()}/search?${qs.toString()}`, searchPlaceResultSchema.array(), { signal });
   },
 
+  /** Budget, city, area, business wishes, goals and profile hints read from one free-text sentence. */
+  async parseIntent(text: string, city: string, signal?: AbortSignal): Promise<IntentResult> {
+    return request(`/agent/parse-intent`, intentResultSchema, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, city }),
+      signal,
+    });
+  },
+
   /** Compare opportunities and service deserts across built cities. */
   async compareCities(
     params: { business_id?: string | null; budget_idr: number; profile: UserProfile; cities?: string[] },
@@ -233,6 +251,35 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(params),
+      signal,
+    });
+  },
+
+  /**
+   * Start-up budget, monthly costs, break-even and three customer scenarios for one spot — the same
+   * arithmetic as the chat's business_plan tool. Null in fixture mode (no plan endpoint offline).
+   */
+  async businessPlan(
+    city: string,
+    params: DossierParams & { overrides?: PlanOverrides },
+    signal?: AbortSignal,
+  ): Promise<BusinessPlan | null> {
+    if (IS_FIXTURE) return null;
+    return request(`/cities/${city}/business-plan`, businessPlanSchema, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+      signal,
+    });
+  },
+
+  /** Apply one plain-language revision to a business-plan document. Null in fixture mode. */
+  async reviseDocument(body: ReviseDocumentRequest, signal?: AbortSignal): Promise<ReviseDocumentResult | null> {
+    if (IS_FIXTURE) return null;
+    return request(`/agent/revise-document`, reviseDocumentResultSchema, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
       signal,
     });
   },

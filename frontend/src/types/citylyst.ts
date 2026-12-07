@@ -41,7 +41,10 @@ export type AgentToolName =
   | "inspect_area_by_name"
   | "alternatives_at_cell"
   | "simulate_what_if"
-  | "compare_cities";
+  | "compare_cities"
+  | "business_plan"
+  | "budget_scenarios"
+  | "top_spots";
 
 export type ZoningCheck = "unchecked" | "allowed" | "restricted";
 export type CalibrationVerdict = "go" | "caution" | "reconsider";
@@ -99,12 +102,31 @@ export interface RankingInfo {
   note: string;
 }
 
+export type OpportunityComponentId =
+  | "headroom"
+  | "demand"
+  | "payback"
+  | "capital_fit"
+  | "confidence"
+  | "ease"
+  | "purchasing_power";
+
+/** Why an idea ranks where it does: a weighted sum of 0–1 parts, shown as 0–100. */
+export interface Opportunity {
+  score: number;
+  components: { id: OpportunityComponentId; value: number; weight: number }[];
+  /** How well the mapped places cover this business type in the city (0–1); shrinks thin evidence. */
+  type_coverage: number;
+}
+
 export interface RecommendationItem {
   id: string;
   rank: number;
   business_id: string;
   business_name: string;
   area_name: string;
+  /** District (kecamatan) the spot sits in, when the data names it. */
+  kecamatan?: string | null;
   h3_index: string;
   centroid: LngLat;
   catchment_radius_m: number;
@@ -124,6 +146,8 @@ export interface RecommendationItem {
      * only; absent in fixture mode and in artefacts built before it existed.
      */
     peer_spread?: PeerSpread;
+    /** Opportunity index that orders city-wide idea lists. Absent in find-a-spot mode and older results. */
+    opportunity?: Opportunity | null;
   };
   confidence: {
     level: ConfidenceLevel;
@@ -208,6 +232,9 @@ export interface AgentRunRequest {
   max_distance_km?: number;
   /** M2: business to locate. */
   business_id?: string;
+  /** M1: business types the person asked for ("kuliner") or ruled out ("bukan laundry"). */
+  preferred_business_ids?: string[];
+  excluded_business_ids?: string[];
   /** M3: the inspected point. */
   point?: LngLat;
   profile: UserProfile;
@@ -216,6 +243,36 @@ export interface AgentRunRequest {
   data_mode?: DataMode;
   /** True only when triggered via the Mr. A demo preset button/link. */
   demo_preset?: boolean;
+}
+
+export type IntentGoal =
+  | "long_term"
+  | "fast_payback"
+  | "side_income"
+  | "passive"
+  | "full_time"
+  | "beginner"
+  | "low_risk"
+  | "high_risk";
+
+/** What one free-text sentence says (POST /agent/parse-intent). Empty fields were not in the text. */
+export interface IntentResult {
+  city_id: string | null;
+  /** "default": the text named no supported city, so the current one is used. */
+  city_source: "text" | "default";
+  /** A city the text names that has no data yet (e.g. "Jakarta"). */
+  unsupported_city?: string | null;
+  budget_idr?: number | null;
+  budget_range?: number[] | null;
+  rent_idr?: number | null;
+  area?: { name: string; kind: "kecamatan" | "kelurahan" | "landmark"; kecamatan?: string | null; position: LngLat } | null;
+  max_distance_km?: number | null;
+  business_ids: string[];
+  excluded_business_ids: string[];
+  sectors: string[];
+  goals: IntentGoal[];
+  profile: Partial<UserProfile>;
+  mode_hint?: "recommend" | "find_location" | null;
 }
 
 export interface AgentSynthesis {
@@ -328,8 +385,21 @@ export interface CityProfile {
   h3_resolution: number;
   data_layers: string[];
   area_names: { name: string; position: LngLat }[];
+  /** Live mode: districts with the most open business room, busiest first (drives example prompts). */
+  featured_areas?: FeaturedArea[];
   /** Live mode: whether the pipeline judged this city's data good enough for recommendations. */
   readiness?: CityReadiness;
+}
+
+export interface FeaturedArea {
+  /** Kecamatan name. */
+  name: string;
+  /** Its kelurahan with the most open room. */
+  kelurahan?: string | null;
+  /** Gap-weighted centre of the district's open spots. */
+  position: LngLat;
+  open_spots: number;
+  business_types: number;
 }
 
 export interface CityReadiness {
@@ -613,6 +683,135 @@ export interface BlueprintSnapshot {
   fieldFindings?: FieldFindings | null;
   calibration?: CalibrationResult | null;
   discussionTakeaways: { question: string; answer: string; origin?: "template" | "llm" }[];
+  /** Business-plan document state (absent on blueprints saved before the plan existed). */
+  budgetIdr?: number;
+  profile?: UserProfile;
+  home?: LngLat | null;
+  plan?: BusinessPlan | null;
+  planOverrides?: PlanOverrides;
+  sections?: Partial<Record<DocumentSectionId, boolean>>;
+  strategy?: DocumentStrategy | null;
+  revisions?: DocumentRevision[];
+}
+
+/* ------------------------------------------------------------------ Business plan & document revision */
+export type PlanScenarioId = "conservative" | "base" | "optimistic";
+
+export interface BusinessPlanScenario {
+  id: PlanScenarioId;
+  customers_per_day: number;
+  monthly_revenue_idr: number;
+  monthly_gross_profit_idr: number;
+  monthly_operating_profit_idr: number;
+  payback_months: number | null;
+  annual_roi_pct: number | null;
+  share_of_residents_pct: number | null;
+}
+
+export type CapitalLineId = "lease_deposit" | "equipment_fitout" | "initial_stock" | "working_capital";
+
+/** Same arithmetic as the chat's business_plan tool (`POST /cities/{city}/business-plan`). */
+export interface BusinessPlan {
+  business_id: string;
+  business_name: string;
+  area_name: string;
+  kecamatan?: string | null;
+  city: string;
+  h3_index: string;
+  opportunity_score: number;
+  capital: {
+    total_idr: number;
+    budget_idr: number;
+    budget_left_idr: number;
+    type_range_idr: number[];
+    lines: { id: CapitalLineId; idr: number }[];
+  };
+  monthly_costs: { rent_idr: number; other_idr: number; owner_income_idr: number; total_idr: number };
+  unit_economics: {
+    avg_ticket_idr: number;
+    gross_margin_pct: number;
+    profit_per_customer_idr: number;
+    open_days_per_month: number;
+  };
+  break_even: {
+    operating_customers_per_day: number | null;
+    operating_revenue_idr: number | null;
+    payback_customers_per_day: number;
+    payback_months_target: number;
+  };
+  scenarios: BusinessPlanScenario[];
+  market: {
+    catchment_residents: number;
+    catchment_radius_m: number;
+    existing_count: number;
+    expected_count: number;
+    gap: number;
+    feasibility: number;
+    confidence: string;
+    peer_count: number;
+    nearest_competitors: { name: string; distance_m: number }[];
+  };
+  permit: { kbli_code: string; risk_level: string };
+  risks: string[];
+  assumptions_meta: Record<string, string>;
+}
+
+export interface PlanOverrides extends BreakEvenOverrides {
+  initial_capital_idr?: number | null;
+  other_monthly_costs_idr?: number | null;
+}
+
+export type DocumentSectionId =
+  | "opportunity"
+  | "plan"
+  | "competitors"
+  | "finance"
+  | "strategy"
+  | "advisor"
+  | "field"
+  | "roadmap"
+  | "sources";
+
+export interface DocumentStrategy {
+  text: string;
+  origin: "llm" | "template";
+  provider?: string | null;
+  model?: string | null;
+}
+
+export interface DocumentRevision {
+  id: string;
+  instruction: string;
+  reply: string;
+  changes: string[];
+  understood: boolean;
+  createdAt: string;
+}
+
+export interface ReviseDocumentRequest {
+  city: string;
+  h3_index: string;
+  business_id: string;
+  budget_idr: number;
+  profile: UserProfile;
+  home?: LngLat;
+  overrides: Record<string, number>;
+  sections: Partial<Record<DocumentSectionId, boolean>>;
+  strategy?: string | null;
+  strategy_origin?: "llm" | "template" | null;
+  instruction: string;
+  locale?: Locale;
+  data_mode: DataMode;
+}
+
+export interface ReviseDocumentResult {
+  reply: string;
+  understood: boolean;
+  overrides: Record<string, number>;
+  sections: Record<string, boolean>;
+  strategy: DocumentStrategy | null;
+  plan: BusinessPlan;
+  changes: string[];
 }
 
 /* ------------------------------------------------------------------ Location search & cross-city */
