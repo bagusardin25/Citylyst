@@ -1401,6 +1401,7 @@ export async function* mockAgentStream(
               ? `No tracked business type starts at ${formatIdr(req.budget_idr)} or less.`
               : "No area passed the feasibility, gap and distance filters.",
           suggestions,
+          ...(!isFind && scoped.length === 0 ? { retry_budget_idr: cheapest.capital_min_idr } : {}),
         },
       },
     };

@@ -319,6 +319,8 @@ export interface AgentRunResult {
     reason: string;
     suggestions: string[];
     code?: "mock_gate";
+    /** Set when the budget alone left nothing: the cheapest entry point, offered as a one-click rerun. */
+    retry_budget_idr?: number;
   };
 }
 
