@@ -3,6 +3,7 @@ mock engine (frontend/src/lib/mock/engine.ts) so live and mock modes behave the 
 
 from __future__ import annotations
 
+import difflib
 import json
 import math
 from collections.abc import Callable
@@ -1491,6 +1492,12 @@ ANCHOR_KIND_LABEL = {
 }
 
 _SEARCH_CACHE: dict[str, list[dict]] = {}
+# Anchors outside the city stay searchable within this many H3 rings of a city cell (about 3 km at res 9),
+# ranked below every place in the city that matches as well.
+SEARCH_BORDER_RINGS = 10
+SEARCH_OUTSIDE_PENALTY = 35.0
+SEARCH_FUZZY_MIN_CHARS = 4
+SEARCH_FUZZY_MIN_RATIO = 0.8
 
 
 FEATURED_GAP_CAP = 5.0  # one very empty cell should not make a whole district look like the best place to start
@@ -1615,7 +1622,11 @@ def _place_index(region: RegionData) -> list[dict]:
                 8.0,
             )
 
-    # 3. Anchors (campuses, stations, hospitals, markets, malls, offices, etc.)
+    # 3. Anchors (campuses, stations, hospitals, markets, malls, offices, etc.). The pipeline keeps anchors
+    # beyond the city line because they count toward catchments of border cells; search shows the ones
+    # just across it (a campus on the border) marked as outside, and drops the rest.
+    inside = set(region.cells.index[region.cells["kecamatan"].notna()]) if "kecamatan" in region.cells else set()
+    inside = inside or set(region.cells.index)
     for a in region.anchors.sort_values("weight", ascending=False).itertuples(index=False):
         name = a.name if isinstance(a.name, str) else ""
         if not name or name.lower() == "unnamed":
@@ -1623,10 +1634,39 @@ def _place_index(region: RegionData) -> list[dict]:
         kind = str(a.anchor_type)
         label = ANCHOR_KIND_LABEL.get(kind, kind.replace("_", " ").title())
         boost = 11.0 if bool(getattr(a, "on_map", False)) else 6.0
+        cell = h3.latlng_to_cell(float(a.lat), float(a.lon), res)
+        if cell not in inside:
+            if inside.isdisjoint(h3.grid_disk(cell, SEARCH_BORDER_RINGS)):
+                continue
+            label = f"{label} · outside {region.city['name']}"
+            boost -= SEARCH_OUTSIDE_PENALTY
         add(f"anchor:{a.anchor_id}", name, kind, label, float(a.lon), float(a.lat), boost + min(float(a.weight), 5.0))
 
     _SEARCH_CACHE[region.id] = entries
     return entries
+
+
+def _fuzzy_ratio(matcher: difflib.SequenceMatcher, query: str, name: str) -> float:
+    """Best similarity between the query and the name, or any run of as many words in it ("wonokrmo"
+    against "Halte Jl. Wonokromo" compares with "wonokromo"). Below SEARCH_FUZZY_MIN_RATIO it is 0.
+
+    `matcher` already holds the query as its second sequence, whose index SequenceMatcher builds once.
+    """
+    words = name.split()
+    width = len(query.split())
+    candidates = {name} | {" ".join(words[i : i + width]) for i in range(max(len(words) - width + 1, 1))}
+    best = 0.0
+    for cand in candidates:
+        floor = max(best, SEARCH_FUZZY_MIN_RATIO)
+        # The length bound and quick_ratio() both cap ratio() from above: most names fail one of them
+        # and never pay for the full match.
+        if 2 * min(len(query), len(cand)) / (len(query) + len(cand)) < floor:
+            continue
+        matcher.set_seq1(cand)
+        if matcher.quick_ratio() < floor:
+            continue
+        best = max(best, matcher.ratio())
+    return best
 
 
 def search_places(region: RegionData, query: str = "", limit: int = 8) -> list[dict]:
@@ -1639,6 +1679,7 @@ def search_places(region: RegionData, query: str = "", limit: int = 8) -> list[d
 
     tokens = [t for t in q.split() if t]
     scored: list[tuple[float, dict]] = []
+    misses: list[dict] = []
     for e in index:
         norm = e["_norm"]
         sub = e["subtitle"].lower()
@@ -1651,8 +1692,19 @@ def search_places(region: RegionData, query: str = "", limit: int = 8) -> list[d
         elif all(t in norm or t in sub for t in tokens):
             score = 40.0 + e["_boost"]
         else:
+            misses.append(e)
             continue
         scored.append((score, e))
+
+    # Typos ("wonokrmo"): only when the exact matches leave room, and only for queries long enough that a
+    # near miss still means something.
+    if len(scored) < limit and len(q) >= SEARCH_FUZZY_MIN_CHARS:
+        matcher = difflib.SequenceMatcher(None, autojunk=False)
+        matcher.set_seq2(q)
+        for e in misses:
+            ratio = _fuzzy_ratio(matcher, q, e["_norm"])
+            if ratio >= SEARCH_FUZZY_MIN_RATIO:
+                scored.append((ratio * 30.0 + e["_boost"] * 0.5, e))
 
     scored.sort(key=lambda pair: (-pair[0], len(pair[1]["name"]), pair[1]["name"]))
     return [{k: v for k, v in e.items() if not k.startswith("_")} for _, e in scored[:limit]]
