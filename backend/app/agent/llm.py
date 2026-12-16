@@ -185,15 +185,19 @@ def _provider(settings: Settings, name: str, model: str, effort: str, share: flo
     if not key or not model or name not in BASE_URLS:
         return None
     extra: dict = {}
-    if effort and name != "anthropic":
+    if effort:
         # gpt-6-luna only accepts function tools on /chat/completions with reasoning_effort="none".
         # On DeepSeek "none" switches thinking off (see Settings.llm_secondary_reasoning_effort).
+        # Claude takes "low": it still thinks, briefly (2026-12-17, claude-haiku-5-5).
         extra["reasoning_effort"] = effort
     if name == "openai":
         extra["max_completion_tokens"] = 1500
         client = AsyncOpenAI(api_key=key, max_retries=1)
     elif name in ("anthropic", "deepseek"):
-        extra["max_tokens"] = 1500
+        # Claude thinks before it answers, and on this endpoint the thinking counts against max_tokens: at 1500
+        # every claude-haiku-5-5 narrative was cut off and the template was used (2026-12-17). With
+        # reasoning_effort "low" one narrative took about 2,500 output tokens.
+        extra["max_tokens"] = 4000 if name == "anthropic" else 1500
         client = AsyncOpenAI(api_key=key, base_url=BASE_URLS[name], max_retries=1)
     else:
         extra["max_tokens"] = 3000  # reasoning models spend part of it before the answer
