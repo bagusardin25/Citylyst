@@ -115,7 +115,7 @@ def region():
 def fast_and_clean(monkeypatch):
     monkeypatch.setattr("app.agent.run.STEP_PACING_S", 0.0)
     orchestrator.CACHE.items.clear()
-    orchestrator.LIMITER.hits.clear()
+    orchestrator.LIMITER.reset()
 
 
 def _run(region, fake, **overrides):

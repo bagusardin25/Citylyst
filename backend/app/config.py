@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     agent_llm_enabled: bool = True
     agent_llm_budget_s: float = 45.0  # wall-clock budget for all LLM calls in one run
     agent_llm_runs_per_hour: int = 30  # per client IP; beyond it runs fall back to the template
+    # All clients together, over a rolling 24 hours: the cost ceiling if a client key is ever forged.
+    # 0 turns the cap off.
+    agent_llm_runs_per_day: int = 500
     agent_cache_size: int = 256  # identical requests on the same artefacts reuse the LLM narrative
 
     citylyst_data_dir: Path = Path("./data/processed")

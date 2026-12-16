@@ -2,13 +2,17 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from collections.abc import AsyncIterator
 from typing import get_args
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from app import agent, engine, plan
 from app.agent import intent, revise
@@ -75,6 +79,8 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
+# The cell layers and dossiers are large JSON; Starlette leaves text/event-stream (the agent) uncompressed.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 
 def _region(city_id: str) -> RegionData:
@@ -89,6 +95,23 @@ def _business(region: RegionData, business_id: str) -> dict:
     if bt is None:
         raise HTTPException(404, f"Unknown business type '{business_id}'")
     return bt
+
+
+def _finite_json(value):
+    """Non-finite floats as text: JSON has no NaN or Infinity, and the encoder raises on them."""
+    if isinstance(value, dict):
+        return {k: _finite_json(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_finite_json(v) for v in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """FastAPI's default 422 echoes the rejected input, and an echoed NaN turns the 422 into a 500."""
+    return JSONResponse(status_code=422, content={"detail": _finite_json(jsonable_encoder(exc.errors()))})
 
 
 def _jsonable(value):
@@ -315,10 +338,20 @@ def methodology(city_id: str) -> dict:
 
 
 def _client_key(request: Request) -> str | None:
-    """Client IP for the per-client LLM limit; behind a proxy (Railway, Vercel) the first forwarded hop."""
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
+    """Client IP for the per-client LLM limit, read only from what the proxy in front of the app wrote.
+
+    Railway's edge sets X-Real-IP to the address it accepted the connection from. Without it, the last
+    X-Forwarded-For entry is the one the nearest proxy appended; every entry before it came from the
+    client and can say anything, so the first one is never used. Without either header (local runs) the
+    socket peer is the client. uvicorn trusts forwarded headers only from 127.0.0.1 (see the Dockerfile),
+    so `request.client` is not rewritten from them either.
+    """
+    real_ip = request.headers.get("x-real-ip", "").strip()
+    if real_ip:
+        return real_ip[:64]
+    hops = [hop.strip() for hop in request.headers.get("x-forwarded-for", "").split(",") if hop.strip()]
+    if hops:
+        return hops[-1][:64]
     return request.client.host if request.client else None
 
 
