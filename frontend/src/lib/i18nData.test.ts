@@ -58,7 +58,7 @@ describe("dynamic API data localization", () => {
     );
     assert.match(
       localizeAvoidNote("7 already operate where similar areas support about 2.1.", "id"),
-      /Sudah ada 7 usaha.*2\.1/i,
+      /Sudah ada 7 usaha.*~2,1\./i,
     );
 
     const task = localizeChecklistItem(

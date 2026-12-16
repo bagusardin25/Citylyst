@@ -283,7 +283,7 @@ function MessageRow({
       <div className="flex items-start justify-end gap-2.5">
         <div className="flex max-w-[80%] flex-col items-end">
           <div className="mb-1 flex items-center gap-1.5 px-1 text-[11px] text-ink-3">
-            <span className="font-semibold text-ink-2">{bi("You", "Anda")}</span>
+            <span className="font-semibold text-ink-2">{bi("You", "Kamu")}</span>
             {message.createdAt && <span className="font-mono text-[10px]">{formatClock(message.createdAt)}</span>}
           </div>
           <div className="rounded-2xl rounded-tr-sm bg-ink px-4 py-2.5 text-[13.5px] leading-relaxed text-surface shadow-sm">

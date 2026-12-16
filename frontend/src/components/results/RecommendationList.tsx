@@ -7,7 +7,7 @@ import { BadgeConfidence, BadgeFit, Button, cx } from "@/components/blueprint/pr
 import { gapCss } from "@/components/map/layers";
 import { computeCalibration, hasFieldChanges, spotStorageKey } from "@/lib/calibration";
 import { currentCity } from "@/lib/city";
-import { formatDecimal, formatInt, formatSigned } from "@/lib/format";
+import { formatDecimal, formatIdr, formatInt, formatSigned } from "@/lib/format";
 import { localizeGapLabel, localizePattern } from "@/lib/i18n";
 import { localizeAvoidNote, localizeEmptyText, localizeRankingNote } from "@/lib/i18nData";
 import { effectiveBasis, rankedGap } from "@/lib/ranking";
@@ -242,6 +242,7 @@ export function RecommendationList() {
   const mode = useWorkspaceStore((s) => s.mode);
   const openCompare = useWorkspaceStore((s) => s.openCompare);
   const applyMrAPreset = useWorkspaceStore((s) => s.applyMrAPreset);
+  const setBudget = useWorkspaceStore((s) => s.setBudget);
   const run = useWorkspaceStore((s) => s.run);
   const { locale, t, bi } = useI18n();
 
@@ -316,6 +317,24 @@ export function RecommendationList() {
               </li>
             ))}
           </ul>
+          {result.empty.retry_budget_idr !== undefined && (
+            <div className="mt-3">
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => {
+                  setBudget(result.empty?.retry_budget_idr ?? 0);
+                  void run();
+                }}
+              >
+                <Play aria-hidden size={12} strokeWidth={2} />
+                {bi(
+                  `Try with ${formatIdr(result.empty.retry_budget_idr)}`,
+                  `Coba dengan modal ${formatIdr(result.empty.retry_budget_idr)}`,
+                )}
+              </Button>
+            </div>
+          )}
           {result.empty.code === "mock_gate" && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button

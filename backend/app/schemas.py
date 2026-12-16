@@ -2,11 +2,25 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 LngLat = tuple[float, float]
+
+
+class RequestModel(BaseModel):
+    """Base of every request body and the models nested in one: NaN and ±Infinity are rejected with a
+    422 instead of reaching the engine, where they end in a 500 or in nonsense rankings."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+
+# Request field types. Text that can reach the LLM prompt is capped so one request cannot fill it.
+BudgetIdr = Annotated[float, Field(ge=0, le=50_000_000_000)]
+DistanceKm = Annotated[float, Field(gt=0, le=1_000)]
+Ident = Annotated[str, Field(max_length=64)]
+ShortText = Annotated[str, Field(max_length=200)]
 AppMode = Literal["recommend", "inspect_point", "find_location", "service_desert"]
 CompetitionPattern = Literal["dispersed", "clustered"]
 UserFitLevel = Literal["good_fit", "conditional_fit", "low_fit"]
@@ -211,8 +225,8 @@ class SaturatedItem(BaseModel):
 Asset = Literal["owns_space", "owns_motorbike", "owns_car"]
 
 
-class UserProfile(BaseModel):
-    skills: list[str] = []
+class UserProfile(RequestModel):
+    skills: list[ShortText] = Field(default=[], max_length=30)
     time: Literal["full_time", "part_time", "passive"] | None = None
     risk: Literal["low", "medium", "high"] | None = None
     # What the person already has. `owns_space` means premises at their home pin: rent is 0 there.
@@ -222,17 +236,17 @@ class UserProfile(BaseModel):
     income_target_idr: float | None = Field(default=None, ge=0)
 
 
-class AgentRunRequest(BaseModel):
+class AgentRunRequest(RequestModel):
     mode: AppMode
-    city: str
-    query_text: str | None = None
-    budget_idr: float
+    city: Ident
+    query_text: str | None = Field(default=None, max_length=2000)
+    budget_idr: BudgetIdr
     home: LngLat | None = None
-    max_distance_km: float | None = None
-    business_id: str | None = None
+    max_distance_km: DistanceKm | None = None
+    business_id: Ident | None = None
     # Recommend mode: business types the person asked for ("kuliner") or ruled out ("bukan laundry").
-    preferred_business_ids: list[str] = []
-    excluded_business_ids: list[str] = []
+    preferred_business_ids: list[Ident] = Field(default=[], max_length=64)
+    excluded_business_ids: list[Ident] = Field(default=[], max_length=64)
     point: LngLat | None = None
     profile: UserProfile = UserProfile()
     locale: Literal["en", "id"] | None = None
@@ -241,10 +255,10 @@ class AgentRunRequest(BaseModel):
     demo_preset: bool = False
 
 
-class IntentRequest(BaseModel):
+class IntentRequest(RequestModel):
     text: str = Field(min_length=1, max_length=2000)
     # The city the person is looking at; used when the text names none.
-    city: str | None = None
+    city: Ident | None = None
 
 
 class IntentArea(BaseModel):
@@ -282,22 +296,22 @@ class IntentResult(BaseModel):
     mode_hint: Literal["recommend", "find_location"] | None = None
 
 
-class DossierRequest(BaseModel):
-    h3_index: str
-    business_id: str
-    budget_idr: float
+class DossierRequest(RequestModel):
+    h3_index: Ident
+    business_id: Ident
+    budget_idr: BudgetIdr
     profile: UserProfile = UserProfile()
     # Home pin: with `owns_space`, the dossier for the home cell assumes no rent.
     home: LngLat | None = None
 
 
-class CompareRequest(BaseModel):
+class CompareRequest(RequestModel):
     """Backend-only: one business type at two cells, for the `compare` agent tool."""
 
-    business_id: str
-    h3_a: str
-    h3_b: str
-    budget_idr: float = 0
+    business_id: Ident
+    h3_a: Ident
+    h3_b: Ident
+    budget_idr: BudgetIdr = 0
     profile: UserProfile = UserProfile()
 
 
@@ -412,10 +426,10 @@ class SurveyChecklistItem(BaseModel):
     action_url: str | None = None
 
 
-class SpotFieldContextRequest(BaseModel):
-    h3_index: str
-    business_id: str
-    budget_idr: float = 0
+class SpotFieldContextRequest(RequestModel):
+    h3_index: Ident
+    business_id: Ident
+    budget_idr: BudgetIdr = 0
     profile: UserProfile = UserProfile()
     home: LngLat | None = None
 
@@ -430,16 +444,16 @@ class SpotFieldContext(BaseModel):
     checklist: list[SurveyChecklistItem]
 
 
-class FieldFindings(BaseModel):
+class FieldFindings(RequestModel):
     extra_unmapped_competitors: int = Field(default=0, ge=0, le=50)
-    closed_competitor_ids: list[str] = []
+    closed_competitor_ids: list[Ident] = Field(default=[], max_length=100)
     actual_monthly_rent_idr: float | None = Field(default=None, ge=0)
     zoning_check: ZoningCheck = "unchecked"
-    checked_items: list[str] = []
+    checked_items: list[Ident] = Field(default=[], max_length=100)
     notes: str = Field(default="", max_length=600)
 
 
-class BreakEvenOverrides(BaseModel):
+class BreakEvenOverrides(RequestModel):
     monthly_rent_idr: float | None = Field(default=None, ge=0)
     avg_ticket_idr: float | None = Field(default=None, gt=0)
     gross_margin_pct: float | None = Field(default=None, gt=0, le=100)
@@ -454,25 +468,25 @@ class PlanOverrides(BreakEvenOverrides):
     other_monthly_costs_idr: float | None = Field(default=None, ge=0)
 
 
-class BusinessPlanRequest(BaseModel):
-    h3_index: str
-    business_id: str
-    budget_idr: float
+class BusinessPlanRequest(RequestModel):
+    h3_index: Ident
+    business_id: Ident
+    budget_idr: BudgetIdr
     profile: UserProfile = UserProfile()
     home: LngLat | None = None
     overrides: PlanOverrides | None = None
 
 
-class ReviseDocumentRequest(BaseModel):
-    city: str
-    h3_index: str
-    business_id: str
-    budget_idr: float
+class ReviseDocumentRequest(RequestModel):
+    city: Ident
+    h3_index: Ident
+    business_id: Ident
+    budget_idr: BudgetIdr
     profile: UserProfile = UserProfile()
     home: LngLat | None = None
-    overrides: dict[str, float] = {}
+    overrides: dict[Ident, float] = Field(default={}, max_length=32)
     # Which document sections are shown, by id (missing ids keep their default).
-    sections: dict[str, bool] = {}
+    sections: dict[Ident, bool] = Field(default={}, max_length=64)
     strategy: str | None = Field(default=None, max_length=4000)
     strategy_origin: Literal["llm", "template"] | None = None
     instruction: str = Field(min_length=1, max_length=1000)
@@ -480,10 +494,10 @@ class ReviseDocumentRequest(BaseModel):
     data_mode: Literal["mock", "live"] = "mock"
 
 
-class CalibrateRequest(BaseModel):
-    h3_index: str
-    business_id: str
-    budget_idr: float
+class CalibrateRequest(RequestModel):
+    h3_index: Ident
+    business_id: Ident
+    budget_idr: BudgetIdr
     profile: UserProfile = UserProfile()
     home: LngLat | None = None
     findings: FieldFindings = FieldFindings()
@@ -535,39 +549,40 @@ class CalibrationResult(BaseModel):
 
 
 # ------------------------------------------------------------------ Grounded multi-turn discussion
-class DiscussionTurn(BaseModel):
+class DiscussionTurn(RequestModel):
     role: Literal["user", "assistant"]
     content: str = Field(max_length=2000)
 
 
-class DiscussionSelectedSpot(BaseModel):
-    business_id: str
-    h3_index: str
-    area_name: str | None = None
+class DiscussionSelectedSpot(RequestModel):
+    business_id: Ident
+    h3_index: Ident
+    area_name: ShortText | None = None
     break_even_overrides: BreakEvenOverrides | None = None
     field_findings: FieldFindings | None = None
 
 
-class DiscussionRecommendationRef(BaseModel):
-    rank: int
-    id: str
-    business_id: str
-    business_name: str
-    area_name: str
-    h3_index: str
+class DiscussionRecommendationRef(RequestModel):
+    rank: int = Field(ge=0, le=1000)
+    id: ShortText
+    business_id: Ident
+    business_name: ShortText
+    area_name: ShortText
+    h3_index: Ident
 
 
-class AgentDiscussRequest(BaseModel):
-    city: str
+class AgentDiscussRequest(RequestModel):
+    city: Ident
     message: str = Field(min_length=1, max_length=1000)
     mode: AppMode = "recommend"
-    budget_idr: float
+    budget_idr: BudgetIdr
     home: LngLat | None = None
-    max_distance_km: float | None = None
-    business_id: str | None = None
+    max_distance_km: DistanceKm | None = None
+    business_id: Ident | None = None
     profile: UserProfile = UserProfile()
-    history: list[DiscussionTurn] = []
-    recommendations: list[DiscussionRecommendationRef] = []
+    # The app sends its last 10 messages and its whole result list (about 10); the caps leave room.
+    history: list[DiscussionTurn] = Field(default=[], max_length=20)
+    recommendations: list[DiscussionRecommendationRef] = Field(default=[], max_length=50)
     selected: DiscussionSelectedSpot | None = None
     locale: Literal["en", "id"] | None = None
     # Data provenance passed to the LLM via discussion context. Defaults to fail-closed mock.
@@ -585,11 +600,11 @@ class SearchPlaceResult(BaseModel):
     h3_index: str | None = None
 
 
-class CompareCitiesRequest(BaseModel):
-    business_id: str | None = None
-    budget_idr: float = 50_000_000
+class CompareCitiesRequest(RequestModel):
+    business_id: Ident | None = None
+    budget_idr: BudgetIdr = 50_000_000
     profile: UserProfile = UserProfile()
-    cities: list[str] | None = None
+    cities: list[Ident] | None = Field(default=None, max_length=20)
 
 
 class CityBenchmarkLead(BaseModel):

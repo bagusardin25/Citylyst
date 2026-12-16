@@ -325,12 +325,14 @@ def test_anthropic_provider_supported_via_openai_compat():
     from app.config import Settings
 
     s = Settings(anthropic_api_key="sk-ant-test")
-    p = _provider(s, "anthropic", "claude-3-5-sonnet-latest", "none")
+    p = _provider(s, "anthropic", "claude-haiku-5-5", "low")
     assert p is not None
     assert p.name == "anthropic"
-    assert p.model == "claude-3-5-sonnet-latest"
-    assert "reasoning_effort" not in p.extra
-    assert p.extra["max_tokens"] == 1500
+    assert p.model == "claude-haiku-5-5"
+    assert p.extra["reasoning_effort"] == "low"
+    # Thinking counts against max_tokens on this endpoint; 1500 cut every narrative off.
+    assert p.extra["max_tokens"] == 4000
+    assert "reasoning_effort" not in _provider(s, "anthropic", "claude-haiku-5-5", "").extra
 
 
 def test_discuss_mock_gate_and_mr_a_demo_prefix(monkeypatch, sample_spot):

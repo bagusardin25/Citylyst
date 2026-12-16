@@ -296,6 +296,7 @@ export const agentRunResultSchema = z.object({
       reason: z.string(),
       suggestions: z.array(z.string()),
       code: z.enum(["mock_gate"]).optional(),
+      retry_budget_idr: z.number().optional(),
     })
     .optional(),
 }) satisfies z.ZodType<AgentRunResult>;

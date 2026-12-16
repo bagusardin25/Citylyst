@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { Basemap } from "@/components/map/BlueprintMap";
 import { ApiError, DATA_MODE, api } from "@/lib/api/client";
 import { EMPTY_FIELD_FINDINGS, spotStorageKey } from "@/lib/calibration";
+import { setFormatLocale } from "@/lib/format";
 import { cityMeta, currentCity } from "@/lib/city";
 import { loadSavedLocale, localizeBusinessName, mrAQueryForLocale, saveLocale } from "@/lib/i18n";
 import { actionSpecificity, cellCenter } from "@/lib/mapFocus";
@@ -90,6 +91,10 @@ interface WorkspaceState {
   runError: string | null;
   lastRequest: AgentRunRequest | null;
   result: AgentRunResult | null;
+  /** The finished result is being fetched again in the newly chosen language. */
+  relocalizing: boolean;
+  /** Bumped when a run lands a result; a language rewrite of that result does not bump it. */
+  resultNonce: number;
   notice: string | null;
   /** Timeline row whose raw tool output is expanded. */
   openStepId: string | null;
@@ -304,6 +309,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       runError: null,
       lastRequest: request,
       result: null,
+      relocalizing: false,
       selected: null,
       inspectorTab: "overview",
       peerFlash: null,
@@ -339,12 +345,13 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
             }
           } else if (event.type === "result") {
             const result = event.data;
-            set({
+            set((state) => ({
               result,
               runStatus: "done",
+              resultNonce: state.resultNonce + 1,
               peerFlash: null,
-              heatmapBusinessId: result.heatmap_business_id ?? get().heatmapBusinessId,
-            });
+              heatmapBusinessId: result.heatmap_business_id ?? state.heatmapBusinessId,
+            }));
             // Frame the leads so their markers can be told apart: left at the opening zoom, leads in
             // one town of a large regency (Lumajang) pile up. A checked spot already has the camera on it.
             if (request.mode !== "inspect_point") get().frameResults(result.recommendations.map((r) => r.centroid));
@@ -379,6 +386,60 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     }
   }
 
+  /**
+   * After a language switch, fetch the finished run again in the new language and swap in the texts the
+   * backend writes in it (the summary and the step notes) without clearing the screen: the cards, the open
+   * spot and the chat stay as they are. The Mr A preset question is swapped for its translation, because
+   * the backend writes the summary in the language of the question.
+   */
+  async function relocalize(locale: Locale): Promise<void> {
+    const state = get();
+    const last = state.lastRequest;
+    if (!last || state.runStatus !== "done" || !state.result || last.locale === locale) return;
+    const city = cityMeta().label;
+    const otherLocale: Locale = locale === "id" ? "en" : "id";
+    const presetQuestion = last.query_text === mrAQueryForLocale(city, otherLocale);
+    const request: AgentRunRequest = {
+      ...last,
+      locale,
+      ...(presetQuestion ? { query_text: mrAQueryForLocale(city, locale) } : {}),
+    };
+    if (presetQuestion && state.queryText.trim() === last.query_text) set({ queryText: request.query_text ?? "" });
+
+    controller?.abort();
+    const local = new AbortController();
+    controller = local;
+    set({ relocalizing: true, lastRequest: request });
+    const steps: AgentStepEvent[] = [];
+    try {
+      await api.streamAgentRun(
+        request,
+        (event) => {
+          if (local.signal.aborted) return;
+          if (event.type === "step") {
+            const i = steps.findIndex((s) => s.step_id === event.data.step_id);
+            if (i === -1) steps.push(event.data);
+            else steps[i] = event.data;
+          } else if (event.type === "result") {
+            // Cards, scores and the open spot carry no language of their own (the app localizes them), so
+            // only the texts written in the run's language are swapped.
+            const current = get().result;
+            if (!current) return;
+            set({
+              result: { ...current, synthesis: event.data.synthesis, empty: event.data.empty ?? current.empty },
+              steps: steps.length ? steps : get().steps,
+            });
+          }
+        },
+        local.signal,
+      );
+    } catch {
+      // The texts stay in the old language; the result itself is unchanged.
+    } finally {
+      if (controller === local) set({ relocalizing: false });
+    }
+  }
+
   return {
     locale: "en",
     mode: "recommend",
@@ -408,6 +469,8 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     runError: null,
     lastRequest: null,
     result: null,
+    relocalizing: false,
+    resultNonce: 0,
     notice: null,
     openStepId: null,
 
@@ -444,6 +507,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       saveLocale(locale);
       playSfx("tick");
       set({ locale });
+      void relocalize(locale);
     },
     setMode: (mode) => {
       if (mode === get().mode) return;
@@ -1064,4 +1128,11 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       }
     },
   };
+});
+
+// Formatted numbers follow the interface language (lib/format.ts): IDR 50M / 47,295 in English,
+// Rp50 juta / 47.295 in Indonesian. Registered before any component subscribes, so it runs first.
+setFormatLocale(useWorkspaceStore.getState().locale);
+useWorkspaceStore.subscribe((state, prev) => {
+  if (state.locale !== prev.locale) setFormatLocale(state.locale);
 });

@@ -105,6 +105,8 @@ def test_budget_too_small_explains_why(client):
     events = _stream(client, {"mode": "recommend", "city": "surabaya", "budget_idr": 1_000_000, "profile": PROFILE})
     result = events[-1][1]
     assert result["recommendations"] == [] and result["empty"]["suggestions"]
+    # The app turns this into a "Try with IDR …" button: the cheapest entry point, above the budget given.
+    assert result["empty"]["retry_budget_idr"] > 1_000_000
 
 
 # ---------------------------------------------------------------- consistency between tools (review A–D)

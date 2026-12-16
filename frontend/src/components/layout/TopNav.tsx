@@ -270,9 +270,10 @@ export function TopNav({ variant = "site", active }: { variant?: "site" | "works
         <Link
           href="/methodology"
           aria-current={active === "methodology" ? "page" : undefined}
-          className={cx(buttonClass("ghost", "sm"), active === "methodology" && "bg-subtle text-ink")}
+          className={cx(buttonClass("ghost", "sm"), "px-2 sm:px-3", active === "methodology" && "bg-subtle text-ink")}
         >
-          {t("nav.howItWorks")}
+          <span className="sm:hidden">{t("nav.guide")}</span>
+          <span className="hidden sm:inline">{t("nav.howItWorks")}</span>
         </Link>
         <LocaleToggle />
         <span className="hidden sm:inline-flex">
@@ -288,14 +289,15 @@ export function TopNav({ variant = "site", active }: { variant?: "site" | "works
 
   return (
     <header className="relative z-30 shrink-0 border-b border-hairline bg-surface">
-      <div className="flex h-12 items-center gap-2 px-3 sm:gap-3 sm:px-4">
+      {/* Wraps instead of overflowing: below ~420 px the controls drop to a second row. */}
+      <div className="flex min-h-12 flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2 sm:flex-nowrap sm:gap-3 sm:px-4 sm:py-0">
         <Link href="/" className="flex shrink-0 items-center gap-2" aria-label="Citylyst home">
           <BrandMark />
           <span className="text-[15px] font-bold tracking-[0.04em]">CITYLYST</span>
           {!isWorkspace && <span className="mono-label hidden text-ink-3 sm:inline">v0.3</span>}
         </Link>
         <CitySwitcher className="flex border-l border-hairline pl-2.5 sm:pl-3" />
-        <div className="ml-auto flex items-center gap-1.5">{right}</div>
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">{right}</div>
       </div>
     </header>
   );

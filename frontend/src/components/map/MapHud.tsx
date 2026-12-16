@@ -230,7 +230,7 @@ export function MapHud({
           className="mono-label inline-flex h-7 items-center gap-1 rounded-bp border border-hairline bg-surface px-1.5 text-ink-2 shadow-float hover:border-strong hover:text-ink"
         >
           <Maximize aria-hidden size={11} strokeWidth={1.5} />
-          {bi("Reset", "Reset")}
+          {bi("Reset", "Atur ulang")}
         </button>
 
         {IS_FIXTURE && <FixtureBadge locale={locale} className="shadow-float" />}

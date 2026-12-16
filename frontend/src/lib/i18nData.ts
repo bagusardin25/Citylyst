@@ -1,4 +1,5 @@
 import { BUSINESS_LABELS, SKILL_LABELS, type Locale } from "./i18n.ts";
+import { formatIdr } from "./format.ts";
 import type {
   PermitRiskLevel,
   RankingBasis,
@@ -406,9 +407,9 @@ export function localizeAvoidNote(note: string, locale: Locale): string {
     let tail = main[3] ?? "";
     const twin = tail.match(/^\s*A different spot from #(\d+) in (.+?), ([\d.]+) km away\.$/i);
     if (twin) {
-      tail = ` Titik berbeda dari #${twin[1]} di ${twin[2]}, berjarak ${twin[3]} km.`;
+      tail = ` Titik berbeda dari #${twin[1]} di ${twin[2]}, berjarak ${idNumberStyle(twin[3])} km.`;
     }
-    out = `Sudah ada ${main[1]} usaha beroperasi, padahal area serupa rata-rata hanya menampung ~${main[2]}.${tail}`;
+    out = `Sudah ada ${main[1]} usaha beroperasi, padahal area serupa rata-rata hanya menampung ~${idNumberStyle(main[2])}.${tail}`;
   }
   return out;
 }
@@ -427,6 +428,25 @@ export function localizeRankingNote(note: string, basis: RankingBasis | undefine
   return note;
 }
 
+/** Rupiah amount written as `IDR 25M`, `IDR 1.5B`, `IDR 18,000` or `Rp25 juta`; null when there is none. */
+export function idrInText(text: string): number | null {
+  const en = text.match(/IDR\s*([\d.,]+)\s*([MB])?/i);
+  if (en) {
+    const value = Number(en[1].replace(/,/g, ""));
+    if (!Number.isFinite(value)) return null;
+    const unit = en[2]?.toUpperCase();
+    return value * (unit === "B" ? 1e9 : unit === "M" ? 1e6 : 1);
+  }
+  const id = text.match(/Rp\s*([\d.,]+)\s*(juta|miliar)?/i);
+  if (id) {
+    const value = Number(id[2] ? id[1].replace(/\./g, "").replace(",", ".") : id[1].replace(/\./g, ""));
+    if (!Number.isFinite(value)) return null;
+    const unit = id[2]?.toLowerCase();
+    return value * (unit === "miliar" ? 1e9 : unit === "juta" ? 1e6 : 1);
+  }
+  return null;
+}
+
 export function localizeEmptyText(text: string, locale: Locale): string {
   if (locale !== "id") return text;
   const m = text.match(/^That point is outside the (.+?) pilot grid/i);
@@ -437,9 +457,29 @@ export function localizeEmptyText(text: string, locale: Locale): string {
   if (/No neighborhoods met/i.test(text) || /No areas met/i.test(text)) {
     return "Belum ada area yang memenuhi semua filter yang diterapkan.";
   }
+  const noType = text.match(/^No tracked business type starts at (.+?) or less/i);
+  if (noType) {
+    const amount = idrInText(noType[1]);
+    return `Belum ada jenis usaha yang bisa dimulai dengan modal ${amount === null ? noType[1] : formatIdr(amount)} atau kurang.`;
+  }
+  const raise = text.match(/^Raise the budget to at least (.+?) — the lowest entry point \((.+)\)/i);
+  if (raise) {
+    const amount = idrInText(raise[1]);
+    return `Naikkan modal ke minimal ${amount === null ? raise[1] : formatIdr(amount)}, modal awal termurah (${localBizShortWord(raise[2])}).`;
+  }
   if (/Try increasing your budget/i.test(text) || /Raise the budget/i.test(text)) {
     return "Coba naikkan batas modal awal atau lihat usaha dengan modal lebih kecil.";
   }
+  if (/^No area passed the feasibility/i.test(text)) {
+    return "Belum ada area yang lolos saringan permintaan, ruang usaha, dan jarak.";
+  }
+  if (/^Try another business type/i.test(text)) {
+    return "Coba jenis usaha lain: usaha ini belum punya ruang di area dengan permintaan tinggi.";
+  }
+  if (/^Low risk tolerance keeps only/i.test(text)) {
+    return "Toleransi risiko rendah hanya menyisakan area yang paling aman datanya. Ubah risiko ke Sedang untuk melihat lebih banyak.";
+  }
+  if (/^Loosen a filter/i.test(text)) return "Longgarkan salah satu filter lalu jalankan lagi.";
   if (/Increase the max distance/i.test(text) || /Widen the distance/i.test(text) || /Expand the radius/i.test(text)) {
     return "Perlebar jarak tempuh maksimal atau hapus pin rumah untuk memindai seluruh kota.";
   }
@@ -623,5 +663,16 @@ export function localizeStepSummary(summary: string | undefined, locale: Locale)
   out = out.replace(/within (\d+) m/gi, "radius $1 m");
   out = out.replace(/within (\d+) km/gi, "radius $1 km");
   out = out.replace(/No demand anchors/i, "Tidak ada pusat keramaian");
-  return out;
+  out = out.replace(/(\d[\d,]*) H3 cells · (\d+) open data layers/i, "$1 sel H3 · $2 lapisan data terbuka");
+  return idNumberStyle(out);
+}
+
+/**
+ * Backend text is English, so its numbers are too: `1,090` and `11.6`. In Indonesian they read `1.090` and
+ * `11,6`. Only grouped thousands and decimals change; plain integers and ids stay as they are.
+ */
+export function idNumberStyle(text: string): string {
+  return text.replace(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+/g, (num) =>
+    num.replace(/[,.]/g, (sep) => (sep === "," ? "." : ",")),
+  );
 }

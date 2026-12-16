@@ -37,14 +37,24 @@ const SUBTITLE_ID_MAP: [RegExp, string][] = [
   [/^Office \/ hub$/i, "Perkantoran"],
   [/^School$/i, "Sekolah"],
   [/^Clinic$/i, "Klinik"],
+  [/^Landmark$/i, "Tempat menarik"],
 ];
+
+/** The backend marks places just across the city line as "<kind> · outside <city>". */
+const OUTSIDE_SUFFIX = / · outside (.+)$/i;
 
 function localizeSubtitle(subtitle: string, locale: "en" | "id"): string {
   if (locale !== "id") return subtitle;
+  const outside = subtitle.match(OUTSIDE_SUFFIX);
+  const base = outside ? subtitle.slice(0, outside.index) : subtitle;
+  let localized = base;
   for (const [re, replacement] of SUBTITLE_ID_MAP) {
-    if (re.test(subtitle)) return subtitle.replace(re, replacement);
+    if (re.test(base)) {
+      localized = base.replace(re, replacement);
+      break;
+    }
   }
-  return subtitle;
+  return outside ? `${localized} · di luar ${outside[1]}` : localized;
 }
 
 /**

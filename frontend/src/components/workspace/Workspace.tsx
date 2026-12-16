@@ -97,6 +97,7 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
   const setDiscussionOpen = useWorkspaceStore((s) => s.setDiscussionOpen);
   const runStatus = useWorkspaceStore((s) => s.runStatus);
   const result = useWorkspaceStore((s) => s.result);
+  const resultNonce = useWorkspaceStore((s) => s.resultNonce);
   const pinMode = useWorkspaceStore((s) => s.pinMode);
   const openStepId = useWorkspaceStore((s) => s.openStepId);
   const { bi } = useI18n();
@@ -123,11 +124,13 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
     if (runStatus === "running") {
       setTab("search");
       setSnap("half");
-    } else if (runStatus === "done" && result) {
+    } else if (runStatus === "done" && useWorkspaceStore.getState().result) {
       setTab("results");
       setSnap("half");
     }
-  }, [runStatus, result]);
+    // Keyed on resultNonce, not the result: a language switch rewrites the summary of the same run, and the
+    // sheet then stays on whatever tab is open.
+  }, [runStatus, resultNonce]);
   // Out of the way while the person aims at the map, then back where it was: once the pin is down they go on with
   // the form (distance, then run), which a sheet left at peek hid behind its tab row.
   const snapBeforePin = useRef<SheetSnap | null>(null);

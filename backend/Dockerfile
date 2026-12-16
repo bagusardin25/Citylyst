@@ -49,4 +49,7 @@ ENV CITYLYST_DATA_DIR=/app/data/processed \
     PORT=8000
 EXPOSE 8000
 
-CMD ["sh", "-c", "exec /app/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]
+# No --forwarded-allow-ips='*': trusting every peer lets a client pick its own IP with X-Forwarded-For and
+# slip past the per-client LLM limit. uvicorn then trusts forwarded headers from 127.0.0.1 only (or from
+# FORWARDED_ALLOW_IPS when set), and the app reads Railway's X-Real-IP itself (app.main._client_key).
+CMD ["sh", "-c", "exec /app/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers"]

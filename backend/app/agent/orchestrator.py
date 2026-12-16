@@ -60,28 +60,59 @@ class _Cache:
 
 
 class _RateLimiter:
-    """LLM runs per client per hour. Over the limit the run still completes, with template narration."""
+    """LLM runs per client per hour, plus one cap on all clients' runs per day. Over either limit the run
+    still completes, with template narration.
 
-    def __init__(self, per_hour: int):
+    The client key comes from a proxy header (see main._client_key). The daily cap does not depend on it,
+    so even a client that could forge that header can only spend one day's quota.
+    """
+
+    HOUR_S = 3600.0
+    DAY_S = 86_400.0
+    MAX_TRACKED_CLIENTS = 10_000  # forged or rotating keys must not grow the table without end
+
+    def __init__(self, per_hour: int, per_day: int = 0):
         self.per_hour = per_hour
+        self.per_day = per_day
         self.hits: dict[str, deque[float]] = defaultdict(deque)
+        self.day: deque[float] = deque()
+
+    def reset(self) -> None:
+        self.hits.clear()
+        self.day.clear()
+
+    def _forget_idle_clients(self, now: float) -> None:
+        idle = [k for k, w in self.hits.items() if not w or now - w[-1] > self.HOUR_S]
+        for k in idle:
+            del self.hits[k]
+        # Still too many active keys: drop the ones that started earliest.
+        while len(self.hits) > self.MAX_TRACKED_CLIENTS:
+            del self.hits[next(iter(self.hits))]
 
     def allow(self, key: str | None) -> bool:
-        if not key or self.per_hour <= 0:  # no client key, or no limit configured
-            return True
         now = time.monotonic()
-        window = self.hits[key]
-        while window and now - window[0] > 3600:
-            window.popleft()
-        if len(window) >= self.per_hour:
-            return False
-        window.append(now)
+        if self.per_day > 0:
+            while self.day and now - self.day[0] > self.DAY_S:
+                self.day.popleft()
+            if len(self.day) >= self.per_day:
+                return False
+        if key and self.per_hour > 0:  # no client key, or no per-client limit: only the daily cap applies
+            window = self.hits[key]
+            while window and now - window[0] > self.HOUR_S:
+                window.popleft()
+            if len(window) >= self.per_hour:
+                return False
+            window.append(now)
+            if len(self.hits) > self.MAX_TRACKED_CLIENTS:
+                self._forget_idle_clients(now)
+        if self.per_day > 0:
+            self.day.append(now)
         return True
 
 
 _settings = get_settings()
 CACHE = _Cache(_settings.agent_cache_size)
-LIMITER = _RateLimiter(_settings.agent_llm_runs_per_hour)
+LIMITER = _RateLimiter(_settings.agent_llm_runs_per_hour, _settings.agent_llm_runs_per_day)
 
 
 def _cache_key(region: RegionData, req: AgentRunRequest, llm: LLM) -> str:

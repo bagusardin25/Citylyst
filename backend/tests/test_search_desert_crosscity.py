@@ -53,6 +53,24 @@ def test_smart_location_search_finds_districts_and_landmarks(client):
     assert len(campus) > 0
 
 
+def test_search_tolerates_a_typo(client):
+    hits = client.get("/cities/surabaya/search", params={"q": "wonokrmo"}).json()
+    assert hits and hits[0]["name"].lower() == "wonokromo"
+
+
+def test_search_ranks_places_in_the_city_above_namesakes_across_the_border(client):
+    # Wonocolo is a kecamatan of Surabaya and a desa in Taman, Sidoarjo; anchors of the second are in the
+    # data because they count toward catchments of border cells.
+    hits = client.get("/cities/surabaya/search", params={"q": "wonocolo", "limit": 20}).json()
+    assert hits[0]["kind"] == "kecamatan" and hits[0]["name"] == "Wonocolo"
+    outside = [i for i, p in enumerate(hits) if "outside" in p["subtitle"]]
+    inside = [i for i, p in enumerate(hits) if "outside" not in p["subtitle"]]
+    assert outside, "the Sidoarjo namesakes stay findable, marked as outside the city"
+    assert max(inside) < min(outside)
+    default = client.get("/cities/surabaya/search", params={"q": "wonocolo"}).json()
+    assert not any("outside" in p["subtitle"] for p in default)
+
+
 def test_service_desert_mode_returns_zero_supply_populated_areas(client):
     events = _stream(
         client,

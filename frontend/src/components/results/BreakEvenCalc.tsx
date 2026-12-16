@@ -150,7 +150,7 @@ export function BreakEvenCalc({
     avg_ticket_idr: bi("Avg. spend per customer", "Rata-rata belanja / pelanggan"),
     gross_margin_pct: bi("Profit margin per sale", "Keuntungan kotor per transaksi"),
     payback_months: bi("Time to earn back capital", "Target lama balik modal"),
-    owner_income_idr: bi("Your monthly take-home", "Target penghasilan Anda / bulan"),
+    owner_income_idr: bi("Your monthly take-home", "Target penghasilanmu / bulan"),
   };
 
   const storedOverrides = useWorkspaceStore((s) => (spotKey ? s.breakEvenOverrides[spotKey] : undefined));
@@ -314,7 +314,7 @@ export function BreakEvenCalc({
               className="inline-flex h-6 items-center gap-1 rounded-bp border border-hairline px-2 text-[11.5px] text-ink-2 hover:border-strong hover:text-ink"
             >
               <RotateCcw aria-hidden size={10} strokeWidth={1.75} />
-              {bi("Reset", "Reset")}
+              {bi("Reset", "Atur ulang")}
             </button>
           )}
         </div>
@@ -495,7 +495,7 @@ export function BreakEvenCalc({
                     className="inline-flex items-center gap-1 text-[11px] text-ink-3 hover:text-ink"
                   >
                     <RotateCcw aria-hidden size={10} />
-                    Reset
+                    {bi("Reset", "Atur ulang")}
                   </button>
                 )}
               </div>

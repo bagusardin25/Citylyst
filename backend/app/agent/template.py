@@ -773,6 +773,12 @@ async def stream(run: Run) -> AsyncIterator[dict]:
                         else "No area passed the feasibility, gap and distance filters."
                     ),
                     "suggestions": suggestions,
+                    # The budget is the only blocker: the app offers to run again at the cheapest entry point.
+                    **(
+                        {"retry_budget_idr": float(cheapest["capital_idr"]["min"])}
+                        if not is_find and not scoped
+                        else {}
+                    ),
                 },
             },
         }
