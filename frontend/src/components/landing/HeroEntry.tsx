@@ -243,6 +243,11 @@ export function TransparencyStrip() {
   const fallbackSources = IS_FIXTURE
     ? "Overture Maps · Foursquare OS · OpenStreetMap · WorldPop"
     : "Overture Maps · OpenStreetMap · Meta HRSL · BPS";
+  // The strip names four sources; the count covers them all, so say how many more the link lists.
+  const shownSources = sourceNames?.length ? sourceNames : fallbackSources.split(" · ");
+  const moreSources = sourceCount - shownSources.length;
+  const sourceList =
+    shownSources.join(" · ") + (moreSources > 0 ? bi(` + ${moreSources} more`, ` + ${moreSources} lainnya`) : "");
 
   const holdoutKicker =
     measured || !IS_FIXTURE
@@ -295,8 +300,8 @@ export function TransparencyStrip() {
         kicker={bi("Open public data only", "Data publik terbuka")}
         value={bi(`${sourceCount} sources`, `${sourceCount} sumber`)}
         body={bi(
-          `${sourceNames?.length ? sourceNames.join(" · ") : fallbackSources}. Fully attributed, never scraped.`,
-          `${sourceNames?.length ? sourceNames.join(" · ") : fallbackSources}. Teratribusi penuh, bukan scraping.`,
+          `${sourceList}. Fully attributed, never scraped.`,
+          `${sourceList}. Teratribusi penuh, bukan scraping.`,
         )}
         href="/methodology#data"
         linkLabel={bi("Sources & licences", "Sumber & lisensi")}

@@ -10,8 +10,14 @@ const PARTS: Record<OpportunityComponentId, { en: [string, string]; id: [string,
     id: ["Ruang usaha baru", "Selisih dengan area mirip, dikoreksi bila data jenis usaha ini tipis"],
   },
   demand: {
-    en: ["Local demand", "Where this spot's demand score sits among the city's cells"],
-    id: ["Permintaan lokal", "Posisi skor permintaan titik ini di antara sel kota"],
+    en: [
+      "Demand rank",
+      "The demand score's rank in the city, on this scale: top 50% of cells = 0, the very top = 100",
+    ],
+    id: [
+      "Peringkat permintaan",
+      "Peringkat skor permintaan di kota, pada skala ini: 50% sel teratas = 0, paling atas = 100",
+    ],
   },
   payback: {
     en: ["Customers needed", "How small a share of nearby residents must buy each day to break even"],
@@ -34,6 +40,14 @@ const PARTS: Record<OpportunityComponentId, { en: [string, string]; id: [string,
     id: ["Daya beli", "Tingkat kesejahteraan sekitar titik dibanding harga rata-rata"],
   },
 };
+
+/**
+ * The demand part is the city percentile of the demand score spread over 0–1 (50th → 0, 100th → 1; see
+ * engine.demand_value). Undone, it gives the "top N%" the score card prints, so both read the same.
+ */
+export function demandTopShare(value: number): number {
+  return Math.max(1, Math.round(50 * (1 - value)));
+}
 
 /** Compact "index 72" chip for list cards. */
 export function OpportunityChip({ opportunity }: { opportunity: Opportunity }) {
@@ -72,6 +86,12 @@ export function OpportunityBreakdown({ opportunity, businessLabel }: { opportuni
                 <span className="min-w-0 truncate text-[12.5px] text-ink-2">{label}</span>
                 <span className="shrink-0 font-mono text-[11.5px] text-ink">
                   {pct}
+                  {part.id === "demand" && (
+                    <span className="text-ink-3">
+                      {" "}
+                      ({bi(`top ${demandTopShare(part.value)}%`, `${demandTopShare(part.value)}% teratas`)})
+                    </span>
+                  )}
                   <span className="text-ink-3"> · {Math.round(part.weight * 100)}%</span>
                 </span>
               </div>

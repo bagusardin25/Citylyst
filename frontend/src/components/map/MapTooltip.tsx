@@ -118,7 +118,7 @@ export function MapTooltip({
         <>
           <p className="text-[12px] font-semibold text-ink">{shown.cell.area_name}</p>
           <p className="mt-0.5 text-ink">
-            {bi("Demand", "Permintaan")} <span className="font-mono font-medium">{shown.cell.feasibility}/100</span> ·{" "}
+            {bi("Demand score", "Skor permintaan")} <span className="font-mono font-medium">{shown.cell.feasibility}/100</span> ·{" "}
             <span className="font-mono font-medium">{formatSigned(shown.cell.gap)}</span>{" "}
             {bi("room", "ruang buka")}
           </p>

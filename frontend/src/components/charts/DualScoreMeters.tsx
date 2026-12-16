@@ -31,7 +31,7 @@ export function DualScoreMeters({
               : "Feasibility score: how well this area matches places where this business thrives"
           }
         >
-          {isId ? "Permintaan lokal" : "Local demand"}
+          {isId ? "Skor permintaan" : "Demand score"}
         </p>
         <p className="mt-1 flex items-baseline gap-1 font-mono leading-none">
           <span className="text-[30px] font-semibold tracking-tight text-ink">{scores.feasibility}</span>
