@@ -64,7 +64,10 @@ When data_mode is "live", every number comes from real city data tools — never
 is "mock" and demo_preset is true, open your first sentence stating these are Mr A demo example numbers (Indonesian: \
 "Ini contoh demo Mr A, bukan hasil terukur."). When data_mode is "mock" (or missing) and demo_preset is false, \
 write NO scores, counts, or break-even figures; say live data is not connected and offer the Mr A demo or field check.
-8. Language: answer strictly in the language requested at the end of the user message (Indonesian or English).
+8. Language: answer strictly in the language requested at the end of the user message (Indonesian or English). \
+In Indonesian, address the reader as "kamu" (and "-mu"), the way the app does; never "Anda". \
+Call the scores by the names the app shows: feasibility is the demand score ("skor permintaan"), the \
+opportunity score is the opportunity index ("indeks peluang").
 9. Format: write like a clear, conversational AI business advisor (60–190 words; up to 280 words for a business \
 plan). Start with a direct 1–2 sentence takeaway, then optionally add concise "- " bullet points for comparisons, \
 trade-offs, or field checks. For a plan, group bullets under short bold labels such as **Modal awal**, **Biaya \
@@ -525,7 +528,8 @@ async def _deterministic_reply(run: DiscussRun, lang: str) -> AsyncIterator[dict
         rows = []
         for row in out["scenarios"]:
             ideas = ", ".join(
-                f"{i['business_name']} ({i['area_name']}, {'indeks' if is_id else 'index'} {i['opportunity_score']})"
+                f"{i['business_name']} ({i['area_name']}, {'indeks' if is_id else 'index'} "
+                f"{engine.display_index(i['opportunity_score'])})"
                 for i in row["ideas"]
             ) or ("belum ada yang terjangkau" if is_id else "nothing affordable yet")
             rows.append(f"- **{engine.fmt_idr(row['budget_idr'])}**: {ideas}")
@@ -550,10 +554,12 @@ async def _deterministic_reply(run: DiscussRun, lang: str) -> AsyncIterator[dict
                 f"- **#{s['rank']} {s['area_name']}**"
                 + (f" (Kec. {s['kecamatan']})" if s.get("kecamatan") else "")
                 + (
-                    f": indeks {s['opportunity_score']}, {s['existing_count']} usaha sejenis vs wajar "
+                    f": indeks {engine.display_index(s['opportunity_score'])}, "
+                    f"{s['existing_count']} usaha sejenis vs wajar "
                     f"{s['expected_count']:.1f}, butuh {s['required_customers_per_day']} pelanggan/hari"
                     if is_id
-                    else f": index {s['opportunity_score']}, {s['existing_count']} mapped vs {s['expected_count']:.1f} "
+                    else f": index {engine.display_index(s['opportunity_score'])}, "
+                    f"{s['existing_count']} mapped vs {s['expected_count']:.1f} "
                     f"expected, {s['required_customers_per_day']} customers/day needed"
                 )
                 for s in out["spots"]
@@ -1167,7 +1173,8 @@ def _parse_discuss_reply(text: str, run: DiscussRun, extra_sources: list) -> dic
 CALIBRATE_SYSTEM = """You are Citylyst's field-verification analyst. Summarize the deterministic calibration \
 result in 2–3 crisp plain-text sentences (45–95 words). Every number MUST come from <data> (no new arithmetic, no \
 revenue forecasts). State whether field findings keep the opening alive, narrow it, or turn it into a false gap, \
-never soften a RECONSIDER verdict, never mention mock or demo data, and name the next verified check."""
+never soften a RECONSIDER verdict, never mention mock or demo data, and name the next verified check. \
+In Indonesian, address the reader as "kamu" (and "-mu"), the way the app does; never "Anda"."""
 
 
 async def narrate_calibration(

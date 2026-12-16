@@ -807,6 +807,12 @@ def opportunity_for_item(
     }
 
 
+def display_index(score: float) -> int:
+    """A 0–100 score the way the app prints it: whole, halves rounded up like JavaScript's Math.round (Python's
+    round() sends 72.5 to 72, the cards would say 73)."""
+    return math.floor(float(score) + 0.5)
+
+
 def opportunity_score(item: dict) -> float:
     opp = item["scores"].get("opportunity")
     return float(opp["score"]) if opp else 0.0

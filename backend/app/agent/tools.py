@@ -589,7 +589,9 @@ def top_spots(region: RegionData, business_id: str, budget_idr: float, profile: 
         spots = plan.top_spots(region, business_id, budget_idr, profile, limit=limit)
         return {
             "summary": (
-                " · ".join(f"#{s['rank']} {where(s)} index {s['opportunity_score']}" for s in spots[:3])
+                " · ".join(
+                    f"#{s['rank']} {where(s)} index {engine.display_index(s['opportunity_score'])}" for s in spots[:3]
+                )
                 if spots
                 else f"No open spot for {bt['name']} in {region.city['name']}"
             ),
