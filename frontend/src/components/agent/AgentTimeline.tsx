@@ -8,6 +8,7 @@ import { IS_FIXTURE } from "@/lib/api/client";
 import { formatDuration } from "@/lib/format";
 import { localizeStepSummary } from "@/lib/i18nData";
 import { formatModelBadge } from "@/lib/llmDisplay";
+import { summaryLead } from "@/lib/summaryLead";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { AgentStepEvent, Locale } from "@/types/citylyst";
@@ -352,10 +353,16 @@ export function AgentTimeline() {
 export function AgentSynthesis() {
   const result = useWorkspaceStore((s) => s.result);
   const runStatus = useWorkspaceStore((s) => s.runStatus);
+  const relocalizing = useWorkspaceStore((s) => s.relocalizing);
   const focusStep = useWorkspaceStore((s) => s.focusStep);
   const { locale, bi } = useI18n();
+  const [expanded, setExpanded] = useState(false);
   const synthesis = result?.synthesis;
+  const text = synthesis?.text ?? "";
+  // A new summary (another run, or the same one in the other language) starts folded again.
+  useEffect(() => setExpanded(false), [text]);
   if (!synthesis || runStatus !== "done") return null;
+  const { lead, rest } = summaryLead(text);
 
   return (
     <section aria-label={bi("Key takeaway", "Ringkasan hasil")} className="border-b border-hairline px-3.5 py-3">
@@ -392,7 +399,32 @@ export function AgentSynthesis() {
             </span>
           </div>
         </div>
-        <p className="mt-1.5 text-[13px] leading-relaxed text-ink-2">{synthesis.text}</p>
+        <p
+          className={cx("mt-1.5 text-[13px] leading-relaxed text-ink-2", relocalizing && "opacity-60")}
+          aria-busy={relocalizing}
+        >
+          {lead}
+          {rest && expanded && <> {rest}</>}
+        </p>
+        {(rest || relocalizing) && (
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            {rest && (
+              <button
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => setExpanded((v) => !v)}
+                className="min-h-6 text-[12px] font-medium text-blueprint underline-offset-2 hover:underline"
+              >
+                {expanded ? bi("Show less", "Ringkas") : bi("Show more", "Selengkapnya")}
+              </button>
+            )}
+            {relocalizing && (
+              <span className="text-[11.5px] text-ink-3" role="status">
+                {bi("Rewriting in English…", "Menulis ulang dalam bahasa Indonesia…")}
+              </span>
+            )}
+          </div>
+        )}
         {synthesis.flagged_numbers.length > 0 && (
           <p className="mt-1.5 flex items-start gap-1.5 text-[12px] text-avoid">
             <AlertTriangle aria-hidden size={13} strokeWidth={1.5} className="mt-px shrink-0" />
