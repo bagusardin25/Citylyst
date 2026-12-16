@@ -19,7 +19,7 @@ const PARTS: Record<OpportunityComponentId, { en: [string, string]; id: [string,
   },
   capital_fit: {
     en: ["Fits your capital", "Start-up cost against your budget, keeping a cash buffer"],
-    id: ["Kecocokan modal", "Modal awal dibanding dana Anda, dengan sisa dana cadangan"],
+    id: ["Kecocokan modal", "Modal awal dibanding danamu, dengan sisa dana cadangan"],
   },
   confidence: {
     en: ["Data confidence", "How much mapped evidence backs the estimate"],

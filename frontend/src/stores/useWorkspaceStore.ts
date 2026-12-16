@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { Basemap } from "@/components/map/BlueprintMap";
 import { ApiError, DATA_MODE, api } from "@/lib/api/client";
 import { EMPTY_FIELD_FINDINGS, spotStorageKey } from "@/lib/calibration";
+import { setFormatLocale } from "@/lib/format";
 import { cityMeta, currentCity } from "@/lib/city";
 import { loadSavedLocale, localizeBusinessName, mrAQueryForLocale, saveLocale } from "@/lib/i18n";
 import { actionSpecificity, cellCenter } from "@/lib/mapFocus";
@@ -1127,4 +1128,11 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       }
     },
   };
+});
+
+// Formatted numbers follow the interface language (lib/format.ts): IDR 50M / 47,295 in English,
+// Rp50 juta / 47.295 in Indonesian. Registered before any component subscribes, so it runs first.
+setFormatLocale(useWorkspaceStore.getState().locale);
+useWorkspaceStore.subscribe((state, prev) => {
+  if (state.locale !== prev.locale) setFormatLocale(state.locale);
 });

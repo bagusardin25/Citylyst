@@ -406,9 +406,9 @@ export function localizeAvoidNote(note: string, locale: Locale): string {
     let tail = main[3] ?? "";
     const twin = tail.match(/^\s*A different spot from #(\d+) in (.+?), ([\d.]+) km away\.$/i);
     if (twin) {
-      tail = ` Titik berbeda dari #${twin[1]} di ${twin[2]}, berjarak ${twin[3]} km.`;
+      tail = ` Titik berbeda dari #${twin[1]} di ${twin[2]}, berjarak ${idNumberStyle(twin[3])} km.`;
     }
-    out = `Sudah ada ${main[1]} usaha beroperasi, padahal area serupa rata-rata hanya menampung ~${main[2]}.${tail}`;
+    out = `Sudah ada ${main[1]} usaha beroperasi, padahal area serupa rata-rata hanya menampung ~${idNumberStyle(main[2])}.${tail}`;
   }
   return out;
 }
@@ -623,5 +623,16 @@ export function localizeStepSummary(summary: string | undefined, locale: Locale)
   out = out.replace(/within (\d+) m/gi, "radius $1 m");
   out = out.replace(/within (\d+) km/gi, "radius $1 km");
   out = out.replace(/No demand anchors/i, "Tidak ada pusat keramaian");
-  return out;
+  out = out.replace(/(\d[\d,]*) H3 cells · (\d+) open data layers/i, "$1 sel H3 · $2 lapisan data terbuka");
+  return idNumberStyle(out);
+}
+
+/**
+ * Backend text is English, so its numbers are too: `1,090` and `11.6`. In Indonesian they read `1.090` and
+ * `11,6`. Only grouped thousands and decimals change; plain integers and ids stay as they are.
+ */
+export function idNumberStyle(text: string): string {
+  return text.replace(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+/g, (num) =>
+    num.replace(/[,.]/g, (sep) => (sep === "," ? "." : ",")),
+  );
 }

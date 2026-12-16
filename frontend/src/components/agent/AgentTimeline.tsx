@@ -334,7 +334,7 @@ export function AgentTimeline() {
           </p>
           <p className="mt-1 text-[12.5px] leading-snug text-ink-2">
             {runError}{" "}
-            {bi("Your inputs and the map are unchanged.", "Pengaturan dan peta Anda tidak berubah.")}
+            {bi("Your inputs and the map are unchanged.", "Pengaturan dan petamu tidak berubah.")}
           </p>
           <Button size="sm" variant="secondary" className="mt-2" onClick={() => void retry()}>
             <RotateCcw aria-hidden size={12} strokeWidth={1.5} />
@@ -373,7 +373,7 @@ export function AgentSynthesis() {
         className="border border-hairline bg-canvas p-3"
       >
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <MonoLabel tone="ink">{bi("Key takeaway", "Ringkasan untuk Anda")}</MonoLabel>
+          <MonoLabel tone="ink">{bi("Key takeaway", "Ringkasan untukmu")}</MonoLabel>
           <div className="flex flex-wrap items-center gap-1.5">
             {synthesis.origin === "llm" && (synthesis.provider || synthesis.model) && (
               <span className="inline-flex items-center gap-1 rounded-full border border-fit/30 bg-fit/10 px-2 py-0.5 font-mono text-[10px] font-medium text-fit">

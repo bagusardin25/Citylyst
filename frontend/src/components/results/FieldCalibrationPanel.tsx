@@ -307,7 +307,7 @@ export function FieldCalibrationPanel({
               className="inline-flex items-center gap-1 text-[11.5px] text-ink-3 hover:text-ink"
             >
               <RotateCcw aria-hidden size={11} />
-              Reset
+              {bi("Reset", "Atur ulang")}
             </button>
           )}
         </div>
