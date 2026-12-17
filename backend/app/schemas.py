@@ -28,6 +28,8 @@ ConfidenceLevel = Literal["high", "medium", "low"]
 PermitRiskLevel = Literal["low", "medium_low", "medium_high", "high"]
 ZoningStatus = Literal["allowed", "restricted", "not_available"]
 AnchorType = Literal["campus", "station", "hospital", "market", "mall", "office"]
+# "dekat kampus": the kind of place a search must be near (one within 1 km of the spot).
+NearAnchorType = Literal["campus", "school", "market", "mall", "office", "station", "hospital"]
 AgentToolName = Literal[
     "get_city_profile",
     "get_demand",
@@ -243,6 +245,9 @@ class AgentRunRequest(RequestModel):
     budget_idr: BudgetIdr
     home: LngLat | None = None
     max_distance_km: DistanceKm | None = None
+    # Recommend / find a spot: keep only spots with this kind of place within 1 km. When left out, the
+    # backend reads it from query_text ("dekat kampus").
+    near_anchor_type: NearAnchorType | None = None
     business_id: Ident | None = None
     # Recommend mode: business types the person asked for ("kuliner") or ruled out ("bukan laundry").
     preferred_business_ids: list[Ident] = Field(default=[], max_length=64)
@@ -288,6 +293,7 @@ class IntentResult(BaseModel):
     rent_idr: float | None = None
     area: IntentArea | None = None
     max_distance_km: float | None = None
+    near_anchor_type: NearAnchorType | None = None
     business_ids: list[str] = []
     excluded_business_ids: list[str] = []
     sectors: list[str] = []

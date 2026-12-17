@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator
 import h3
 
 from app import engine
-from app.agent import prompts, tools
+from app.agent import intent, prompts, tools
 from app.agent.run import Run
 from app.engine import FIT_ORDER, fmt_idr, fmt_signed, required_customers_per_day
 
@@ -586,7 +586,18 @@ async def stream(run: Run) -> AsyncIterator[dict]:
 
     home = req.home
     max_km = req.max_distance_km or 3
-    within = (lambda lat, lng: engine.haversine_km(lat, lng, home[1], home[0]) <= max_km) if home else None
+    near_home = (lambda lat, lng: engine.haversine_km(lat, lng, home[1], home[0]) <= max_km) if home else None
+    # "dekat kampus": a kind of place to be near. A request that carries the field decides, null included (the
+    # app sends null once the person removed the condition); otherwise it is read from their sentence.
+    near_kind = (
+        req.near_anchor_type
+        if "near_anchor_type" in req.model_fields_set
+        else intent.detect_near_anchor(req.query_text)
+    )
+    near_place = engine.near_anchor_within(region, near_kind)
+    if near_place is None:
+        near_kind = None
+    within = engine.all_within(near_home, near_place)
     is_find = req.mode == "find_location"
     preference_note = None
     if is_find:
@@ -663,6 +674,8 @@ async def stream(run: Run) -> AsyncIterator[dict]:
         "preference_note": preference_note,
         "home": home,
         "max_distance_km": max_km if home else None,
+        "near_anchor_type": near_kind,
+        "near_anchor_radius_m": engine.NEAR_ANCHOR_RADIUS_M if near_kind else None,
         "feasibility_threshold": f"top {100 - engine.FEASIBILITY_THRESHOLD_PCT}% of city",
         "cross_type_ranking": None
         if is_find
@@ -684,10 +697,10 @@ async def stream(run: Run) -> AsyncIterator[dict]:
         ),
     }
     label = (
-        f"score_locations(business={req.business_id})"
+        f"score_locations(business={req.business_id}{f', near={near_kind}' if near_kind else ''})"
         if is_find
         else f"score_locations(budget={fmt_idr(req.budget_idr).replace('IDR ', '')}"
-        f"{f', radius={max_km}km' if home else ''})"
+        f"{f', radius={max_km}km' if home else ''}{f', near={near_kind}' if near_kind else ''})"
     )
     score_spec = tools.Step(
         "score_locations",
@@ -698,7 +711,8 @@ async def stream(run: Run) -> AsyncIterator[dict]:
                 f"{fmt_signed(engine.ranked_gap(recommendations[0], basis))}"
                 if recommendations
                 else f"{evaluated:,} cell × business pairs scored · nothing passed the filters"
-            ),
+            )
+            + (f" · within 1 km of a {near_kind}" if near_kind else ""),
             "raw_output": {
                 "filters": filters,
                 "business_types_in_budget": scoped,
@@ -749,6 +763,8 @@ async def stream(run: Run) -> AsyncIterator[dict]:
             )
         if home:
             suggestions.append(f"Widen the distance from home beyond {max_km} km, or remove the home pin.")
+        if near_kind:
+            suggestions.append(f"Drop the condition to be near a {near_kind}, or search the whole city.")
         if basis == "conservative" and scoped:
             suggestions.append(
                 "Low risk tolerance keeps only areas where most similar areas support more and the data is not "

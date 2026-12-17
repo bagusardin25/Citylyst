@@ -49,7 +49,7 @@ describe("dynamic API data localization", () => {
   it("localizes demand factors, permits, avoid notes, checklists, and methodology copy", () => {
     const f = localizeFactor("Residents within 500 m", "5,200 residents", "id");
     assert.equal(f.factor, "Warga dalam radius 500 m");
-    assert.equal(f.valueLabel, "5,200 warga");
+    assert.equal(f.valueLabel, "5.200 warga");
 
     assert.match(localizeLicenseSummary("Low risk — NIB only.", "low", "id"), /Risiko rendah/i);
     assert.match(

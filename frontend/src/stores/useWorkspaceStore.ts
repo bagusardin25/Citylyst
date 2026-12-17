@@ -24,6 +24,7 @@ import type {
   LngLat,
   Locale,
   MapAction,
+  NearAnchorType,
   RecommendationItem,
   RiskTolerance,
   ShortlistEntry,
@@ -74,6 +75,8 @@ interface WorkspaceState {
   budgetIdr: number;
   home: LngLat | null;
   homeLabel: string | null;
+  /** "dekat kampus": only spots near one of the city's main places of this kind; null for no such condition. */
+  nearAnchorType: NearAnchorType | null;
   maxDistanceKm: number;
   pinMode: boolean;
   profile: UserProfile;
@@ -160,6 +163,7 @@ interface WorkspaceState {
   setDesertBusinessId: (businessId: string | null) => void;
   /** Fill the composer from a parsed free-text prompt; returns false when it named no budget. */
   applyIntent: (intent: IntentResult, opts?: { switchMode?: boolean }) => boolean;
+  setNearAnchorType: (kind: NearAnchorType | null) => void;
   clearBusinessPreference: () => void;
   runServiceDeserts: (businessId?: string | null) => Promise<void>;
   setCityBenchmarkOpen: (open: boolean) => void;
@@ -455,6 +459,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     budgetIdr: 50_000_000,
     home: null,
     homeLabel: null,
+    nearAnchorType: null,
     maxDistanceKm: 3,
     pinMode: false,
     profile: emptyProfile,
@@ -603,6 +608,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         budgetIdr: MR_A_PRESET.budgetIdr,
         home: null,
         homeLabel: null,
+        nearAnchorType: null,
         profile: emptyProfile,
         demoPreset: true,
       }),
@@ -634,6 +640,9 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
           (state.mode === "recommend" || state.mode === "service_desert") && state.home
             ? state.maxDistanceKm
             : undefined,
+        // Always sent (null for none), so a condition removed here is not read back from the sentence.
+        near_anchor_type:
+          state.mode === "recommend" || state.mode === "find_location" ? state.nearAnchorType : null,
         business_id:
           state.mode === "find_location"
             ? (state.findBusinessId ?? undefined)
@@ -697,6 +706,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         budgetIdr: intent.budget_idr ?? state.budgetIdr,
         ...(intent.area ? { home: intent.area.position, homeLabel: label, pinMode: false } : {}),
         ...(intent.max_distance_km ? { maxDistanceKm: Math.min(10, Math.max(1, intent.max_distance_km)) } : {}),
+        nearAnchorType: intent.near_anchor_type ?? null,
         profile,
         preferredBusinessIds: findOne ? [] : intent.business_ids,
         excludedBusinessIds: intent.excluded_business_ids,
@@ -705,6 +715,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       return Boolean(intent.budget_idr);
     },
     clearBusinessPreference: () => set({ preferredBusinessIds: [], excludedBusinessIds: [] }),
+    setNearAnchorType: (nearAnchorType) => set({ nearAnchorType, demoPreset: false }),
     runServiceDeserts: async (businessId) => {
       playSfx("tick");
       const nextBiz = businessId === undefined ? get().desertBusinessId : businessId;

@@ -30,6 +30,7 @@ import { prepareBlueprintUrl } from "@/lib/exportBlueprint";
 import { formatDecimal, formatDistance, formatSigned } from "@/lib/format";
 import { localizeGapLabel, localizePattern } from "@/lib/i18n";
 import {
+  BUSY_AREA_FACTOR,
   localizeConfidenceReason,
   localizeFactor,
   localizeFitReason,
@@ -348,8 +349,18 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
                         <li key={factor.factor}>
                           <div className="flex items-baseline justify-between gap-2">
                             <span className="min-w-0 truncate text-[12.5px] text-ink-2">{localized.factor}</span>
-                            <span className="shrink-0 font-mono text-[11.5px] text-ink">{localized.valueLabel}</span>
+                            <span className="min-w-0 shrink truncate text-right font-mono text-[11.5px] text-ink">
+                              {localized.valueLabel}
+                            </span>
                           </div>
+                          {factor.factor === BUSY_AREA_FACTOR && (
+                            <p className="mt-0.5 text-[11px] leading-snug text-ink-3">
+                              {bi(
+                                "These places mark a busy central area; they are not this business's customers.",
+                                "Tempat-tempat ini menandai kawasan pusat yang ramai, bukan pelanggan usaha ini.",
+                              )}
+                            </p>
+                          )}
                           <div className="mt-0.5 flex items-center gap-2">
                             <span className="h-1 flex-1 bg-subtle">
                               <span className="block h-full bg-ink" style={{ width: `${factor.weight_pct}%` }} />

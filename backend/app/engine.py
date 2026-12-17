@@ -4,6 +4,7 @@ mock engine (frontend/src/lib/mock/engine.ts) so live and mock modes behave the 
 from __future__ import annotations
 
 import difflib
+import functools
 import json
 import math
 from collections.abc import Callable
@@ -15,6 +16,7 @@ from app.schemas import BreakEvenOverrides, FieldFindings, LngLat, UserProfile
 from app.store import RegionData
 from pipeline.spatial import ring_for_radius
 from pipeline.steps.features import ANCHOR_RING
+from pipeline.vocabulary import canonical_driver, load_vocabulary
 
 FEASIBILITY_THRESHOLD_PCT = 75
 PEER_COUNT = 12
@@ -394,6 +396,113 @@ def home_cell(region: RegionData, home: LngLat | None) -> str | None:
     return h3.latlng_to_cell(home[1], home[0], region.city["h3_resolution"]) if home else None
 
 
+# ------------------------------------------------------------------ "dekat kampus": near a kind of place
+# Per-cell counts within ANCHOR_RING (1 km), the same anchors get_anchors and top_factors count.
+NEAR_ANCHOR_COLUMNS = {
+    "campus": "campuses_1km",
+    "school": "schools_1km",
+    "market": "markets_1km",
+    "mall": "malls_1km",
+    "office": "offices_1km",
+    "station": "stations_1km",
+    "hospital": "hospitals_1km",
+}
+NEAR_ANCHOR_RADIUS_M = 1000
+_NEAR_ANCHOR_CACHE: dict[tuple[str, str], frozenset[str]] = {}
+
+
+def near_anchor_cells(region: RegionData, kind: str | None) -> frozenset[str] | None:
+    """Cells within 1 km (ANCHOR_RING) of one of the city's main places of `kind`: the ones the map draws.
+
+    Any place would be too loose: a faculty building or an admissions office counts as a campus, which put
+    63 % of Surabaya "near a campus" and changed nothing. The main ones cover about a fifth of Surabaya and a
+    third of Malang. Kinds the map does not draw (schools, Malang's offices) fall back to any place of that
+    kind within 1 km. None when `kind` is not a place kind the data has.
+    """
+    column = NEAR_ANCHOR_COLUMNS.get(kind or "")
+    if column is None or column not in region.cells.columns:
+        return None
+    key = (region.id, kind)
+    cells = _NEAR_ANCHOR_CACHE.get(key)
+    if cells is None:
+        main = region.anchors[(region.anchors["anchor_type"] == kind) & region.anchors["on_map"].astype(bool)]
+        if main.empty:
+            cells = frozenset(region.cells.index[region.cells[column] > 0])
+        else:
+            res = region.city["h3_resolution"]
+            disk: set[str] = set()
+            for lat, lon in zip(main["lat"], main["lon"], strict=True):
+                disk.update(h3.grid_disk(h3.latlng_to_cell(float(lat), float(lon), res), ANCHOR_RING))
+            cells = frozenset(disk & set(region.cells.index))
+        _NEAR_ANCHOR_CACHE[key] = cells
+    return cells
+
+
+def near_anchor_within(region: RegionData, kind: str | None) -> Callable[[float, float], bool] | None:
+    """A location filter for spots near one of the city's main places of `kind`, or None for no filter."""
+    cells = near_anchor_cells(region, kind)
+    if cells is None:
+        return None
+    res = region.city["h3_resolution"]
+    return lambda lat, lng: h3.latlng_to_cell(float(lat), float(lng), res) in cells
+
+
+def all_within(*checks: Callable[[float, float], bool] | None) -> Callable[[float, float], bool] | None:
+    """Every given location filter at once; None when none is set."""
+    active = [c for c in checks if c is not None]
+    if not active:
+        return None
+    if len(active) == 1:
+        return active[0]
+    return lambda lat, lng: all(check(lat, lng) for check in active)
+
+
+# ------------------------------------------------------------------ "What drives demand here"
+# The peer model counts every kind of landmark for every business type. Landmarks cluster in busy central
+# blocks, so a kind the business has no stated link to can carry its weight (hotels for a tutoring centre).
+# Those are merged into one "busy area" factor: same total weight, same counts, but not read as customers.
+BUSY_AREA_FACTOR = "Busy area nearby"
+_HEALTH_KINDS = {"hospital", "clinic", "puskesmas"}
+
+
+def _anchor_factor_kinds() -> dict[str, str]:
+    from pipeline.steps.export import ANCHOR_LABELS  # numpy/pandas/h3 only; no pipeline-group packages
+
+    return {label: kind for kind, (label, _one, _many) in ANCHOR_LABELS.items()}
+
+
+@functools.lru_cache(maxsize=256)
+def _related_anchor_kinds(business_id: str, anchors: tuple[str, ...], drivers: tuple[str, ...]) -> frozenset[str]:
+    """Landmark kinds the business type names as anchors or as demand drivers (configs/vocabulary.yaml)."""
+    vocab = load_vocabulary()["drivers"]
+    kinds = set(anchors)
+    for token in drivers:
+        feature = (vocab.get(canonical_driver(token) or "") or {}).get("feature") or ""
+        if feature.startswith("anchor_"):
+            kinds.add(feature.removeprefix("anchor_"))
+    if kinds & _HEALTH_KINDS:
+        kinds |= _HEALTH_KINDS
+    return frozenset(kinds)
+
+
+def explain_factors(factors: list[dict], bt: dict) -> list[dict]:
+    """`top_factors` as the app shows them: unrelated landmark kinds merged into one busy-area factor."""
+    by_label = _anchor_factor_kinds()
+    related = _related_anchor_kinds(bt["id"], tuple(bt.get("anchors") or ()), tuple(bt.get("drivers") or ()))
+    kept, busy = [], []
+    for factor in factors:
+        kind = by_label.get(factor.get("factor", ""))
+        (busy if kind and kind not in related else kept).append(factor)
+    if not busy:
+        return factors
+    merged = {
+        "factor": BUSY_AREA_FACTOR,
+        "weight_pct": int(sum(f["weight_pct"] for f in busy)),
+        "value_label": " · ".join(f["value_label"] for f in busy),
+    }
+    return sorted([*kept, merged], key=lambda f: -f["weight_pct"])
+
+
 def build_item(
     region: RegionData,
     business_id: str,
@@ -540,7 +649,7 @@ def build_item(
             if peer_cells
             else 0.0,
             "peer_cells": peer_cells,
-            "top_factors": json.loads(row["top_factors"]),
+            "top_factors": explain_factors(json.loads(row["top_factors"]), bt),
         },
         "risks": risks,
         "permit": {

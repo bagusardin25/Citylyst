@@ -371,6 +371,54 @@ def detect_area(text: str, region: RegionData) -> dict | None:
     return best[2] if best else None
 
 
+# "dekat kampus", "near a market": a kind of place, not a named one. The search then keeps only cells with one
+# within 1 km (engine.near_anchor_within). A name after the word ("dekat Pasar Atom") is a place, handled by
+# detect_area, so the kind is left alone there.
+NEAR_ANCHOR_WORDS: dict[str, tuple[str, ...]] = {
+    "campus": ("kampus", "universitas", "perguruan tinggi", "campus", "campuses", "university", "universities",
+               "college"),
+    "school": ("sekolah", "sekolahan", "school", "schools"),
+    "market": ("pasar", "pasar tradisional", "market", "markets", "traditional market"),
+    "mall": ("mal", "mall", "malls", "pusat perbelanjaan", "shopping centre", "shopping center"),
+    "office": ("kantor", "perkantoran", "kawasan perkantoran", "office", "offices"),
+    "station": ("stasiun", "terminal", "station", "stations", "bus terminal"),
+    "hospital": ("rumah sakit", "rs", "hospital", "hospitals"),
+}
+NEAR_CUES = ("dekat", "deket", "sekitar", "sekitaran", "area", "kawasan", "lingkungan", "samping", "depan",
+             "near", "around", "next to", "close to", "by")
+_WORD_TO_KIND = {w: kind for kind, words in NEAR_ANCHOR_WORDS.items() for w in words}
+
+
+def _alternation(words) -> str:
+    """Longest first, so "rumah sakit" wins over a shorter word inside it."""
+    return "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True))
+
+
+_NEAR_ANCHOR = re.compile(
+    rf"(?<![a-z0-9])(?:{_alternation(NEAR_CUES)})\s+(?:(?:a|an|the|sebuah)\s+)?({_alternation(_WORD_TO_KIND)})"
+    r"(?![a-z0-9])",
+    re.IGNORECASE,
+)
+# Words that may follow the kind without naming a place ("dekat kampus di Malang", "near a campus with ...").
+_FOLLOWERS = {"di", "dan", "atau", "yang", "untuk", "biar", "agar", "supaya", "with", "in", "and", "or", "for",
+              "that", "so", "please", "ya", "aja", "saja"}
+
+
+def detect_near_anchor(text: str | None) -> str | None:
+    """The kind of place the text wants to be near ("dekat kampus" → campus), or None."""
+    if not text:
+        return None
+    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    for m in _NEAR_ANCHOR.finditer(plain):
+        nxt = re.match(r"\s+([^\s,.;:!?]+)", plain[m.end():])
+        word = nxt.group(1) if nxt else ""
+        # A capitalised word or an acronym right after names one place: "dekat Kampus ITS", "near Pasar Atom".
+        if word and word.lower() not in _FOLLOWERS and (word[0].isupper() or word.isdigit()):
+            continue
+        return _WORD_TO_KIND[m.group(1).lower()]
+    return None
+
+
 def parse_distance_km(text: str) -> float | None:
     m = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:km|kilo(?:meter)?)(?![a-z])", text)
     if not m:
@@ -560,6 +608,7 @@ def parse_intent(text: str, regions: dict[str, RegionData], default_city: str | 
             else None
         ),
         "max_distance_km": parse_distance_km(norm),
+        "near_anchor_type": detect_near_anchor(text),
         "business_ids": business["business_ids"],
         "excluded_business_ids": business["excluded_business_ids"],
         "sectors": business["sectors"],

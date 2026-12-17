@@ -37,3 +37,36 @@ test("English numbers in backend text read the Indonesian way", async () => {
     "Sudah ada 16 usaha beroperasi, padahal area serupa rata-rata hanya menampung ~0,8.",
   );
 });
+
+test("the near-a-place condition and the busy-area factor read in Indonesian", async () => {
+  const { localizeEmptyText, localizeFactor, localizeStepSummary } = await import("./i18nData.ts");
+  assert.equal(
+    localizeStepSummary("31,090 cell × business pairs scored · top gap +15.7 · within 1 km of a campus", "id"),
+    "31.090 pasangan blok × usaha dihitung · celah teratas +15,7 · ≤1 km dari kampus",
+  );
+  assert.equal(
+    localizeStepSummary("10,900 cell × business pairs scored · top median gap +3.5", "id"),
+    "10.900 pasangan blok × usaha dihitung · celah median teratas +3,5",
+  );
+  assert.equal(
+    localizeStepSummary("10,900 cell × business pairs scored · nothing passed the filters", "id"),
+    "10.900 pasangan blok × usaha dihitung · tidak ada yang lolos filter",
+  );
+  assert.equal(
+    localizeEmptyText("Drop the condition to be near a market, or search the whole city.", "id"),
+    "Hapus syarat dekat pasar, atau cari di seluruh kota.",
+  );
+  assert.deepEqual(localizeFactor("Busy area nearby", "48 hotels · 3 campuses · 9 clinics", "id"), {
+    factor: "Kawasan ramai di sekitar",
+    valueLabel: "48 hotel · 3 kampus · 9 klinik",
+  });
+  assert.deepEqual(localizeFactor("Buildings within 1000 m", "15,406 buildings", "id"), {
+    factor: "Bangunan dalam radius 1000 m",
+    valueLabel: "15.406 bangunan",
+  });
+  assert.equal(localizeFactor("Local streets within 1000 m", "67.2 km of streets", "id").valueLabel, "67,2 km jalan lokal");
+  assert.deepEqual(localizeFactor("Busy area nearby", "48 hotels · 3 campuses", "en"), {
+    factor: "Busy area nearby",
+    valueLabel: "48 hotels · 3 campuses",
+  });
+});
