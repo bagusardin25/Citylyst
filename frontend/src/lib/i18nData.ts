@@ -321,6 +321,12 @@ function reasonOrText(s: string): string {
   return s;
 }
 
+/**
+ * Backend app/engine.py BUSY_AREA_FACTOR: landmark kinds a business has no stated link to (hotels for a tutoring
+ * centre), merged into one factor because they mark a busy central area rather than customers.
+ */
+export const BUSY_AREA_FACTOR = "Busy area nearby";
+
 const FACTOR_NAME_PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^Residents within (.+)$/i, (m) => `Warga dalam radius ${m[1]}`],
   [/^Students & renters in catchment$/i, () => "Mahasiswa & penghuni kos di jangkauan"],
@@ -349,6 +355,7 @@ const FACTOR_NAME_PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^Minimarket chains within (.+)$/i, (m) => `Minimarket modern dalam radius ${m[1]}`],
   [/^Fast-food chains within (.+)$/i, (m) => `Restoran cepat saji dalam radius ${m[1]}`],
   [/^Drugstores within (.+)$/i, (m) => `Toko obat dalam radius ${m[1]}`],
+  [/^Busy area nearby$/i, () => "Kawasan ramai di sekitar"],
 ];
 
 const FACTOR_VALUE_PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
@@ -388,15 +395,19 @@ export function localizeFactor(
       break;
     }
   }
-  let vOut = valueLabel;
-  for (const [re, fn] of FACTOR_VALUE_PATTERNS) {
-    const m = valueLabel.match(re);
-    if (m) {
-      vOut = fn(m);
-      break;
-    }
-  }
-  return { factor: fOut, valueLabel: vOut };
+  // A merged factor lists several counts: "48 hotels · 3 campuses · 9 clinics".
+  const vOut = valueLabel
+    .split(" · ")
+    .map((part) => {
+      for (const [re, fn] of FACTOR_VALUE_PATTERNS) {
+        const m = part.match(re);
+        if (m) return fn(m);
+      }
+      return part;
+    })
+    .join(" · ");
+  // Backend counts are English-style ("15,406", "67.2 km"): Indonesian swaps the separators.
+  return { factor: idNumberStyle(fOut), valueLabel: idNumberStyle(vOut) };
 }
 
 export function localizeAvoidNote(note: string, locale: Locale): string {
