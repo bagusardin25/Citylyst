@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { Button, MonoLabel, cx } from "@/components/blueprint/primitives";
 import { cityMeta, featuredAreaNames, useCurrentCity } from "@/lib/city";
-import { intentNotes, readIntent, savePendingLaunch } from "@/lib/intent";
+import { NEAR_ANCHOR_LABELS, intentNotes, readIntent, savePendingLaunch } from "@/lib/intent";
 import { formatCoord, formatIdr, formatUsdApprox } from "@/lib/format";
 import { parseArea, parseBudgetIdr, parseDistanceKm } from "@/lib/query";
 import { useI18n } from "@/lib/useI18n";
@@ -262,6 +262,8 @@ function HomeDisclosure() {
   const homeLabel = useWorkspaceStore((s) => s.homeLabel);
   const pinMode = useWorkspaceStore((s) => s.pinMode);
   const maxDistanceKm = useWorkspaceStore((s) => s.maxDistanceKm);
+  const nearAnchorType = useWorkspaceStore((s) => s.nearAnchorType);
+  const setNearAnchorType = useWorkspaceStore((s) => s.setNearAnchorType);
   const setPinMode = useWorkspaceStore((s) => s.setPinMode);
   const setHome = useWorkspaceStore((s) => s.setHome);
   const setMaxDistance = useWorkspaceStore((s) => s.setMaxDistance);
@@ -274,9 +276,14 @@ function HomeDisclosure() {
     if (pinMode) setOpen(true);
   }, [pinMode]);
 
-  const activeSummary = home
-    ? `${homeLabel ?? formatCoord(home[1], home[0], 3)} · ${bi(`max ${maxDistanceKm} km`, `maks ${maxDistanceKm} km`)}`
-    : null;
+  const nearLabel = nearAnchorType ? bi(...NEAR_ANCHOR_LABELS[nearAnchorType]) : null;
+  const activeSummary =
+    [
+      home ? `${homeLabel ?? formatCoord(home[1], home[0], 3)} · ${bi(`max ${maxDistanceKm} km`, `maks ${maxDistanceKm} km`)}` : null,
+      nearLabel,
+    ]
+      .filter(Boolean)
+      .join(" · ") || null;
 
   return (
     <div className="border-t border-hairline pt-2">
@@ -292,7 +299,12 @@ function HomeDisclosure() {
             <span className="block text-[12.5px] font-medium text-ink">
               {bi("Search near a specific area", "Fokus dekat rumah / area tertentu")}
             </span>
-            <span className={cx("block truncate text-[11.5px]", home ? "font-medium text-blueprint" : "text-ink-3")}>
+            <span
+              className={cx(
+                "block truncate text-[11.5px]",
+                home || nearAnchorType ? "font-medium text-blueprint" : "text-ink-3",
+              )}
+            >
               {activeSummary ?? bi("Optional — search whole city by default", "Opsional — bawaan mencari seluruh kota")}
             </span>
           </span>
@@ -314,6 +326,27 @@ function HomeDisclosure() {
           </button>
         )}
       </div>
+      {nearAnchorType && (
+        <div className="mt-1 flex pl-[21px]">
+          <span
+            className="inline-flex items-center gap-1 rounded-full border border-blueprint/40 bg-surface py-0.5 pl-2 pr-0.5 text-[11.5px] font-medium text-blueprint"
+            title={bi(
+              "Only spots within 1 km of one of the main places of this kind on the map",
+              "Hanya titik dalam 1 km dari salah satu tempat utama jenis ini di peta",
+            )}
+          >
+            {nearLabel} · ≤1 km
+            <button
+              type="button"
+              onClick={() => setNearAnchorType(null)}
+              aria-label={bi(`Remove the condition: ${nearLabel}`, `Hapus syarat: ${nearLabel}`)}
+              className="flex size-5 items-center justify-center rounded-full text-blueprint hover:bg-subtle"
+            >
+              <X aria-hidden size={11} strokeWidth={2} />
+            </button>
+          </span>
+        </div>
+      )}
 
       {open && (
         <div className="space-y-2 pb-1 pt-2">
@@ -918,6 +951,7 @@ export function QueryComposer({
                     ` · ${homeLabel ?? "dekat pin"}, maks ${lastRequest.max_distance_km} km`,
                   )
                 : ""}
+              {lastRequest.near_anchor_type ? ` · ${bi(...NEAR_ANCHOR_LABELS[lastRequest.near_anchor_type])}` : ""}
             </p>
             {profile && <p className="mt-0.5 truncate text-[12px] text-ink-3">{profile}</p>}
           </div>

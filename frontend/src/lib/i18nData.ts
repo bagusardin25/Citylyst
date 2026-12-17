@@ -491,6 +491,8 @@ export function localizeEmptyText(text: string, locale: Locale): string {
     return "Toleransi risiko rendah hanya menyisakan area yang paling aman datanya. Ubah risiko ke Sedang untuk melihat lebih banyak.";
   }
   if (/^Loosen a filter/i.test(text)) return "Longgarkan salah satu filter lalu jalankan lagi.";
+  const near = text.match(/^Drop the condition to be near a (\w+)/i);
+  if (near) return `Hapus syarat dekat ${NEAR_KIND_ID[near[1]] ?? near[1]}, atau cari di seluruh kota.`;
   if (/Increase the max distance/i.test(text) || /Widen the distance/i.test(text) || /Expand the radius/i.test(text)) {
     return "Perlebar jarak tempuh maksimal atau hapus pin rumah untuk memindai seluruh kota.";
   }
@@ -663,7 +665,15 @@ export function localizeHoldoutNote(note: string, locale: Locale): string {
 export function localizeStepSummary(summary: string | undefined, locale: Locale): string {
   if (!summary || locale !== "id") return summary ?? "";
   let out = summary;
+  // Before the generic "within N km" below, which would turn it into "radius 1 km of a campus".
+  out = out.replace(/within 1 km of a (\w+)/i, (_, kind: string) => `≤1 km dari ${NEAR_KIND_ID[kind] ?? kind}`);
   out = out.replace(/(\d[\d,]*) hexagons? · (\d[\d,]*) residents/i, "$1 heksagon · $2 warga");
+  out = out.replace(/(\d[\d,]*) cell × business pairs scored/i, "$1 pasangan blok × usaha dihitung");
+  out = out.replace(/· top (median gap|low-end gap|gap) ([+−-]?[\d.]+)/i, (_, kind: string, value: string) => {
+    const label = { gap: "celah", "median gap": "celah median", "low-end gap": "celah batas bawah" }[kind.toLowerCase()];
+    return `· ${label ?? "celah"} teratas ${value}`;
+  });
+  out = out.replace(/· nothing passed the filters/i, "· tidak ada yang lolos filter");
   out = out.replace(/(\d[\d,]*) cells? scored/i, "$1 blok dihitung");
   out = out.replace(/(\d+) open leads?/i, "$1 peluang terbuka");
   out = out.replace(/(\d+) crowded spots?/i, "$1 titik padat");
@@ -682,6 +692,17 @@ export function localizeStepSummary(summary: string | undefined, locale: Locale)
  * Backend text is English, so its numbers are too: `1,090` and `11.6`. In Indonesian they read `1.090` and
  * `11,6`. Only grouped thousands and decimals change; plain integers and ids stay as they are.
  */
+/** The backend's English names of the "dekat <kind>" condition, in Indonesian. */
+const NEAR_KIND_ID: Record<string, string> = {
+  campus: "kampus",
+  school: "sekolah",
+  market: "pasar",
+  mall: "mal",
+  office: "perkantoran",
+  station: "stasiun / terminal",
+  hospital: "rumah sakit",
+};
+
 export function idNumberStyle(text: string): string {
   return text.replace(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+/g, (num) =>
     num.replace(/[,.]/g, (sep) => (sep === "," ? "." : ",")),

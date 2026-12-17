@@ -214,6 +214,7 @@ export const agentRunRequestSchema = z.object({
   budget_idr: z.number(),
   home: lngLat.optional(),
   max_distance_km: z.number().optional(),
+  near_anchor_type: z.enum(["campus", "school", "market", "mall", "office", "station", "hospital"]).nullish(),
   business_id: z.string().optional(),
   preferred_business_ids: z.array(z.string()).optional(),
   excluded_business_ids: z.array(z.string()).optional(),
@@ -240,6 +241,7 @@ export const intentResultSchema = z.object({
     })
     .nullish(),
   max_distance_km: z.number().nullish(),
+  near_anchor_type: z.enum(["campus", "school", "market", "mall", "office", "station", "hospital"]).nullish(),
   business_ids: z.array(z.string()),
   excluded_business_ids: z.array(z.string()),
   sectors: z.array(z.string()),

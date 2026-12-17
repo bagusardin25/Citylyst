@@ -222,6 +222,9 @@ export interface UserProfile {
   income_target_idr?: number | null;
 }
 
+/** "dekat kampus": a kind of place the spot must be near (within 1 km of one of the city's main ones). */
+export type NearAnchorType = "campus" | "school" | "market" | "mall" | "office" | "station" | "hospital";
+
 export interface AgentRunRequest {
   mode: AppMode;
   city: string;
@@ -230,6 +233,8 @@ export interface AgentRunRequest {
   /** M1: optional home pin. */
   home?: LngLat;
   max_distance_km?: number;
+  /** M1/M2: null means no such condition; leave it out to let the backend read it from query_text. */
+  near_anchor_type?: NearAnchorType | null;
   /** M2: business to locate. */
   business_id?: string;
   /** M1: business types the person asked for ("kuliner") or ruled out ("bukan laundry"). */
@@ -267,6 +272,7 @@ export interface IntentResult {
   rent_idr?: number | null;
   area?: { name: string; kind: "kecamatan" | "kelurahan" | "landmark"; kecamatan?: string | null; position: LngLat } | null;
   max_distance_km?: number | null;
+  near_anchor_type?: NearAnchorType | null;
   business_ids: string[];
   excluded_business_ids: string[];
   sectors: string[];

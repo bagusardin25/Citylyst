@@ -396,6 +396,67 @@ def home_cell(region: RegionData, home: LngLat | None) -> str | None:
     return h3.latlng_to_cell(home[1], home[0], region.city["h3_resolution"]) if home else None
 
 
+# ------------------------------------------------------------------ "dekat kampus": near a kind of place
+# Per-cell counts within ANCHOR_RING (1 km), the same anchors get_anchors and top_factors count.
+NEAR_ANCHOR_COLUMNS = {
+    "campus": "campuses_1km",
+    "school": "schools_1km",
+    "market": "markets_1km",
+    "mall": "malls_1km",
+    "office": "offices_1km",
+    "station": "stations_1km",
+    "hospital": "hospitals_1km",
+}
+NEAR_ANCHOR_RADIUS_M = 1000
+_NEAR_ANCHOR_CACHE: dict[tuple[str, str], frozenset[str]] = {}
+
+
+def near_anchor_cells(region: RegionData, kind: str | None) -> frozenset[str] | None:
+    """Cells within 1 km (ANCHOR_RING) of one of the city's main places of `kind`: the ones the map draws.
+
+    Any place would be too loose: a faculty building or an admissions office counts as a campus, which put
+    63 % of Surabaya "near a campus" and changed nothing. The main ones cover about a fifth of Surabaya and a
+    third of Malang. Kinds the map does not draw (schools, Malang's offices) fall back to any place of that
+    kind within 1 km. None when `kind` is not a place kind the data has.
+    """
+    column = NEAR_ANCHOR_COLUMNS.get(kind or "")
+    if column is None or column not in region.cells.columns:
+        return None
+    key = (region.id, kind)
+    cells = _NEAR_ANCHOR_CACHE.get(key)
+    if cells is None:
+        main = region.anchors[(region.anchors["anchor_type"] == kind) & region.anchors["on_map"].astype(bool)]
+        if main.empty:
+            cells = frozenset(region.cells.index[region.cells[column] > 0])
+        else:
+            res = region.city["h3_resolution"]
+            disk: set[str] = set()
+            for lat, lon in zip(main["lat"], main["lon"], strict=True):
+                disk.update(h3.grid_disk(h3.latlng_to_cell(float(lat), float(lon), res), ANCHOR_RING))
+            cells = frozenset(disk & set(region.cells.index))
+        _NEAR_ANCHOR_CACHE[key] = cells
+    return cells
+
+
+def near_anchor_within(region: RegionData, kind: str | None) -> Callable[[float, float], bool] | None:
+    """A location filter for spots near one of the city's main places of `kind`, or None for no filter."""
+    cells = near_anchor_cells(region, kind)
+    if cells is None:
+        return None
+    res = region.city["h3_resolution"]
+    return lambda lat, lng: h3.latlng_to_cell(float(lat), float(lng), res) in cells
+
+
+def all_within(*checks: Callable[[float, float], bool] | None) -> Callable[[float, float], bool] | None:
+    """Every given location filter at once; None when none is set."""
+    active = [c for c in checks if c is not None]
+    if not active:
+        return None
+    if len(active) == 1:
+        return active[0]
+    return lambda lat, lng: all(check(lat, lng) for check in active)
+
+
 # ------------------------------------------------------------------ "What drives demand here"
 # The peer model counts every kind of landmark for every business type. Landmarks cluster in busy central
 # blocks, so a kind the business has no stated link to can carry its weight (hotels for a tutoring centre).

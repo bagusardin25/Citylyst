@@ -91,6 +91,25 @@ def test_city_direction_beats_order_and_unsupported_cities_are_reported():
     assert parse("usaha apa yang cocok?")["budget_idr"] is None
 
 
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("Saya punya modal 30 juta, mau buka usaha dekat kampus di Malang", "campus"),
+        ("Rp40M near a campus in Surabaya", "campus"),
+        ("modal 30 juta dekat pasar", "market"),
+        ("usaha sekitar perkantoran", "office"),
+        ("deket RS", "hospital"),
+        # A name after the word is one place, read by the area finder instead.
+        ("dekat Pasar Atom", None),
+        ("dekat stasiun Gubeng", None),
+        ("modal 50 juta untuk usaha di Surabaya", None),
+        ("saya mau dekat rumah", None),
+    ],
+)
+def test_near_a_kind_of_place(text, kind):
+    assert parse(text)["near_anchor_type"] == kind
+
+
 def test_areas_come_from_the_named_city_only():
     near = parse("Rp30 juta di Lumajang, dekat Sukodono")
     assert near["area"]["name"] == "Sukodono" and near["area"]["kind"] == "kecamatan"

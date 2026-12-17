@@ -2,7 +2,7 @@ import { api, IS_FIXTURE } from "@/lib/api/client";
 import { CITIES } from "@/lib/city";
 import { formatIdr } from "@/lib/format";
 import { parseArea, parseBudgetIdr, parseCityId, parseDistanceKm } from "@/lib/query";
-import type { IntentGoal, IntentResult, LngLat } from "@/types/citylyst";
+import type { IntentGoal, IntentResult, LngLat, NearAnchorType } from "@/types/citylyst";
 
 /**
  * Free-text understanding for "Masukkan modal dan kota tujuanmu". The backend reads the sentence
@@ -64,6 +64,17 @@ const SECTOR_LABELS: Record<string, [string, string]> = {
 };
 
 /** Short chips that show what was understood, so the person can check it before the run. */
+/** "near a campus" / "dekat kampus" for the "dekat <kind of place>" condition. */
+export const NEAR_ANCHOR_LABELS: Record<NearAnchorType, [string, string]> = {
+  campus: ["near a campus", "dekat kampus"],
+  school: ["near a school", "dekat sekolah"],
+  market: ["near a market", "dekat pasar"],
+  mall: ["near a mall", "dekat mal"],
+  office: ["near offices", "dekat perkantoran"],
+  station: ["near a station", "dekat stasiun / terminal"],
+  hospital: ["near a hospital", "dekat rumah sakit"],
+};
+
 export function intentNotes(
   intent: IntentResult,
   locale: "en" | "id",
@@ -79,6 +90,7 @@ export function intentNotes(
   if (intent.city_id && intent.city_source === "text") notes.push(CITIES[intent.city_id]?.label ?? intent.city_id);
   if (intent.area) notes.push(pick([`near ${intent.area.name}`, `dekat ${intent.area.name}`]));
   if (intent.max_distance_km) notes.push(pick([`max ${intent.max_distance_km} km`, `maks ${intent.max_distance_km} km`]));
+  if (intent.near_anchor_type) notes.push(pick(NEAR_ANCHOR_LABELS[intent.near_anchor_type]));
   if (intent.sectors.length > 0) {
     for (const sector of intent.sectors) notes.push(pick(SECTOR_LABELS[sector] ?? [sector, sector]));
   } else {
