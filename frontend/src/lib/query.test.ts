@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { asksAboutCalculatorInput, parseBudgetChange, parseBudgetIdr, parseCityId, parseComparePair } from "./query.ts";
+import { asksAboutCalculatorInput, mentionedBudget, parseBudgetChange, parseBudgetIdr, parseCityId, parseComparePair } from "./query.ts";
 
 describe("follow-ups that change the budget", () => {
   for (const [text, idr] of [
@@ -11,7 +11,25 @@ describe("follow-ups that change the budget", () => {
     ["kalau modal 30 juta?", 30_000_000],
     ["kalau 30jt?", 30_000_000],
   ] as const) {
-    test(`"${text}" sets the budget`, () => assert.equal(parseBudgetChange(text), idr));
+    // A question: the advisor answers it, and the amount is only offered as a rerun.
+    test(`"${text}" mentions a budget and changes nothing`, () => {
+      assert.equal(mentionedBudget(text), idr);
+      assert.equal(parseBudgetChange(text), null);
+    });
+  }
+
+  for (const [text, idr] of [
+    ["ubah modal jadi 30 juta", 30_000_000],
+    ["ganti budget ke Rp75 juta", 75_000_000],
+    ["set my budget to Rp100M", 100_000_000],
+    ["jalankan ulang dengan modal 5 juta", 5_000_000],
+  ] as const) {
+    test(`"${text}" is an instruction`, () => assert.equal(parseBudgetChange(text), idr));
+  }
+
+  // The testers' own questions, which used to wipe the chat and rerun the search.
+  for (const text of ["kalo jualan kue dari rumah modal 25jt gimana?", "trs kalo modal 5jt bisa apa"]) {
+    test(`"${text}" goes to the advisor`, () => assert.equal(parseBudgetChange(text), null));
   }
 
   // Money about anything else used to re-run the search with that amount as the budget.

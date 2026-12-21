@@ -11,6 +11,7 @@ import {
   MapPin,
   Maximize2,
   Minimize2,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -51,10 +52,12 @@ function stepTitle(step: AgentStepEvent, locale: Locale): string {
   return locale === "id" ? found.id : found.en;
 }
 
+/** 24-hour clock in western Indonesian time, whatever the browser is set to. */
 function formatClock(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
+  return `${time.replace(":", ".")} WIB`;
 }
 
 /** Safe React inline formatter for **bold** segments (zero dangerouslySetInnerHTML). */
@@ -259,11 +262,13 @@ function MessageRow({
   isLatestAssistant,
   suggestions,
   onFollowUp,
+  onRetry,
 }: {
   message: DiscussionMessage;
   isLatestAssistant: boolean;
   suggestions: string[];
   onFollowUp: (prompt: string) => void;
+  onRetry: (id: string) => void;
 }) {
   const { bi } = useI18n();
   const [copied, setCopied] = useState(false);
@@ -276,6 +281,16 @@ function MessageRow({
     } catch {
       // Ignore clipboard failures in restricted contexts.
     }
+  }
+
+  if (message.role === "divider") {
+    return (
+      <p className="flex items-center gap-2 text-[11px] text-ink-3">
+        <span aria-hidden className="h-px flex-1 bg-hairline" />
+        {message.text}
+        <span aria-hidden className="h-px flex-1 bg-hairline" />
+      </p>
+    );
   }
 
   if (message.role === "user") {
@@ -353,15 +368,15 @@ function MessageRow({
                       "Mode demo offline: angka contoh hanya tersedia untuk contoh Mr A, bukan hasil terukur. Pindah ke mode live (NEXT_PUBLIC_DATA_MODE=live) untuk data kota nyata.",
                     )
                   : bi(
-                      "Answered using deterministic local template because the live AI timed out or numbers failed verification",
-                      "Dijawab dengan template data lokal karena AI sedang sibuk atau ada angka yang tidak lolos verifikasi",
+                      "The AI was busy or its figures failed the check, so this was put together from the map data. It is not added to the PDF.",
+                      "AI sedang sibuk atau angkanya tidak lolos pengecekan, jadi ini disusun langsung dari data peta. Tidak ikut masuk ke PDF.",
                     )
               }
             >
               <ShieldCheck aria-hidden size={11} strokeWidth={2} />
               {IS_FIXTURE
                 ? bi("Demo mode (Mr A only)", "Mode demo (khusus Mr A)")
-                : bi("Local data (fallback)", "Data lokal (fallback)")}
+                : bi("Automatic answer, not AI", "Jawaban otomatis, bukan AI")}
             </span>
           )}
 
@@ -386,6 +401,17 @@ function MessageRow({
             </p>
           )}
         </div>
+
+        {!isLiveLlm && !IS_FIXTURE && isLatestAssistant && (
+          <button
+            type="button"
+            onClick={() => onRetry(message.id)}
+            className="mt-2 inline-flex h-7 items-center gap-1.5 rounded-lg border border-strong bg-surface px-2.5 text-[11.5px] font-medium text-ink hover:bg-canvas"
+          >
+            <RotateCcw aria-hidden size={12} />
+            {bi("Ask the AI again", "Tanya AI lagi")}
+          </button>
+        )}
 
         {plan && <PlanCard plan={plan} />}
 
@@ -436,6 +462,7 @@ export function DiscussionThread({ variant = "drawer" }: { variant?: "drawer" | 
   const suggestions = useWorkspaceStore((s) => s.discussionSuggestions);
   const clearDiscussion = useWorkspaceStore((s) => s.clearDiscussion);
   const sendDiscussion = useWorkspaceStore((s) => s.sendDiscussion);
+  const retryDiscussion = useWorkspaceStore((s) => s.retryDiscussion);
   const selected = useWorkspaceStore((s) => s.selected);
   const spotKey = selected ? spotStorageKey(currentCity(), selected.id) : null;
   const hasField = useWorkspaceStore((s) => (spotKey ? hasFieldChanges(s.fieldFindings[spotKey]) : false));
@@ -467,7 +494,10 @@ export function DiscussionThread({ variant = "drawer" }: { variant?: "drawer" | 
   if (!panel && (!open || empty)) return null;
 
   const providerSummary = summarizeHealthProviders(health?.providers);
-  const lastAssistantId = [...messages].reverse().find((m) => m.role === "assistant")?.id ?? null;
+  const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
+  const lastAssistantId = lastAssistant?.id ?? null;
+  // The badge says what answered last, not what the server could use: "Live AI" over an automatic reply misleads.
+  const answeredWithoutAi = lastAssistant?.origin === "template";
 
   return (
     <section
@@ -488,6 +518,11 @@ export function DiscussionThread({ variant = "drawer" }: { variant?: "drawer" | 
           <span className="inline-flex items-center gap-1.5 rounded-full border border-warn/35 bg-warn/10 px-2 py-0.5 font-mono text-[10px] font-medium text-warn-text">
             <span className="size-1.5 rounded-full bg-warn" />
             {bi("Demo mode (Mr A only)", "Mode demo (khusus Mr A)")}
+          </span>
+        ) : answeredWithoutAi && health?.narration === "llm" ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-warn/35 bg-warn/10 px-2 py-0.5 font-mono text-[10px] font-medium text-warn-text">
+            <span className="size-1.5 rounded-full bg-warn" />
+            {bi("Last answer without AI", "Jawaban terakhir tanpa AI")}
           </span>
         ) : health?.narration === "llm" ? (
           <span
@@ -597,6 +632,7 @@ export function DiscussionThread({ variant = "drawer" }: { variant?: "drawer" | 
               isLatestAssistant={status === "idle" && m.id === lastAssistantId}
               suggestions={suggestions.slice(0, 3)}
               onFollowUp={(prompt) => void sendDiscussion(prompt)}
+              onRetry={(id) => void retryDiscussion(id)}
             />
           ))}
 

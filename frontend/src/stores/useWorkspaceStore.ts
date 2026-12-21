@@ -2,11 +2,12 @@ import { create } from "zustand";
 import type { Basemap } from "@/components/map/BlueprintMap";
 import { ApiError, DATA_MODE, api } from "@/lib/api/client";
 import { EMPTY_FIELD_FINDINGS, spotStorageKey } from "@/lib/calibration";
-import { setFormatLocale } from "@/lib/format";
+import { formatIdr, setFormatLocale } from "@/lib/format";
 import { cityMeta, currentCity } from "@/lib/city";
 import { loadSavedLocale, localizeBusinessName, mrAQueryForLocale, saveLocale } from "@/lib/i18n";
 import { actionSpecificity, cellCenter } from "@/lib/mapFocus";
 import { expandFieldFindings, type ShareSpotPayload } from "@/lib/shareSpot";
+import { loadScenario, saveScenario, type StoredScenario } from "@/lib/scenario";
 import { playSfx, setSfxEnabled } from "@/lib/sound/sfx";
 import type {
   AgentDiscussRequest,
@@ -75,6 +76,8 @@ interface WorkspaceState {
   budgetIdr: number;
   home: LngLat | null;
   homeLabel: string | null;
+  /** More places to search around ("Gubeng atau Ngagel"), next to `home`. */
+  alsoNear: LngLat[];
   /** "dekat kampus": only spots near one of the city's main places of this kind; null for no such condition. */
   nearAnchorType: NearAnchorType | null;
   maxDistanceKm: number;
@@ -189,6 +192,10 @@ interface WorkspaceState {
   hydrateLocalWorkspace: () => void;
   setBreakEvenOverride: (spotKey: string, patch: Partial<BreakEvenOverrides>) => void;
   resetBreakEvenOverrides: (spotKey: string) => void;
+  /** Take over the costs a document revision ended with, so card, saved list and chat show them too. */
+  syncPlanOverrides: (spotKey: string, overrides: BreakEvenOverrides) => void;
+  /** Use one monthly rent for every spot (0 = own premises): in the profile and in what is on screen now. */
+  applyRentEverywhere: (idr: number) => void;
   setCapitalAllocation: (spotKey: string, patch: Partial<CapitalAllocationOverrides>) => void;
   resetCapitalAllocation: (spotKey: string) => void;
   openSharedSpot: (payload: ShareSpotPayload) => Promise<void>;
@@ -205,6 +212,8 @@ interface WorkspaceState {
   setChatWide: (wide: boolean) => void;
   sendDiscussion: (message: string) => Promise<void>;
   clearDiscussion: () => void;
+  /** Ask the question behind a no-AI reply again; the old pair is replaced, not repeated. */
+  retryDiscussion: (assistantId: string) => Promise<void>;
   applyStepMapAction: (action: MapAction | undefined) => void;
 }
 
@@ -249,6 +258,27 @@ function savePersisted(data: PersistedWorkspace): void {
   }
 }
 
+let localHydrated = false;
+
+/** The part of the state that describes the person's plan, kept for this tab across modes, pages and cities. */
+function scenarioOf(s: WorkspaceState): StoredScenario {
+  return {
+    city: currentCity(),
+    budgetIdr: s.budgetIdr,
+    queryText: s.queryText,
+    profile: s.profile,
+    maxDistanceKm: s.maxDistanceKm,
+    nearAnchorType: s.nearAnchorType,
+    home: s.home,
+    homeLabel: s.homeLabel,
+    alsoNear: s.alsoNear,
+    preferredBusinessIds: s.preferredBusinessIds,
+    excludedBusinessIds: s.excludedBusinessIds,
+    findBusinessId: s.findBusinessId,
+    desertBusinessId: s.desertBusinessId,
+  };
+}
+
 const emptyProfile: UserProfile = {
   skills: [],
   time: null,
@@ -256,7 +286,42 @@ const emptyProfile: UserProfile = {
   assets: [],
   payback_months: null,
   income_target_idr: null,
+  monthly_rent_idr: null,
 };
+
+/** The chat so far, closed off with a line that says which search the next answers are about. */
+function withDivider(messages: DiscussionMessage[], request: AgentRunRequest, locale: Locale): DiscussionMessage[] {
+  const last = messages[messages.length - 1];
+  if (!last) return messages;
+  const where = `${formatIdr(request.budget_idr)} · ${cityMeta(request.city).label}`;
+  const divider: DiscussionMessage = {
+    id: `d-${Date.now()}`,
+    role: "divider",
+    text: locale === "id" ? `Pencarian baru: ${where}` : `New search: ${where}`,
+    createdAt: new Date().toISOString(),
+  };
+  return [...(last.role === "divider" ? messages.slice(0, -1) : messages), divider];
+}
+
+/** What the advisor may treat as this conversation: everything since the last change of results. */
+function currentThread(messages: DiscussionMessage[]): DiscussionMessage[] {
+  const cut = messages.map((m) => m.role).lastIndexOf("divider");
+  return messages.slice(cut + 1);
+}
+
+/** An item with another monthly rent in its defaults, tagged with where the figure came from. */
+function withRent(item: RecommendationItem, idr: number): RecommendationItem {
+  const d = item.break_even_defaults;
+  const source = idr === 0 ? "your own premises" : "your rent";
+  return {
+    ...item,
+    break_even_defaults: {
+      ...d,
+      monthly_rent_idr: idr,
+      assumptions_meta: { ...d.assumptions_meta, monthly_rent_idr: source },
+    },
+  };
+}
 
 export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
   /**
@@ -326,7 +391,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       discussionOpen: false,
       discussionStatus: "idle",
       discussionError: null,
-      discussionMessages: [],
+      discussionMessages: withDivider(get().discussionMessages, request, get().locale),
       discussionLiveSteps: [],
       discussionSuggestions: [],
     });
@@ -363,7 +428,14 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
             if (request.mode !== "inspect_point") get().frameResults(result.recommendations.map((r) => r.centroid));
             playSfx("ready");
           } else {
-            set({ runStatus: "error", runError: event.data.message });
+            // The server's text names the internal error in English; say it in the person's language instead.
+            set({
+              runStatus: "error",
+              runError:
+                get().locale === "id"
+                  ? "Server belum berhasil menyelesaikan analisis ini. Peta dan pengaturanmu tidak berubah."
+                  : `${event.data.message} Your map and inputs are untouched.`,
+            });
           }
         },
         local.signal,
@@ -383,10 +455,10 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       set({
         runStatus: "error",
         runError:
-          error instanceof ApiError
-            ? error.message
-            : get().locale === "id"
-              ? "Terjadi kendala saat menjalankan analisis. Peta dan pengaturanmu tidak berubah."
+          get().locale === "id"
+            ? "Server belum berhasil menyelesaikan analisis ini. Peta dan pengaturanmu tidak berubah."
+            : error instanceof ApiError
+              ? `${error.message} Your map and inputs are untouched.`
               : "Something went wrong while running the analysis. Your map and inputs are untouched.",
       });
     }
@@ -461,6 +533,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     budgetIdr: 50_000_000,
     home: null,
     homeLabel: null,
+    alsoNear: [],
     nearAnchorType: null,
     maxDistanceKm: 3,
     pinMode: false,
@@ -541,7 +614,6 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         discussionOpen: false,
         discussionStatus: "idle",
         discussionError: null,
-        discussionMessages: [],
         discussionLiveSteps: [],
         discussionSuggestions: [],
         // The map shows what the new form is about: the business already picked for Find a spot,
@@ -580,7 +652,8 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         // A budget set by hand answers "no budget was mentioned".
         lastIntent: state.lastIntent && { ...state.lastIntent, budget_idr: budgetIdr },
       })),
-    setHome: (home, label = null) => set({ home, homeLabel: home ? label : null, pinMode: false, demoPreset: false }),
+    setHome: (home, label = null) =>
+      set({ home, homeLabel: home ? label : null, alsoNear: [], pinMode: false, demoPreset: false }),
     setMaxDistance: (maxDistanceKm) => set({ maxDistanceKm, demoPreset: false }),
     setPinMode: (pinMode) => set({ pinMode }),
     toggleSkill: (skill) =>
@@ -619,7 +692,10 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         budgetIdr: MR_A_PRESET.budgetIdr,
         home: null,
         homeLabel: null,
+        alsoNear: [],
         nearAnchorType: null,
+        preferredBusinessIds: [],
+        excludedBusinessIds: [],
         profile: emptyProfile,
         demoPreset: true,
       }),
@@ -645,12 +721,9 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         city: currentCity(),
         query_text: state.queryText.trim() || undefined,
         budget_idr: state.budgetIdr,
-        // Inspect mode carries the pin too: with own premises, the home cell assumes no rent.
-        home: state.mode !== "find_location" && state.home ? state.home : undefined,
-        max_distance_km:
-          (state.mode === "recommend" || state.mode === "service_desert") && state.home
-            ? state.maxDistanceKm
-            : undefined,
+        home: state.home ?? undefined,
+        also_near: state.mode !== "inspect_point" && state.home && state.alsoNear.length ? state.alsoNear : undefined,
+        max_distance_km: state.mode !== "inspect_point" && state.home ? state.maxDistanceKm : undefined,
         // Always sent (null for none), so a condition removed here is not read back from the sentence.
         near_anchor_type:
           state.mode === "recommend" || state.mode === "find_location" ? state.nearAnchorType : null,
@@ -694,18 +767,20 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     setDesertBusinessId: (desertBusinessId) => set({ desertBusinessId, demoPreset: false }),
     applyIntent: (intent, opts) => {
       const state = get();
-      const label = intent.area
-        ? state.locale === "id"
-          ? `dekat ${intent.area.name}`
-          : `near ${intent.area.name}`
-        : null;
+      const areas = intent.area ? [intent.area, ...(intent.other_areas ?? [])] : [];
+      const names = areas.map((a) => a.name).join(", ");
+      const label = areas.length ? (state.locale === "id" ? `dekat ${names}` : `near ${names}`) : null;
       const hints = intent.profile ?? {};
       const profile: UserProfile = {
         ...state.profile,
         skills: [...new Set([...state.profile.skills, ...(hints.skills ?? [])])],
         time: hints.time ?? state.profile.time,
         risk: hints.risk ?? state.profile.risk,
-        assets: [...new Set([...(state.profile.assets ?? []), ...(hints.assets ?? [])])],
+        // A rent stated now overrules own premises remembered from an earlier sentence.
+        assets: [...new Set([...(state.profile.assets ?? []), ...(hints.assets ?? [])])].filter(
+          (a) => !(a === "owns_space" && hints.monthly_rent_idr),
+        ),
+        monthly_rent_idr: hints.monthly_rent_idr ?? state.profile.monthly_rent_idr ?? null,
         payback_months: hints.payback_months ?? state.profile.payback_months,
         income_target_idr: hints.income_target_idr ?? state.profile.income_target_idr,
       };
@@ -718,7 +793,14 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         lastIntent:
           opts?.switchMode === false ? { ...intent, budget_idr: intent.budget_idr ?? state.budgetIdr } : intent,
         budgetIdr: intent.budget_idr ?? state.budgetIdr,
-        ...(intent.area ? { home: intent.area.position, homeLabel: label, pinMode: false } : {}),
+        ...(intent.area
+          ? {
+              home: intent.area.position,
+              homeLabel: label,
+              alsoNear: areas.slice(1).map((a) => a.position),
+              pinMode: false,
+            }
+          : {}),
         ...(intent.max_distance_km ? { maxDistanceKm: Math.min(10, Math.max(1, intent.max_distance_km)) } : {}),
         nearAnchorType: intent.near_anchor_type ?? null,
         profile,
@@ -814,8 +896,15 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     },
 
     hydrateLocalWorkspace: () => {
-      const persisted = loadPersisted();
       const savedLocale = loadSavedLocale();
+      if (localHydrated) {
+        // Coming back from the document or the landing page: memory is newer than storage.
+        if (savedLocale !== get().locale) set({ locale: savedLocale });
+        return;
+      }
+      localHydrated = true;
+      const persisted = loadPersisted();
+      const scenario = loadScenario(currentCity());
       if (typeof document !== "undefined") document.documentElement.lang = savedLocale;
       set({
         locale: savedLocale,
@@ -823,6 +912,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         capitalAllocations: persisted.capitalAllocations,
         fieldFindings: persisted.fieldFindings,
         shortlist: persisted.shortlist,
+        ...(scenario ?? {}),
       });
     },
 
@@ -843,6 +933,52 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         return { breakEvenOverrides: next };
       });
       persistCurrent();
+    },
+
+    syncPlanOverrides: (spotKey, overrides) => {
+      get().hydrateLocalWorkspace();
+      set((state) => {
+        const findings = state.fieldFindings[spotKey];
+        const rent = overrides.monthly_rent_idr;
+        const calibrationResults = { ...state.calibrationResults };
+        delete calibrationResults[spotKey];
+        return {
+          breakEvenOverrides: { ...state.breakEvenOverrides, [spotKey]: { ...overrides } },
+          calibrationResults,
+          // A surveyed rent outranks the sliders, so it has to follow the revision or it would win over it.
+          ...(findings && findings.actual_monthly_rent_idr !== null && typeof rent === "number"
+            ? { fieldFindings: { ...state.fieldFindings, [spotKey]: { ...findings, actual_monthly_rent_idr: rent } } }
+            : {}),
+        };
+      });
+      persistCurrent();
+    },
+
+    applyRentEverywhere: (idr) => {
+      set((state) => {
+        const assets = (state.profile.assets ?? []).filter((a) => a !== "owns_space");
+        const own = idr === 0;
+        return {
+          demoPreset: false,
+          profile: {
+            ...state.profile,
+            assets: own ? [...assets, "owns_space" as Asset] : assets,
+            monthly_rent_idr: own ? null : idr,
+          },
+          result: state.result
+            ? { ...state.result, recommendations: state.result.recommendations.map((r) => withRent(r, idr)) }
+            : null,
+          selected: state.selected ? withRent(state.selected, idr) : null,
+          notice:
+            state.locale === "id"
+              ? own
+                ? "Sewa Rp0 (tempat sendiri) dipakai di semua lokasi."
+                : `Sewa ${formatIdr(idr)} per bulan dipakai di semua lokasi.`
+              : own
+                ? "No rent (own premises) is now used for every spot."
+                : `A rent of ${formatIdr(idr)} a month is now used for every spot.`,
+        };
+      });
     },
 
     setCapitalAllocation: (spotKey, patch) => {
@@ -866,13 +1002,14 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
 
     openSharedSpot: async (payload) => {
       const city = currentCity();
-      set({ budgetIdr: payload.cap, heatmapBusinessId: payload.b, selecting: true });
+      const profile: UserProfile = payload.p ? { ...emptyProfile, ...payload.p } : get().profile;
+      set({ budgetIdr: payload.cap, profile, heatmapBusinessId: payload.b, selecting: true });
       try {
         const item = await api.dossier({
           h3_index: payload.h,
           business_id: payload.b,
           budget_idr: payload.cap,
-          profile: get().profile,
+          profile,
         });
         if (!item) {
           set({
@@ -887,8 +1024,35 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         const expandedField = expandFieldFindings(payload.ff);
         const loc = get().locale;
         const bizLabel = localizeBusinessName(item.business_id, item.business_name, loc);
+        const shown: RecommendationItem = { ...item, rank: 1 };
+        const request: AgentRunRequest = {
+          mode: "recommend",
+          city,
+          budget_idr: payload.cap,
+          profile,
+          locale: loc,
+          data_mode: DATA_MODE,
+        };
         set((state) => ({
-          selected: item,
+          // One result is a result: the Results and AI tabs work on it like on a search of one's own.
+          mode: "recommend",
+          runStatus: "done",
+          steps: [],
+          runError: null,
+          lastRequest: request,
+          result: {
+            run_id: `shared-${item.id}`,
+            mode: "recommend",
+            city,
+            request,
+            heatmap_business_id: item.business_id,
+            recommendations: [shown],
+            avoid: [],
+            ranking: payload.rb ? { basis: payload.rb, label: "shared spot", note: "" } : undefined,
+            synthesis: null,
+          },
+          resultNonce: state.resultNonce + 1,
+          selected: shown,
           inspectorTab: expandedField ? "verify" : "overview",
           heatmapBusinessId: item.business_id,
           breakEvenOverrides: payload.ov
@@ -947,10 +1111,18 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     resetFieldFindings: (spotKey) => {
       set((state) => {
         const next = { ...state.fieldFindings };
+        const surveyedRent = next[spotKey]?.actual_monthly_rent_idr;
         delete next[spotKey];
         const nextCals = { ...state.calibrationResults };
         delete nextCals[spotKey];
-        return { fieldFindings: next, calibrationResults: nextCals };
+        // The survey also wrote its rent on the slider; resetting it must not leave that behind.
+        const breakEvenOverrides = { ...state.breakEvenOverrides };
+        if (surveyedRent !== null && surveyedRent !== undefined && breakEvenOverrides[spotKey]) {
+          const rest = { ...breakEvenOverrides[spotKey] };
+          delete rest.monthly_rent_idr;
+          breakEvenOverrides[spotKey] = rest;
+        }
+        return { fieldFindings: next, calibrationResults: nextCals, breakEvenOverrides };
       });
       persistCurrent();
     },
@@ -999,7 +1171,10 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     },
 
     removeShortlist: (spotKey) => {
-      set((state) => ({ shortlist: state.shortlist.filter((e) => e.spotKey !== spotKey) }));
+      set((state) => ({
+        shortlist: state.shortlist.filter((e) => e.spotKey !== spotKey),
+        notice: null, // "saved to shortlist" must not outlive the saved entry
+      }));
       persistCurrent();
     },
 
@@ -1017,6 +1192,15 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         discussionLiveSteps: [],
         discussionSuggestions: [],
       });
+    },
+
+    retryDiscussion: async (assistantId) => {
+      const messages = get().discussionMessages;
+      const at = messages.findIndex((m) => m.id === assistantId);
+      const question = messages[at - 1];
+      if (at < 1 || question?.role !== "user") return;
+      set({ discussionMessages: messages.filter((_, i) => i !== at && i !== at - 1) });
+      await get().sendDiscussion(question.text);
     },
 
     applyStepMapAction: (action) => applyMapAction(action, "user"),
@@ -1039,14 +1223,20 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         createdAt: new Date().toISOString(),
       };
 
-      const history = state.discussionMessages.slice(-10).map((m) => ({ role: m.role, content: m.text }));
+      const history = currentThread(state.discussionMessages)
+        .slice(-10)
+        .flatMap((m) => (m.role === "divider" ? [] : [{ role: m.role, content: m.text }]));
+      const scenarioAt = (itemId: string) => {
+        const key = spotStorageKey(city, itemId);
+        return { break_even_overrides: state.breakEvenOverrides[key], field_findings: state.fieldFindings[key] };
+      };
       const req: AgentDiscussRequest = {
         city,
         message: text,
         mode: state.mode,
         budget_idr: state.budgetIdr,
-        home: state.mode !== "find_location" && state.home ? state.home : undefined,
-        max_distance_km: state.mode === "recommend" && state.home ? state.maxDistanceKm : undefined,
+        home: state.home ?? undefined,
+        max_distance_km: state.mode !== "inspect_point" && state.home ? state.maxDistanceKm : undefined,
         business_id: state.mode === "find_location" ? (state.findBusinessId ?? undefined) : undefined,
         profile: state.profile,
         history,
@@ -1057,14 +1247,14 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
           business_name: r.business_name,
           area_name: r.area_name,
           h3_index: r.h3_index,
+          ...scenarioAt(r.id),
         })),
         selected: state.selected
           ? {
               business_id: state.selected.business_id,
               h3_index: state.selected.h3_index,
               area_name: state.selected.area_name,
-              break_even_overrides: selectedKey ? state.breakEvenOverrides[selectedKey] : undefined,
-              field_findings: selectedKey ? state.fieldFindings[selectedKey] : undefined,
+              ...scenarioAt(state.selected.id),
             }
           : undefined,
         locale: state.locale,
@@ -1160,4 +1350,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
 setFormatLocale(useWorkspaceStore.getState().locale);
 useWorkspaceStore.subscribe((state, prev) => {
   if (state.locale !== prev.locale) setFormatLocale(state.locale);
+  const now = scenarioOf(state);
+  const before = scenarioOf(prev);
+  if ((Object.keys(now) as (keyof StoredScenario)[]).some((key) => now[key] !== before[key])) saveScenario(now);
 });

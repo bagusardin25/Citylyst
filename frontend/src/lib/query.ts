@@ -142,20 +142,21 @@ const PLAN_OR_COMPARE =
   /\b(bandingkan|banding|perbandingan|compare|comparison|versus|vs|simulasi|simulate|skenario|scenario|rencana|plan|proyeksi|projection|bep|roi|break.?even)\b/i;
 const AMOUNT_WITH_UNIT = /\d[\d.,]*\s*(?:juta|jt|miliar|milyar|ribu|rb|m|k)\b/gi;
 
+/** The person tells the app to change the search, rather than asking about another amount. */
+const CHANGE_COMMAND =
+  /\b(ubah|ganti|jadikan|set|change|switch|update|naikkan|turunkan|raise|lower|jalankan ulang|re-?run|cari ulang|search again)\b/i;
+/** What a command changes. */
+const BUDGET_NOUN = /\b(budget|modal|capital|dana)\b/i;
 /** Words that make an amount the starting budget. */
 const BUDGET_WORDS = /\b(budget|modal|capital|dana|savings|tabungan|pesangon|invest|investment|have|punya)\b/i;
 
 /** Inputs of the break-even calculator, which a follow-up cannot change but the sliders can. */
 const CALCULATOR_INPUTS = /\b(rent|rental|sewa|price|prices|harga|ticket|spend|margin|payback|balik modal)\b/i;
 
-/**
- * A follow-up that changes the starting budget: "What if my budget is Rp75M?", "modal 30 juta", or a bare
- * "Rp100M?". Money about anything else ("if rent is Rp3M a month") is not a budget, so this returns null
- * and the question goes to the advisor instead of silently re-running with the wrong budget.
- */
-export function parseBudgetChange(text: string): number | null {
+/** The amount in "kalau modal 5 juta?" or "Rp100M?": a budget to offer a rerun with, never to switch to unasked. */
+export function mentionedBudget(text: string): number | null {
   const budget = parseBudgetIdr(text);
-  if (!budget || OTHER_MONEY.test(text)) return null;
+  if (!budget || budget < 1e6 || OTHER_MONEY.test(text)) return null;
   // Comparing budgets or asking for a plan at some capital is a question for the advisor, not a new search.
   if (PLAN_OR_COMPARE.test(text) || (text.match(AMOUNT_WITH_UNIT) ?? []).length >= 2) return null;
   if (BUDGET_WORDS.test(text)) return budget;
@@ -165,6 +166,15 @@ export function parseBudgetChange(text: string): number | null {
     .split(/\s+/)
     .filter((word) => /[a-z]/i.test(word));
   return words.length <= 4 ? budget : null;
+}
+
+/**
+ * An instruction to change the starting budget: "ubah modal jadi 30 juta", "set my budget to Rp75M". Questions that
+ * mention an amount ("trs kalo modal 5jt gimana?") go to the advisor: a rerun used to swallow them and the chat.
+ */
+export function parseBudgetChange(text: string): number | null {
+  if (!CHANGE_COMMAND.test(text) || !BUDGET_NOUN.test(text) || /\?\s*$/.test(text)) return null;
+  return mentionedBudget(text);
 }
 
 /** True when a question is about an input the break-even sliders already let the person try. */

@@ -269,7 +269,8 @@ export function AgentTimeline() {
   }, [openStepId]);
 
   // Keep the idle workspace calm: do not show an empty technical audit log before a search runs.
-  if (steps.length === 0 && runStatus === "idle") return null;
+  // A spot opened from a shared link is a result without a search, so there is nothing to audit either.
+  if (steps.length === 0 && (runStatus === "idle" || runStatus === "done")) return null;
 
   const totalMs = steps.reduce((sum, step) => sum + (step.duration_ms ?? 0), 0);
   const canToggle = steps.length > 0 && runStatus === "done";
@@ -333,8 +334,7 @@ export function AgentTimeline() {
             {bi("We could not finish checking this area", "Pengecekan area ini belum selesai")}
           </p>
           <p className="mt-1 text-[12.5px] leading-snug text-ink-2">
-            {runError}{" "}
-            {bi("Your inputs and the map are unchanged.", "Pengaturan dan petamu tidak berubah.")}
+            {runError}
           </p>
           <Button size="sm" variant="secondary" className="mt-2" onClick={() => void retry()}>
             <RotateCcw aria-hidden size={12} strokeWidth={1.5} />

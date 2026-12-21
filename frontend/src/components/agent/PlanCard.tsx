@@ -18,10 +18,10 @@ const SCENARIO_LABEL: Record<PlanScenarioId, { en: string; id: string }> = {
 };
 
 export const CAPITAL_LINE_LABEL: Record<string, { en: string; id: string }> = {
-  lease_deposit: { en: "Lease deposit", id: "Sewa di muka" },
+  lease_deposit: { en: "Lease deposit", id: "DP sewa" },
   equipment_fitout: { en: "Equipment & fit-out", id: "Peralatan & renovasi" },
   initial_stock: { en: "Opening stock", id: "Stok awal" },
-  working_capital: { en: "Working capital", id: "Modal kerja" },
+  working_capital: { en: "Cash reserve", id: "Dana cadangan" },
 };
 
 /** The plan figures of a `business_plan` chat step, or null when the step carries none. */
@@ -79,13 +79,18 @@ export function PlanCard({ plan }: { plan: BusinessPlan }) {
             value: formatIdr(plan.capital.total_idr),
             note:
               left >= 0
-                ? bi(`${formatIdr(left)} of budget left`, `sisa dana ${formatIdr(left)}`)
+                ? left > 0
+                  ? bi(`${formatIdr(left)} of your budget unused`, `${formatIdr(left)} danamu belum terpakai`)
+                  : bi("your whole budget", "seluruh danamu")
                 : bi(`${formatIdr(-left)} over budget`, `kurang ${formatIdr(-left)}`),
           },
           {
             label: bi("Monthly costs", "Biaya bulanan"),
             value: formatIdr(plan.monthly_costs.total_idr),
-            note: bi(`rent ${formatIdr(plan.monthly_costs.rent_idr)}`, `sewa ${formatIdr(plan.monthly_costs.rent_idr)}`),
+            note: bi(
+              `rent ${formatIdr(plan.monthly_costs.rent_idr)}, wages ${formatIdr(plan.monthly_costs.staff_idr ?? 0)}`,
+              `sewa ${formatIdr(plan.monthly_costs.rent_idr)}, gaji ${formatIdr(plan.monthly_costs.staff_idr ?? 0)}`,
+            ),
           },
           {
             label: bi("Operating break-even", "BEP operasional"),

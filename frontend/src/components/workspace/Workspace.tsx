@@ -14,9 +14,9 @@ import { CompareModal } from "@/components/results/CompareModal";
 import { InspectorDrawer } from "@/components/results/InspectorDrawer";
 import { RecommendationList } from "@/components/results/RecommendationList";
 import { ShortlistModal } from "@/components/results/ShortlistModal";
-import { cityMeta, currentCity } from "@/lib/city";
+import { CITY_SWITCHING, DEFAULT_CITY, cityMeta, currentCity } from "@/lib/city";
 import { api } from "@/lib/api/client";
-import { useIsDesktop, useMounted, usePrefersReducedMotion } from "@/lib/hooks";
+import { useIsDesktop, useMounted, usePrefersReducedMotion, useWebGl } from "@/lib/hooks";
 import { intentNotice, takePendingLaunch } from "@/lib/intent";
 import { decodeSharePayload } from "@/lib/shareSpot";
 import { localizeReadinessReason } from "@/lib/i18nData";
@@ -69,12 +69,24 @@ function IntentNote() {
   const budgetIdr = useWorkspaceStore((s) => s.lastRequest?.budget_idr ?? s.budgetIdr);
   const ready = useWorkspaceStore((s) => s.result !== null || s.runStatus === "running");
   const { locale } = useI18n();
+  const setCityBenchmarkOpen = useWorkspaceStore((s) => s.setCityBenchmarkOpen);
   const text = intent && ready ? intentNotice(locale, intent, budgetIdr) : null;
-  if (!text) return null;
+  const otherCities = ready ? (intent?.other_city_ids ?? []).map((id) => cityMeta(id).label) : [];
+  if (!text && otherCities.length === 0) return null;
   return (
-    <p role="status" className="border-b border-hairline border-l-2 border-l-signal bg-canvas px-3.5 py-2.5 text-[12.5px] leading-snug text-ink">
-      {text}
-    </p>
+    <div role="status" className="border-b border-hairline border-l-2 border-l-signal bg-canvas px-3.5 py-2.5 text-[12.5px] leading-snug text-ink">
+      {text && <p>{text}</p>}
+      {otherCities.length > 0 && (
+        <p>
+          {locale === "id"
+            ? `Kamu juga menyebut ${otherCities.join(" dan ")}. Hasil di bawah untuk ${cityMeta().label}. `
+            : `You also mentioned ${otherCities.join(" and ")}. The results below are for ${cityMeta().label}. `}
+          <button type="button" onClick={() => setCityBenchmarkOpen(true)} className="font-medium text-blueprint underline underline-offset-2">
+            {locale === "id" ? "Bandingkan kotanya" : "Compare the cities"}
+          </button>
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -122,7 +134,16 @@ function RightPanelTabs() {
   );
 }
 
-function MobileSheet({ city, businessTypes }: { city: CityProfile | null; businessTypes: BusinessType[] }) {
+function MobileSheet({
+  city,
+  businessTypes,
+  mapless,
+}: {
+  city: CityProfile | null;
+  businessTypes: BusinessType[];
+  /** No WebGL, so no map: the panel takes the whole screen instead of leaving half of it blank. */
+  mapless: boolean;
+}) {
   const selected = useWorkspaceStore((s) => s.selected);
   const discussionOpen = useWorkspaceStore((s) => s.discussionOpen);
   const setDiscussionOpen = useWorkspaceStore((s) => s.setDiscussionOpen);
@@ -199,8 +220,16 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
     <section
       aria-label={bi("Workspace panels", "Panel workspace")}
       className="absolute inset-x-0 bottom-0 z-20 flex flex-col border-t border-strong bg-surface shadow-float transition-[height] duration-300 ease-bp"
-      style={{ height: SNAP_HEIGHT[snap] }}
+      style={{ height: mapless ? "100%" : SNAP_HEIGHT[snap] }}
     >
+      {mapless ? (
+        <p className="border-b border-hairline bg-canvas px-3.5 py-1.5 text-[11.5px] leading-snug text-ink-2">
+          {bi(
+            "This browser cannot draw the map (WebGL is off). Every result and number still works.",
+            "Browser ini tidak bisa menampilkan peta (WebGL mati). Semua hasil dan angka tetap bisa dipakai.",
+          )}
+        </p>
+      ) : (
       <button
         type="button"
         aria-label={snap === "full" ? bi("Collapse panel", "Kecilkan panel") : bi("Expand panel", "Perbesar panel")}
@@ -221,6 +250,7 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
       >
         <span aria-hidden className="h-1 w-10 rounded-full bg-hairline" />
       </button>
+      )}
       <div role="tablist" aria-label={bi("Panels", "Panel")} className="flex shrink-0 border-b border-hairline px-2">
         {tabs.map((t) => (
           <button
@@ -273,6 +303,7 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
 export function Workspace() {
   const isDesktop = useIsDesktop();
   const mounted = useMounted();
+  const webgl = useWebGl();
   const reducedMotion = usePrefersReducedMotion();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -287,6 +318,8 @@ export function Workspace() {
   const [businessTypes, setBusinessTypes] = useState<BusinessType[]>([]);
   const [bootError, setBootError] = useState(false);
   const presetHandled = useRef(false);
+  // A shared link shows that it is loading instead of an empty form that jumps away seconds later.
+  const [openingShared, setOpeningShared] = useState(() => Boolean(searchParams.get("share")));
 
   useEffect(() => {
     useWorkspaceStore.getState().hydrateLocalWorkspace();
@@ -314,8 +347,9 @@ export function Workspace() {
       const cityParam = searchParams.get("city");
       router.replace(cityParam ? `/explore?city=${encodeURIComponent(cityParam)}` : "/explore", { scroll: false });
       if (payload) {
-        void store.openSharedSpot(payload);
+        void store.openSharedSpot(payload).finally(() => setOpeningShared(false));
       } else {
+        setOpeningShared(false);
         store.setNotice(
           store.locale === "id"
             ? "Tautan yang dibagikan tampak tidak lengkap atau kedaluwarsa."
@@ -328,6 +362,9 @@ export function Workspace() {
     if (mode === "inspect" || mode === "find" || mode === "desert") {
       store.setMode(mode === "inspect" ? "inspect_point" : mode === "desert" ? "service_desert" : "find_location");
       router.replace("/explore", { scroll: false });
+    } else if (searchParams.get("preset") === "mr-a" && CITY_SWITCHING && currentCity() !== DEFAULT_CITY) {
+      // Mr. A lives in Surabaya, whatever city this browser looked at last.
+      window.location.replace(`/explore?city=${DEFAULT_CITY}&preset=mr-a`);
     } else if (searchParams.get("preset") === "mr-a") {
       store.applyMrAPreset();
       router.replace("/explore", { scroll: false });
@@ -375,6 +412,10 @@ export function Workspace() {
         <div className="bp-grid flex min-h-0 flex-1 items-center justify-center">
           <p className="mono-label bp-pulse text-ink-3">{bi("Preparing workspace…", "Menyiapkan aplikasi…")}</p>
         </div>
+      ) : openingShared ? (
+        <div role="status" className="bp-grid flex min-h-0 flex-1 items-center justify-center">
+          <p className="mono-label bp-pulse text-ink-3">{bi("Opening the shared analysis…", "Membuka analisis yang dibagikan…")}</p>
+        </div>
       ) : isDesktop ? (
         <>
           <div className="flex min-h-0 flex-1">
@@ -418,9 +459,9 @@ export function Workspace() {
       ) : (
         <div className="relative min-h-0 flex-1">
           <div className="absolute inset-0">
-            <CityMapCanvas businessTypes={businessTypes} compact />
+            {webgl && <CityMapCanvas businessTypes={businessTypes} compact />}
           </div>
-          <MobileSheet city={city} businessTypes={businessTypes} />
+          <MobileSheet city={city} businessTypes={businessTypes} mapless={!webgl} />
         </div>
       )}
 

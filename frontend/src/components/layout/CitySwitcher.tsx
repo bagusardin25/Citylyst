@@ -172,7 +172,6 @@ export function CitySwitcher({ className }: { className?: string }) {
     return (
       <span className={cx("mono-label text-ink-3", className)}>
         {triggerShort}
-        {city === "surabaya" ? " (pilot)" : ""}
       </span>
     );
   }
@@ -213,7 +212,6 @@ export function CitySwitcher({ className }: { className?: string }) {
             <span className="block truncate text-[13px] font-semibold text-ink">{regionFullName(region)}</span>
             <span className="mono-label block truncate text-[10px] text-ink-3">
               BPS {region.bpsCode}
-              {region.regionId === "surabaya" ? " · pilot" : ""}
               {isCurrent ? ` · ${bi("viewing now", "sedang dilihat")}` : ""}
             </span>
           </span>
@@ -284,7 +282,6 @@ export function CitySwitcher({ className }: { className?: string }) {
           <span className="max-w-[7.5rem] truncate sm:hidden">{triggerShort}</span>
           <span className="hidden max-w-[12rem] truncate sm:inline">
             {triggerFull}
-            {city === "surabaya" ? " · pilot" : ""}
           </span>
           <ChevronDown
             aria-hidden

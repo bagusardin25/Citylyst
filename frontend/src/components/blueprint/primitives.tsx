@@ -171,16 +171,16 @@ const CONFIDENCE_META: Record<
   { label: string; compactLabel: string; className: string; bars: number; tip: string; tipId: string }
 > = {
   high: {
-    label: "High data confidence",
-    compactLabel: "High data",
+    label: "Fair data coverage",
+    compactLabel: "Fair data",
     className: "border-fit/40 text-fit",
     bars: 3,
-    tip: "Open maps cover this area well.",
-    tipId: "Peta data terbuka mencakup area ini dengan baik.",
+    tip: "More than half of this trade is on the open maps. Still count rivals on foot.",
+    tipId: "Lebih dari separuh usaha jenis ini ada di peta terbuka. Tetap hitung pesaing di lapangan.",
   },
   medium: {
-    label: "Medium data confidence",
-    compactLabel: "Med. data",
+    label: "Partial data coverage",
+    compactLabel: "Partial data",
     className: "border-warn/50 text-warn-text",
     bars: 2,
     tip: "Moderate map coverage — verify nearby shops on foot.",
