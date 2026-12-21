@@ -19,6 +19,10 @@
 # skill.id:        vocabulary.yaml › skills
 # assets_required: owns_space | owns_car | owns_motorbike
 
+# money.staff:     paid staff besides the owner, each at the region's minimum wage (configs/regions › labor).
+#                  No entry means the owner runs it alone; other_monthly_costs_idr never includes wages.
+# special_requirements: text, or { text, tag, source_url }. The tag is the short name shown on the result card.
+
 # kbli:            KBLI 2025 (Peraturan BPS 7/2025), which OSS has used for new registrations since June 2026.
 #                  `verified` = code and title read on https://oss.go.id/en/kbli/konversi/<2020 code> on
 #                  2026-12-22; `code_2020` is the older code people may still find in guides. permit_risk is
@@ -65,10 +69,14 @@ business_types:
     short_name: Pharmacy
     sector: perdagangan
     kbli: { code: "47721", title: "Perdagangan Eceran Sediaan Farmasi untuk Manusia di Apotek", status: verified }
-    permit_risk: medium_high
+    permit_risk: high  # PP 28/2025: an apotek needs a full licence, not a self-declared standard
     special_requirements:
-      - A licensed pharmacist in charge (Apoteker Penanggung Jawab) with an active SIPA is mandatory.
-      - Premises and storage must meet pharmacy standards and pass inspection.
+      - text: Pharmacy licence (Izin Apotek / SIA) through OSS, issued after the local health office verifies it. NIB alone is not enough.
+        tag: SIA
+        source_url: https://smartlegal.id/perizinan/2025/06/17/cara-mengurus-izin-usaha-apotek-di-oss-untuk-mendapatkan-nib-sl/
+      - text: A pharmacist in charge (Apoteker Penanggung Jawab) with a valid STRA and SIPA is mandatory, even if you own the shop.
+        tag: Apoteker (STRA, SIPA)
+      - text: Premises and storage must meet pharmacy standards and pass inspection.
     demand_scale: neighborhood
     catchment_m: { initial: 800, learned: null }
     pattern: { initial: dispersed, learned: null }
@@ -77,7 +85,7 @@ business_types:
     anchors: [hospital, puskesmas]
     substitutes: [drugstore]
     capital_idr: { min: 75000000, max: 250000000, source: assumption }
-    money: { avg_ticket_idr: 45000, gross_margin_pct: 22, monthly_rent_idr: 5000000, other_monthly_costs_idr: 6000000, source: assumption }
+    money: { avg_ticket_idr: 45000, gross_margin_pct: 22, monthly_rent_idr: 5000000, other_monthly_costs_idr: 1500000, staff: { count: 1, role: pharmacist }, source: assumption }
     time_need: full_time
     risk_class: medium
     skill: { id: health, label: health / pharma }
@@ -91,8 +99,8 @@ business_types:
     kbli: { code: "56303", title: "Aktivitas Rumah Minum/Kafe", status: verified }
     permit_risk: medium_low
     special_requirements:
-      - Food-hygiene certificate (SLHS) is expected for food and beverage outlets.
-      - Halal certification applies to food and beverage products.
+      - { text: Food-hygiene certificate (SLHS) is expected for food and beverage outlets., tag: SLHS }
+      - { text: Halal certification applies to food and beverage products., tag: Halal }
     demand_scale: neighborhood
     catchment_m: { initial: 800, learned: null }
     pattern: { initial: clustered, learned: null }
@@ -101,7 +109,7 @@ business_types:
     anchors: [campus, office, mall, station]
     substitutes: []
     capital_idr: { min: 40000000, max: 150000000, source: assumption }
-    money: { avg_ticket_idr: 28000, gross_margin_pct: 55, monthly_rent_idr: 4500000, other_monthly_costs_idr: 5000000, source: assumption }
+    money: { avg_ticket_idr: 28000, gross_margin_pct: 55, monthly_rent_idr: 4500000, other_monthly_costs_idr: 1500000, staff: { count: 1, role: barista }, source: assumption }
     time_need: full_time
     risk_class: high
     skill: { id: cooking, label: food & beverage }
@@ -115,8 +123,8 @@ business_types:
     kbli: { code: "56101", title: "Aktivitas Penyediaan Makanan di Bangunan Tetap", code_2020: "56102", status: verified }
     permit_risk: medium_low
     special_requirements:
-      - Food-hygiene certificate (SLHS) is expected for food outlets.
-      - Halal certification applies to food products.
+      - { text: Food-hygiene certificate (SLHS) is expected for food outlets., tag: SLHS }
+      - { text: Halal certification applies to food products., tag: Halal }
     demand_scale: neighborhood
     catchment_m: { initial: 500, learned: null }
     pattern: { initial: clustered, learned: null }
@@ -139,8 +147,8 @@ business_types:
     kbli: { code: "10710", title: "Industri Produk Bakeri", status: verified }
     permit_risk: medium_low
     special_requirements:
-      - Home-industry food permit (SPP-IRT) for packaged baked goods.
-      - Halal certification applies to food products.
+      - { text: Home-industry food permit (SPP-IRT) for packaged baked goods., tag: SPP-IRT }
+      - { text: Halal certification applies to food products., tag: Halal }
     demand_scale: neighborhood
     catchment_m: { initial: 800, learned: null }
     pattern: { initial: dispersed, learned: null }
@@ -375,7 +383,9 @@ business_types:
     risk_class: low
     skill: { id: teaching, label: teaching }
     special_requirements:
-      - Register as a non-formal learning centre (LKP) with the local education office if issuing certificates.
+      - text: Operating permit as a non-formal learning centre (LKP) from the local education office. It applies to tutoring centres in general, not only to those that issue certificates.
+        tag: Izin LKP
+        source_url: https://izin.co.id/blog/apakah-bimbel-termasuk-lkp/
     in_hackathon_scope: true
 
   - id: daycare
@@ -1611,7 +1621,7 @@ business_types:
     anchors: []
     substitutes: [building_supply_chain]
     capital_idr: { min: 120000000, max: 400000000, source: assumption }
-    money: { avg_ticket_idr: 180000, gross_margin_pct: 18, monthly_rent_idr: 6000000, other_monthly_costs_idr: 5500000, source: assumption }
+    money: { avg_ticket_idr: 180000, gross_margin_pct: 18, monthly_rent_idr: 6000000, other_monthly_costs_idr: 1500000, staff: { count: 1, role: shop_assistant }, source: assumption }
     time_need: full_time
     risk_class: medium
     in_hackathon_scope: true
@@ -2069,7 +2079,7 @@ business_types:
     anchors: [campus, office, market]
     substitutes: [print_copy]
     capital_idr: { min: 60000000, max: 200000000, source: assumption }
-    money: { avg_ticket_idr: 85000, gross_margin_pct: 42, monthly_rent_idr: 4000000, other_monthly_costs_idr: 4500000, source: assumption }
+    money: { avg_ticket_idr: 85000, gross_margin_pct: 42, monthly_rent_idr: 4000000, other_monthly_costs_idr: 1500000, staff: { count: 1, role: operator }, source: assumption }
     time_need: full_time
     risk_class: medium
     skill: { id: admin, label: admin / office }
