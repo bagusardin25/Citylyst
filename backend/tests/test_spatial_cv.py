@@ -40,6 +40,6 @@ def test_methodology_reports_spatial_cv(region_id):
     if cv is None:
         pytest.skip("run the spatial_cv and export steps first")
     assert cv["status"] == "measured" and cv["folds"] == 5
-    assert [s["key"] for s in cv["series"]] == ["model", "population", "random"]
+    assert [s["key"] for s in cv["series"]] == ["model", "population", "activity", "random"]
     assert all(len(s["recall_pct"]) == len(cv["k_values"]) for s in cv["series"])
     assert len(cv["by_business"]) == len(get_regions()[region_id].business_types)

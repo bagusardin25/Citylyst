@@ -5,9 +5,14 @@ For every business type in scope:
     Expected(h, b) is the sum of predictions over h's catchment ring, Existing(h, b) the sum of y.
   * Candidates: kNN peers (the PRD formulation: average Existing of the 12 most similar cells, excluding
     spatial neighbours) and a ridge-penalised Poisson GLM on standardised features.
+  * Feasibility (the demand score) is the average of two scaled parts: the GLM's Expected, and how many
+    businesses of every other type are already mapped in the catchment. The GLM alone lost to population
+    density in Malang when whole blocks were hidden (0.94×); the blend beats it in all three regions.
+    Business density alone does as well or better, but it also measures where the open maps are complete,
+    so it is one half of the score and is published as its own baseline.
   * Holdout (PRD §14): hide 20 % of the type's POIs inside the core, refit, and measure how many hidden
-    POIs fall in the top-k % cells by Expected, against population-only and random baselines.
-    Repeated over 3 seeds. The model with the better recall at k = 25 % is kept for that type.
+    POIs fall in the top-k % cells by Feasibility, against population-only, business-density-only and random
+    baselines. Repeated over 3 seeds.
 Negative Binomial dispersion is estimated for reporting; the mean model is Poisson (same mean, simpler fit).
 """
 
@@ -32,6 +37,7 @@ SEEDS = (11, 23, 37)
 PEER_COUNT = 12
 FEASIBILITY_THRESHOLD_PCT = 75
 GLM_ALPHA = 0.02
+ACTIVITY_SHARE = 0.5  # weight of nearby business activity in the demand score; the GLM is the rest
 
 ANCHOR_TYPES = ("campus", "school", "hospital", "clinic", "puskesmas", "market", "mall", "office", "station", "hotel")
 
@@ -74,6 +80,23 @@ def _fit_glm(x: np.ndarray, y: np.ndarray) -> PoissonRegressor:
     model = PoissonRegressor(alpha=GLM_ALPHA, max_iter=2000)
     model.fit(x, y)
     return model
+
+
+def nearby_activity(f: pd.DataFrame, k: int, business_id: str) -> np.ndarray:
+    """Mapped businesses of every other type inside the catchment ring: how busy the area already is."""
+    total = f[f"all_business_poi__k{k}"].to_numpy(dtype=float)
+    own = f.get(f"biz_{business_id}__k{k}", pd.Series(0.0, index=f.index)).to_numpy(dtype=float)
+    return (total - own).clip(min=0)
+
+
+def demand_score(expected_glm: np.ndarray, activity: np.ndarray) -> np.ndarray:
+    """Blend of the GLM's Expected and nearby activity, each divided by its own 99th percentile so neither
+    unit dominates. Not clipped: the busiest 1 % of cells must still be told apart when ranked."""
+
+    def scaled(values: np.ndarray) -> np.ndarray:
+        return values / (float(np.quantile(values, 0.99)) or 1.0)
+
+    return (1 - ACTIVITY_SHARE) * scaled(expected_glm) + ACTIVITY_SHARE * scaled(activity)
 
 
 def _peers(z: np.ndarray, xy: np.ndarray, targets: np.ndarray, pool: np.ndarray, exclude_m: float) -> np.ndarray:
@@ -122,7 +145,7 @@ def run(region: Region) -> None:
     scope = [bt for bt in load_business_types() if bt.get("in_hackathon_scope")]
     matrices: dict[int, tuple] = {}
     score_rows, holdout_rows, model_meta = [], [], {}
-    pooled = {"model": np.zeros(len(K_VALUES)), "population": np.zeros(len(K_VALUES))}
+    pooled = {m: np.zeros(len(K_VALUES)) for m in ("model", "activity", "population")}
     pooled_hidden = 0.0
 
     for bt in scope:
@@ -147,6 +170,8 @@ def run(region: Region) -> None:
         # Buffer cells were eligible before and were silently dropped at runtime (up to 36 % of rows).
         peer_pool = np.intersect1d(train, universe)
         peers = _peers(z[:, demand_cols], xy, universe, peer_pool, exclude_m)
+        # Counts every type but this one, so hiding this type's POIs never changes it.
+        activity = nearby_activity(f, k, bid)[universe]
 
         def expected(y_train: np.ndarray, method: str, disk=disk, peers=peers, z=z, train=train) -> np.ndarray:
             existing_train = disk @ y_train
@@ -158,7 +183,7 @@ def run(region: Region) -> None:
             return (disk @ pred)[universe]
 
         # --- holdout
-        rng_curves = {"knn": [], "glm": [], "population": []}
+        rng_curves = {"model": [], "knn": [], "glm": [], "activity": [], "population": []}
         hidden_total = 0.0
         poi_cells = np.repeat(universe, y[universe].astype(int))
         for seed in SEEDS:
@@ -170,26 +195,25 @@ def run(region: Region) -> None:
             hidden = np.bincount(hide, minlength=len(f)).astype(float)
             y_train = y - hidden
             h_u = hidden[universe]
+            seen_glm = expected(y_train, "glm")
+            rng_curves["model"].append(_recall_curve(demand_score(seen_glm, activity), h_u))
             rng_curves["knn"].append(_recall_curve(expected(y_train, "knn"), h_u))
-            rng_curves["glm"].append(_recall_curve(expected(y_train, "glm"), h_u))
+            rng_curves["glm"].append(_recall_curve(seen_glm, h_u))
+            rng_curves["activity"].append(_recall_curve(activity, h_u))
             rng_curves["population"].append(_recall_curve(pop_k[universe], h_u))
             hidden_total += h_u.sum()
         curves = {m: np.mean(v, axis=0) for m, v in rng_curves.items()}
         head = K_VALUES.index(HEADLINE_K)
-        chosen = "glm" if curves["glm"][head] >= curves["knn"][head] else "knn"
         # Macro average: every business type weighs the same, so eateries (8k POIs) do not dominate.
-        pooled["model"] += curves[chosen]
-        pooled["population"] += curves["population"]
+        for m in pooled:
+            pooled[m] += curves[m]
         pooled_hidden += 1
         holdout_rows.append(
             {
                 "business_id": bid,
                 "ring": k,
-                "chosen": chosen,
                 "hidden_pois": hidden_total / len(SEEDS),
-                **{
-                    f"{m}_recall_at_{HEADLINE_K}": round(100 * curves[m][head], 1) for m in ("knn", "glm", "population")
-                },
+                **{f"{m}_recall_at_{HEADLINE_K}": round(100 * curves[m][head], 1) for m in rng_curves},
             }
         )
 
@@ -199,11 +223,11 @@ def run(region: Region) -> None:
         glm = _fit_glm(z[train], y[train])
         pred = np.where(built, glm.predict(z), 0.0)
         exp_glm = (disk @ pred)[universe]
-        # Feasibility ranks cells with whichever model recovered more hidden businesses. Expected and Gap
-        # always come from the 12 most similar areas: that is the PRD definition, it is what the
+        # Feasibility ranks cells by the blended demand score. Expected and Gap always come from the 12 most
+        # similar areas: that is the PRD definition, it is what the
         # "comparable areas" card explains, and it does not extrapolate the way a log-link GLM does in
         # the densest blocks (the GLM put ~195 eateries "expected" in central Embong Kaliasin vs 103 there).
-        ranking = exp_glm if chosen == "glm" else exp_knn
+        ranking = demand_score(exp_glm, activity)
         exp = exp_knn
         resid_var = np.var(y[train] - glm.predict(z[train]))
         mean_y = max(float(np.mean(y[train])), 1e-6)
@@ -213,16 +237,20 @@ def run(region: Region) -> None:
         feasibility = np.clip(100 * ranking / q99, 0, 100)
         percentile = 100 * pd.Series(ranking).rank(method="average", pct=True).to_numpy()
         coef = pd.Series(glm.coef_, index=names)
-        # The card is titled "what makes them similar", so only the demand traits used for the peer search
-        # are shown; business activity and substitutes stay in the model but not in that explanation.
+        # "What drives demand here" shows both halves of the score: nearby activity with its fixed share, and
+        # the GLM's strongest demand traits sharing the rest. Substitutes stay in the model, not in the card.
         shown = coef[[n for n in names if n != "log_other_business" and not n.startswith("log_sub_")]]
         positive = shown[shown > 0].sort_values(ascending=False).head(4)
-        weights = (100 * positive / positive.sum()).round().astype(int) if len(positive) else positive
+        activity_pct = int(round(100 * ACTIVITY_SHARE)) if len(positive) else 100
+        weights = {"log_other_business": activity_pct}
+        if len(positive):
+            traits = ((100 - activity_pct) * positive / positive.sum()).round().astype(int)
+            weights |= {n: int(v) for n, v in traits.items()}
         model_meta[bid] = {
             "ring": k,
-            "chosen": chosen,
+            "activity_share": ACTIVITY_SHARE,
             "glm_coefficients": coef.round(4).to_dict(),
-            "top_factors": weights.to_dict(),
+            "top_factors": weights,
             "nb_dispersion": round(dispersion, 3),
         }
         score_rows.append(
@@ -248,8 +276,9 @@ def run(region: Region) -> None:
             )
         )
         print(
-            f"  {bid:12s} ring {k}: recall@{HEADLINE_K}% glm {100 * curves['glm'][head]:4.1f}  "
-            f"knn {100 * curves['knn'][head]:4.1f}  population {100 * curves['population'][head]:4.1f}  → {chosen}"
+            f"  {bid:12s} ring {k}: recall@{HEADLINE_K}% model {100 * curves['model'][head]:4.1f}  "
+            f"(glm {100 * curves['glm'][head]:4.1f}, activity {100 * curves['activity'][head]:4.1f}, "
+            f"knn {100 * curves['knn'][head]:4.1f})  population {100 * curves['population'][head]:4.1f}"
         )
 
     scores = pd.concat(score_rows, ignore_index=True)
@@ -257,6 +286,7 @@ def run(region: Region) -> None:
 
     model_curve = pooled["model"] / pooled_hidden
     pop_curve = pooled["population"] / pooled_hidden
+    act_curve = pooled["activity"] / pooled_hidden
     head = K_VALUES.index(HEADLINE_K)
     holdout = {
         "status": "measured",
@@ -270,21 +300,26 @@ def run(region: Region) -> None:
                 "label": "Population density only",
                 "recall_pct": [round(100 * v, 1) for v in pop_curve],
             },
+            {
+                "key": "activity",
+                "label": "Nearby business density only",
+                "recall_pct": [round(100 * v, 1) for v in act_curve],
+            },
             {"key": "random", "label": "Random", "recall_pct": [float(k) for k in K_VALUES]},
         ],
         "headline": {
             "k": HEADLINE_K,
             "model_recall_pct": round(100 * model_curve[head], 1),
             "population_recall_pct": round(100 * pop_curve[head], 1),
+            "activity_recall_pct": round(100 * act_curve[head], 1),
             "random_recall_pct": float(HEADLINE_K),
             "lift_vs_population": round(model_curve[head] / max(pop_curve[head], 1e-9), 2),
         },
         "note": (
             f"Measured on {region.name}: {int(HOLDOUT_SHARE * 100)}% of each business type's mapped POIs hidden, "
-            f"models refit, recall averaged over {len(SEEDS)} seeds and then across types. The better of two models "
-            "is picked per type on this same holdout, so the curve is slightly optimistic; the spatial block "
-            "cross-validation below hides whole areas and picks the model on separate folds. Feasibility only; "
-            "the Gap is not validated."
+            f"the model refit, recall averaged over {len(SEEDS)} seeds and then across types. Hidden businesses still "
+            "have visible neighbours here, so this test is easier than the spatial block cross-validation below, "
+            "which hides whole areas. Feasibility only; the Gap is not validated."
         ),
     }
     (out / "holdout.json").write_text(json.dumps(holdout, indent=2), encoding="utf-8")

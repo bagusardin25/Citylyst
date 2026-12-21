@@ -30,7 +30,16 @@ from scipy import sparse
 
 from pipeline.config import METRIC_CRS, WGS84, Region, interim_dir, load_business_types
 from pipeline.spatial import RES9_SPACING_M, disk_matrix, ring_for_radius
-from pipeline.steps.model import HEADLINE_K, K_VALUES, _design, _fit_glm, _peers, _recall_curve
+from pipeline.steps.model import (
+    HEADLINE_K,
+    K_VALUES,
+    _design,
+    _fit_glm,
+    _peers,
+    _recall_curve,
+    demand_score,
+    nearby_activity,
+)
 
 N_FOLDS = 5
 BLOCK_RESOLUTIONS = (6, 7)  # coarsest first; finer only when there are fewer than 2 blocks per fold
@@ -111,7 +120,7 @@ def run(region: Region) -> None:
     scope = [bt for bt in load_business_types() if bt.get("in_hackathon_scope")]
     matrices: dict[int, tuple] = {}
     rows = []
-    pooled = {m: np.zeros(len(K_VALUES)) for m in ("model", "glm", "knn", "population")}
+    pooled = {m: np.zeros(len(K_VALUES)) for m in ("model", "glm", "knn", "activity", "population")}
     counted = 0
 
     for bt in scope:
@@ -156,37 +165,22 @@ def run(region: Region) -> None:
             with np.errstate(all="ignore"):
                 return np.nan_to_num(np.nanmean(vals, axis=1), nan=0.0)
 
-        oof = {m: np.zeros(len(f)) for m in ("model", "glm", "knn")}
-        chosen_per_fold = []
+        oof = {m: np.zeros(len(f)) for m in ("glm", "knn")}
         for g in range(N_FOLDS):
             outer_test = fold == g
             if not outer_test.any():
                 continue
-            # Inner folds: the other outer folds, scored with the outer test fold also kept out of training.
-            inner_scores = {"glm": np.zeros(len(f)), "knn": np.zeros(len(f))}
-            inner_cells = np.zeros(len(f), dtype=bool)
-            for h in range(N_FOLDS):
-                inner_test = fold == h
-                if h == g or not inner_test.any():
-                    continue
-                inner_cells |= inner_test
-                keep_out = inner_test | outer_test
-                kept = np.flatnonzero(keep_out)
-                is_inner = inner_test[kept]
-                for method in ("glm", "knn"):
-                    # score() returns a value for every kept-out cell; only the inner test cells count here.
-                    inner_scores[method][kept[is_inner]] = score(keep_out, method)[is_inner]
-            idx = np.flatnonzero(inner_cells)
-            inner_recall = {m: _recall_curve(inner_scores[m][idx], y[idx])[HEAD] for m in ("glm", "knn")}
-            chosen = "glm" if inner_recall["glm"] >= inner_recall["knn"] else "knn"
-            chosen_per_fold.append(chosen)
             test_idx = np.flatnonzero(outer_test)
-            for method in ("glm", "knn"):
+            for method in oof:
                 oof[method][test_idx] = score(outer_test, method)
-            oof["model"][test_idx] = oof[chosen][test_idx]
 
+        # The demand score has no choice left to tune, so one level of folds is enough: the GLM half is always
+        # out of fold, and the activity half counts other business types only, never the hidden one.
         hidden = y[universe]
-        curves = {m: _recall_curve(oof[m][universe], hidden) for m in ("model", "glm", "knn")}
+        activity = nearby_activity(f, k, bid)[universe]
+        curves = {m: _recall_curve(oof[m][universe], hidden) for m in oof}
+        curves["model"] = _recall_curve(demand_score(oof["glm"][universe], activity), hidden)
+        curves["activity"] = _recall_curve(activity, hidden)
         curves["population"] = _recall_curve(pop_k[universe], hidden)
         if hidden.sum() > 0:
             for m in pooled:
@@ -211,8 +205,8 @@ def run(region: Region) -> None:
                 "model_recall_at_25": round(100 * curves["model"][HEAD], 1),
                 "glm_recall_at_25": round(100 * curves["glm"][HEAD], 1),
                 "knn_recall_at_25": round(100 * curves["knn"][HEAD], 1),
+                "activity_recall_at_25": round(100 * curves["activity"][HEAD], 1),
                 "population_recall_at_25": round(100 * curves["population"][HEAD], 1),
-                "chosen_per_fold": chosen_per_fold,
                 "count_morans_i": count_i,
                 "count_morans_p": count_p,
                 "residual_morans_i": resid_i,
@@ -222,7 +216,7 @@ def run(region: Region) -> None:
         print(
             f"  {bid:12s} ring {k}: recall@{HEADLINE_K}% model {rows[-1]['model_recall_at_25']:4.1f} "
             f"(glm {rows[-1]['glm_recall_at_25']:4.1f}, knn {rows[-1]['knn_recall_at_25']:4.1f}) "
-            f"population {rows[-1]['population_recall_at_25']:4.1f} · picks {''.join(c[0] for c in chosen_per_fold)}"
+            f"activity {rows[-1]['activity_recall_at_25']:4.1f} population {rows[-1]['population_recall_at_25']:4.1f}"
             f" · Moran's I counts {count_i} residuals {resid_i} (p {resid_p})"
         )
 
@@ -231,8 +225,8 @@ def run(region: Region) -> None:
         "status": "measured",
         "method": (
             f"{N_FOLDS}-fold spatial block cross-validation on H3 res-{block_res} blocks ({n_blocks} blocks). "
-            "Training cells within the catchment ring of a test cell are excluded, and the model (GLM or kNN) is "
-            "chosen inside each fold on the other folds, never on the test fold."
+            "Training cells within the catchment ring of a test cell are excluded. The score is half a Poisson GLM "
+            "fitted without the hidden blocks and half the density of other business types."
         ),
         "folds": N_FOLDS,
         "block_resolution": block_res,
@@ -241,7 +235,7 @@ def run(region: Region) -> None:
         "series": [
             {
                 "key": "model",
-                "label": "Citylyst (model chosen inside each fold)",
+                "label": "Citylyst Feasibility",
                 "recall_pct": [round(100 * v, 1) for v in curve["model"]],
             },
             {
@@ -249,12 +243,18 @@ def run(region: Region) -> None:
                 "label": "Population density only",
                 "recall_pct": [round(100 * v, 1) for v in curve["population"]],
             },
+            {
+                "key": "activity",
+                "label": "Nearby business density only",
+                "recall_pct": [round(100 * v, 1) for v in curve["activity"]],
+            },
             {"key": "random", "label": "Random", "recall_pct": [float(k) for k in K_VALUES]},
         ],
         "headline": {
             "k": HEADLINE_K,
             "model_recall_pct": round(100 * curve["model"][HEAD], 1),
             "population_recall_pct": round(100 * curve["population"][HEAD], 1),
+            "activity_recall_pct": round(100 * curve["activity"][HEAD], 1),
             "random_recall_pct": float(HEADLINE_K),
             "lift_vs_population": round(curve["model"][HEAD] / max(curve["population"][HEAD], 1e-9), 2),
         },
@@ -271,6 +271,7 @@ def run(region: Region) -> None:
     h = report["headline"]
     print(
         f"\n  spatial CV recall@{HEADLINE_K}%: model {h['model_recall_pct']}%, population "
-        f"{h['population_recall_pct']}%, random {HEADLINE_K}% (lift ×{h['lift_vs_population']}); "
+        f"{h['population_recall_pct']}%, business density {h['activity_recall_pct']}%, random {HEADLINE_K}% "
+        f"(lift ×{h['lift_vs_population']}); "
         f"{n_blocks} res-{block_res} blocks"
     )
