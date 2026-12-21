@@ -166,8 +166,9 @@ class SpecialRequirement(BaseModel):
 
 
 class Permit(BaseModel):
-    kbli_code: str
+    kbli_code: str  # KBLI 2025
     kbli_title: str
+    kbli_2020_code: str | None = None  # the older code, when it changed
     risk_level: PermitRiskLevel
     license_summary: str
     special_requirements: list[SpecialRequirement]

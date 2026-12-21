@@ -160,6 +160,7 @@ export const recommendationItemSchema = z.object({
   permit: z.object({
     kbli_code: z.string(),
     kbli_title: z.string(),
+    kbli_2020_code: z.string().nullish(),
     risk_level: z.enum(["low", "medium_low", "medium_high", "high"]),
     license_summary: z.string(),
     special_requirements: z.array(

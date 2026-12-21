@@ -140,6 +140,14 @@ const SPECIAL_REQ_ID: [RegExp, string][] = [
     "Wajib mengurus izin Tempat Penitipan Anak (TPA) dari Dinas Pendidikan.",
   ],
   [
+    /live cats or dogs needs KBLI 47751/i,
+    "Kalau menjual kucing atau anjing hidup, tambahkan KBLI 47751; kode 47754 untuk pakan dan perlengkapannya.",
+  ],
+  [
+    /washing motorbikes falls under 95320/i,
+    "KBLI 95312 untuk cuci mobil; cuci motor masuk ke KBLI 95320.",
+  ],
+  [
     /cosmetic and skincare items sold must hold valid BPOM/i,
     "Semua produk kosmetik dan skincare yang dijual wajib memiliki nomor notifikasi BPOM.",
   ],

@@ -64,16 +64,21 @@ export function PermitCard({ permit }: { permit: RecommendationItem["permit"] })
     <div className="space-y-2.5">
       <div className="flex items-start gap-3">
         <div className="shrink-0 border border-strong px-2 py-1 text-center">
-          <p className="mono-label text-ink-3">KBLI</p>
+          <p className="mono-label text-ink-3">KBLI 2025</p>
           <p className="font-mono text-[17px] font-semibold leading-tight text-ink">{permit.kbli_code}</p>
         </div>
         <div className="min-w-0">
           <p className="text-[13px] font-medium leading-snug text-ink">{permit.kbli_title}</p>
           <p className="mt-0.5 text-[11.5px] leading-snug text-ink-3">
-            {bi(
-              "KBLI is Indonesia's standard business classification code.",
-              "KBLI adalah kode klasifikasi baku lapangan usaha Indonesia.",
-            )}
+            {permit.kbli_2020_code
+              ? bi(
+                  `The business code to register with. Older guides show ${permit.kbli_2020_code} (KBLI 2020); OSS replaced it in June 2026.`,
+                  `Kode usaha untuk mendaftar NIB. Panduan lama masih menulis ${permit.kbli_2020_code} (KBLI 2020); OSS menggantinya sejak Juni 2026.`,
+                )
+              : bi(
+                  "The business code to register with on OSS.",
+                  "Kode usaha untuk mendaftar NIB di OSS.",
+                )}
           </p>
         </div>
       </div>
@@ -99,8 +104,8 @@ export function PermitCard({ permit }: { permit: RecommendationItem["permit"] })
         </p>
         <p className="mt-0.5 text-[11.5px] leading-snug text-ink-3">
           {bi(
-            "OSS-RBA is the national risk-based online licensing system. NIB is the business ID number it issues.",
-            "OSS-RBA adalah sistem perizinan berusaha berbasis risiko nasional. NIB adalah Nomor Induk Berusaha yang diterbitkannya.",
+            "NIB is the free business ID number issued by OSS, the national licensing site. This permit level is our draft; OSS shows the final one when you register.",
+            "NIB adalah Nomor Induk Berusaha gratis dari OSS, situs perizinan nasional. Tingkat izin ini masih draf kami; OSS menampilkan yang final saat kamu mendaftar.",
           )}
         </p>
       </div>

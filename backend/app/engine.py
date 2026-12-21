@@ -655,6 +655,7 @@ def build_item(
         "permit": {
             "kbli_code": bt["kbli"]["code"],
             "kbli_title": bt["kbli"]["title"],
+            "kbli_2020_code": bt["kbli"].get("code_2020"),
             "risk_level": bt["permit_risk"],
             "license_summary": LICENSE_SUMMARY[bt["permit_risk"]],
             "special_requirements": [

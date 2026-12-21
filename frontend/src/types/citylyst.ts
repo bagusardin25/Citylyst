@@ -167,8 +167,11 @@ export interface RecommendationItem {
   };
   risks: string[];
   permit: {
+    /** KBLI 2025, the edition OSS has used since June 2026. */
     kbli_code: string;
     kbli_title: string;
+    /** The KBLI 2020 code, when it changed: many guides still quote it. */
+    kbli_2020_code?: string | null;
     risk_level: PermitRiskLevel;
     license_summary: string;
     special_requirements: { text: string; source_url?: string }[];
