@@ -66,8 +66,8 @@ const SCORE_CARDS_EN = [
   },
   {
     kicker: "Ranking",
-    title: "Filter first, then sort by gap",
-    body: "Budget, distance from home and zoning remove candidates. Only the top quarter of the city by Feasibility is considered, and those are ordered by Gap. Low-fit options sink but are not hidden.",
+    title: "Filter first, then one open index",
+    body: "Budget and distance from home remove candidates, and only the top quarter of the city by local demand is considered. The rest are ordered by the opportunity index: room to open 30%, demand 20%, payback 18%, capital fit 12%, data confidence 10%, permits 5%, purchasing power 5%. Zoning is not checked for you; every card links to the official map.",
   },
 ];
 
@@ -84,15 +84,15 @@ const SCORE_CARDS_ID = [
   },
   {
     kicker: "Pemeringkatan",
-    title: "Saring dulu, lalu urutkan berdasarkan celah",
-    body: "Modal, jarak dari rumah, dan zonasi menyaring kandidat. Hanya seperempat kota teratas berdasarkan Permintaan yang dipertimbangkan, lalu diurutkan menurut Ruang Buka. Opsi kurang cocok turun peringkat tanpa disembunyikan.",
+    title: "Saring dulu, lalu satu indeks terbuka",
+    body: "Modal dan jarak dari rumah menyaring kandidat, dan hanya seperempat kota teratas menurut permintaan yang dipertimbangkan. Sisanya diurutkan dengan indeks peluang: ruang buka 30%, permintaan 20%, balik modal 18%, kecocokan modal 12%, keyakinan data 10%, izin 5%, daya beli 5%. Zonasi tidak kami cek; setiap kartu menautkan ke peta resminya.",
   },
 ];
 
 const COMMITMENTS_EN: { title: string; body: string }[] = [
   {
     title: "No invented numbers",
-    body: "Figures in the agent's answer must come from tool output. The answer is checked automatically; a number that is not in the data is flagged or rejected.",
+    body: "Every figure in an AI answer is matched against the tool output. If one does not match, or the text promises income, the AI rewrites it once; if it still fails, you get a plain summary written without AI. The check matches numbers, not meaning, so open the source step when a claim matters to you.",
   },
   {
     title: "Source and date on every figure",
@@ -100,7 +100,7 @@ const COMMITMENTS_EN: { title: string; body: string }[] = [
   },
   {
     title: "Uncertainty is shown",
-    body: "Every result has a confidence level driven by data completeness. The break-even calculator exposes all of its assumptions.",
+    body: "Every result has a confidence level that asks two things: is this area well mapped, and is this kind of business well mapped? It is only high when at least 40% of such businesses are estimated to be on the map.",
   },
   {
     title: "Claims stop where proof stops",
@@ -119,7 +119,7 @@ const COMMITMENTS_EN: { title: string; body: string }[] = [
 const COMMITMENTS_ID: { title: string; body: string }[] = [
   {
     title: "Tanpa angka karangan",
-    body: "Setiap angka pada jawaban agen harus berasal dari keluaran alat data. Jawaban diperiksa otomatis; angka yang tidak ada di data akan ditandai atau ditolak.",
+    body: "Setiap angka pada jawaban AI dicocokkan dengan keluaran alat data. Kalau ada yang tidak cocok, atau teksnya menjanjikan penghasilan, AI menulis ulang satu kali; kalau masih gagal, kamu mendapat ringkasan tanpa AI. Yang dicek angkanya, bukan maknanya, jadi buka langkah sumbernya untuk klaim yang penting buatmu.",
   },
   {
     title: "Sumber dan tanggal pada setiap angka",
@@ -127,7 +127,7 @@ const COMMITMENTS_ID: { title: string; body: string }[] = [
   },
   {
     title: "Ketidakpastian ditampilkan terbuka",
-    body: "Setiap hasil memiliki tingkat keyakinan sesuai kelengkapan data. Kalkulator titik impas membuka semua asumsinya secara transparan.",
+    body: "Tingkat keyakinan menjawab dua hal: apakah area ini terpetakan dengan baik, dan apakah jenis usaha ini terpetakan dengan baik? Nilainya tinggi hanya jika minimal 40% usaha sejenis diperkirakan sudah tercatat.",
   },
   {
     title: "Klaim berhenti di batas bukti",
@@ -146,7 +146,7 @@ const COMMITMENTS_ID: { title: string; body: string }[] = [
 const LIMITATIONS_EN: { title: string; body: string }[] = [
   {
     title: "Small businesses are under-mapped",
-    body: "Open sources miss many informal and home-based businesses, so an apparent gap can be a mapping gap. Low-coverage areas are marked low confidence.",
+    body: "Open sources miss many informal and home-based businesses, and still list some that have closed, so an apparent gap can be a mapping gap. Count rivals on foot before you decide.",
   },
   {
     title: "Zoning data is patchy",
@@ -173,7 +173,7 @@ const LIMITATIONS_EN: { title: string; body: string }[] = [
 const LIMITATIONS_ID: { title: string; body: string }[] = [
   {
     title: "Usaha kecil belum seluruhnya terdata",
-    body: "Sumber terbuka kerap melewatkan usaha informal dan rumahan, sehingga celah yang terlihat bisa saja celah pemetaan. Area bercakupan tipis ditandai berkeyakinan rendah.",
+    body: "Sumber terbuka kerap melewatkan usaha informal dan rumahan, dan kadang masih memuat usaha yang sudah tutup, sehingga celah yang terlihat bisa saja celah pemetaan. Hitung pesaing langsung di lapangan sebelum memutuskan.",
   },
   {
     title: "Data zonasi belum seragam",
@@ -253,7 +253,7 @@ export function MethodologyContent() {
           <SectionTitle
             id="scores"
             kicker={bi("01 · Scores", "01 · Skor")}
-            title={bi("Two numbers per hexagon, never blended.", "Dua angka per heksagon, tak pernah dicampur.")}
+            title={bi("Two numbers per hexagon, always shown apart.", "Dua angka per heksagon, selalu ditampilkan terpisah.")}
             lede={bi(
               "The city is split into H3 hexagons about 175 metres across. For every hexagon h and business type b, Citylyst estimates how many such businesses an area like this would normally support, then compares that with how many are actually there.",
               "Kota dibagi menjadi heksagon H3 selebar sekitar 175 meter. Untuk tiap heksagon h dan jenis usaha b, Citylyst memperkirakan berapa banyak usaha serupa yang biasanya ditampung area mirip, lalu membandingkannya dengan jumlah yang benar-benar ada di sana.",
@@ -278,14 +278,20 @@ export function MethodologyContent() {
 Existing(h, b)    = businesses of type b actually
                     inside h's catchment
 
-Feasibility(h, b) = Expected(h, b), scaled 0–100 per city
+Feasibility(h, b) = half a Poisson model of residents,
+                    buildings, roads and landmarks,
+                    half nearby business density
+                    (scaled 0–100 per city)
 Gap(h, b)         = Expected(h, b) − Existing(h, b)`,
                 `Expected(h, b)    = jumlah usaha jenis b yang biasanya
                     ada di area yang mirip dengan h
 Existing(h, b)    = jumlah usaha jenis b yang tercatat
                     di dalam radius jangkauan h
 
-Permintaan(h, b)  = Expected(h, b), diskalakan 0–100 per kota
+Permintaan(h, b)  = separuh model Poisson dari warga,
+                    bangunan, jalan, dan pusat keramaian,
+                    separuh kepadatan usaha sekitar
+                    (diskalakan 0–100 per kota)
 Ruang Buka(h, b)  = Expected(h, b) − Existing(h, b)`,
               )}
             </pre>
@@ -362,8 +368,8 @@ Ruang Buka(h, b)  = Expected(h, b) − Existing(h, b)`,
               </h3>
               <p className="mt-1.5 text-[14px] leading-relaxed text-ink-2">
                 {bi(
-                  "A hidden business usually has visible neighbours, which flatters the test above. Here whole blocks of the city (H3 resolution 6, about 36 km²) are hidden at once, nothing within a catchment of them is used for training, and the model is chosen on other blocks before it sees the test block. Moran's I on the residuals then asks whether any spatial pattern is left unexplained.",
-                  "Usaha yang disembunyikan secara acak biasanya masih bertetangga dengan usaha yang terlihat, sehingga memudahkan uji di atas. Pada uji ini, seluruh blok kota (H3 resolusi 6, sekitar 36 km²) disembunyikan sekaligus tanpa memakai data sekitarnya untuk pelatihan, dan model dipilih di blok lain sebelum melihat blok uji. Moran's I pada residu lalu mengecek apakah masih ada pola spasial yang belum terjelaskan.",
+                  "A hidden business usually has visible neighbours, which flatters the test above. Here whole blocks of the city (H3 resolution 6, about 36 km²) are hidden at once and nothing within a catchment of them is used for training. Moran's I on the residuals then asks whether any spatial pattern is left unexplained.",
+                  "Usaha yang disembunyikan secara acak biasanya masih bertetangga dengan usaha yang terlihat, sehingga memudahkan uji di atas. Pada uji ini, seluruh blok kota (H3 resolusi 6, sekitar 36 km²) disembunyikan sekaligus tanpa memakai data sekitarnya untuk pelatihan. Moran's I pada residu lalu mengecek apakah masih ada pola spasial yang belum terjelaskan.",
                 )}
               </p>
             </div>

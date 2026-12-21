@@ -52,8 +52,8 @@ const STORY_ID: { step: string; title: string; body: string; log: string }[] = [
 
 const DIFFERENCES_EN: { title: string; body: string }[] = [
   {
-    title: "Two separate scores, never blended",
-    body: "Local demand asks whether a business can survive in an area. Room to open asks whether supply is still short there. An empty street is not an opportunity unless both agree.",
+    title: "Two scores, always shown apart",
+    body: "Local demand asks whether a business can survive in an area. Room to open asks whether supply is still short there. An empty street is not an opportunity unless both agree, and the ranking shows how much each one counted.",
   },
   {
     title: "Compared against real neighborhoods",
@@ -71,8 +71,8 @@ const DIFFERENCES_EN: { title: string; body: string }[] = [
 
 const DIFFERENCES_ID: { title: string; body: string }[] = [
   {
-    title: "Dua skor terpisah, tak pernah dicampur",
-    body: "Permintaan lokal menilai apakah usaha bisa hidup di suatu blok. Ruang buka menilai apakah suplai masih kurang. Jalan yang kosong bukan peluang jika permintaannya tidak ada.",
+    title: "Dua skor, selalu ditampilkan terpisah",
+    body: "Permintaan lokal menilai apakah usaha bisa hidup di suatu blok. Ruang buka menilai apakah suplai masih kurang. Jalan yang kosong bukan peluang jika permintaannya tidak ada, dan peringkatnya menunjukkan bobot masing-masing.",
   },
   {
     title: "Dibandingkan dengan lingkungan nyata",
@@ -194,8 +194,8 @@ export default function HomePage() {
               code={bi("04 · SERVICE DESERTS", "04 · ZONA KOSONG")}
               title={bi("Where are essential services missing?", "Di mana layanan masih kosong?")}
               body={bi(
-                "Scan populated neighborhoods with zero mapped pharmacies, laundries, workshops, or clinics — ideal for high-impact community MSMEs.",
-                "Pindai permukiman padat yang tercatat 0 apotek, laundry, bengkel, atau konter — ideal untuk UMKM kebutuhan harian warga.",
+                "Scan populated neighborhoods with zero mapped pharmacies, laundries, workshops, or barbershops — ideal for high-impact community MSMEs.",
+                "Pindai permukiman padat yang tercatat 0 apotek, laundry, bengkel, atau pangkas rambut — ideal untuk UMKM kebutuhan harian warga.",
               )}
               cta={bi("Find service deserts", "Cari zona kosong")}
               href="/explore?mode=desert"

@@ -17,12 +17,14 @@ import type { HoldoutReport, HoldoutSeries, Locale } from "@/types/citylyst";
 
 /**
  * Model and population baseline are the two real series (validated: worst
- * colour-blind ΔE 18.8). "Random" is a neutral reference line, so it is grey
- * and dotted on purpose — dash pattern and direct labels carry identity too.
+ * colour-blind ΔE 18.8). Business density is the harder baseline and stays ink;
+ * "Random" is a neutral reference line, so it is grey and dotted on purpose —
+ * dash pattern and direct labels carry identity too.
  */
 const SERIES_STYLE: Record<HoldoutSeries["key"], { color: string; dash?: string; width: number }> = {
   model: { color: "var(--signal-orange)", width: 2.5 },
   population: { color: "var(--blueprint-blue)", dash: "6 4", width: 2 },
+  activity: { color: "var(--ink-primary)", dash: "1 3", width: 2 },
   random: { color: "var(--ink-muted)", dash: "2 4", width: 1.5 },
 };
 

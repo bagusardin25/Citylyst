@@ -664,10 +664,15 @@ export function localizeSourceLicense(license: string, locale: Locale): string {
   return license;
 }
 
-export function localizeHoldoutSeriesLabel(key: "model" | "population" | "random", fallback: string, locale: Locale): string {
+export function localizeHoldoutSeriesLabel(
+  key: "model" | "population" | "activity" | "random",
+  fallback: string,
+  locale: Locale,
+): string {
   if (locale !== "id") return fallback;
   if (key === "model") return "Skor Permintaan Citylyst";
   if (key === "population") return "Kepadatan penduduk saja";
+  if (key === "activity") return "Kepadatan usaha sekitar saja";
   if (key === "random") return "Acak (random)";
   return fallback;
 }

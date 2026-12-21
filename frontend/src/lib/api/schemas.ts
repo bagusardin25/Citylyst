@@ -394,7 +394,7 @@ const reportStatus = z.enum(["fixture", "measured"]);
 
 const recallSeries = z.array(
   z.object({
-    key: z.enum(["model", "population", "random"]),
+    key: z.enum(["model", "population", "activity", "random"]),
     label: z.string(),
     recall_pct: z.array(z.number()),
   }),
@@ -404,6 +404,7 @@ const recallHeadline = z.object({
   k: z.number(),
   model_recall_pct: z.number(),
   population_recall_pct: z.number(),
+  activity_recall_pct: z.number().optional(),
   random_recall_pct: z.number(),
   lift_vs_population: z.number(),
 });
@@ -429,7 +430,7 @@ export const spatialCvReportSchema = z.object({
       glm_recall_at_25: z.number(),
       knn_recall_at_25: z.number(),
       population_recall_at_25: z.number(),
-      chosen_per_fold: z.array(z.enum(["glm", "knn"])),
+      activity_recall_at_25: z.number().optional(),
       count_morans_i: moran,
       count_morans_p: moran,
       residual_morans_i: moran,
@@ -445,20 +446,8 @@ export const methodologyReportSchema = z.object({
     business_scope: z.string(),
     holdout_share_pct: z.number(),
     k_values: z.array(z.number()),
-    series: z.array(
-      z.object({
-        key: z.enum(["model", "population", "random"]),
-        label: z.string(),
-        recall_pct: z.array(z.number()),
-      }),
-    ),
-    headline: z.object({
-      k: z.number(),
-      model_recall_pct: z.number(),
-      population_recall_pct: z.number(),
-      random_recall_pct: z.number(),
-      lift_vs_population: z.number(),
-    }),
+    series: recallSeries,
+    headline: recallHeadline,
     note: z.string(),
   }),
   spatial_cv: spatialCvReportSchema.optional(),

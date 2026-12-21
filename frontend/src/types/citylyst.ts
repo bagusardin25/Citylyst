@@ -430,7 +430,7 @@ export interface CitySummary {
 }
 
 export interface HoldoutSeries {
-  key: "model" | "population" | "random";
+  key: "model" | "population" | "activity" | "random";
   label: string;
   recall_pct: number[];
 }
@@ -446,6 +446,7 @@ export interface HoldoutReport {
     k: number;
     model_recall_pct: number;
     population_recall_pct: number;
+    activity_recall_pct?: number;
     random_recall_pct: number;
     lift_vs_population: number;
   };
@@ -477,14 +478,14 @@ export interface SpatialCvBusinessRow {
   glm_recall_at_25: number;
   knn_recall_at_25: number;
   population_recall_at_25: number;
-  chosen_per_fold: ("glm" | "knn")[];
+  activity_recall_at_25?: number;
   count_morans_i: number | null;
   count_morans_p: number | null;
   residual_morans_i: number | null;
   residual_morans_p: number | null;
 }
 
-/** Spatial block cross-validation (whole H3 blocks held out, model chosen inside each fold). */
+/** Spatial block cross-validation (whole H3 blocks held out). */
 export interface SpatialCvReport {
   status: "fixture" | "measured";
   method: string;
