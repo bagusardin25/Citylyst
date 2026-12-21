@@ -4,10 +4,11 @@ import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { BadgeConfidence, BadgeFit, FixtureBadge, MonoLabel, cx } from "@/components/blueprint/primitives";
 import { IS_FIXTURE } from "@/lib/api/client";
-import { requiredCustomers } from "@/lib/breakEven";
-import { formatDecimal, formatInt, formatPct, formatSigned } from "@/lib/format";
-import { localizeGapLabel, localizePermitRisk } from "@/lib/i18n";
-import { effectiveBasis, rankedGap } from "@/lib/ranking";
+import { formatInt, formatPct, formatTypical } from "@/lib/format";
+import { localizePermitRisk } from "@/lib/i18n";
+import { roomLabel, type RoomLevel } from "@/lib/ranking";
+import type { SpotFigures } from "@/lib/spotFigures";
+import { useSpotFigures } from "@/lib/useSpotFigures";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { Locale, RankingBasis, RecommendationItem } from "@/types/citylyst";
@@ -47,39 +48,41 @@ function benchmarkInfo(basis: RankingBasis, locale: Locale): { label: string; va
   };
 }
 
+const ROOM_ORDER: Record<RoomLevel, number> = { crowded: 0, similar: 1, roomier: 2 };
+
 function buildRows(
   a: RecommendationItem,
   b: RecommendationItem,
-  runBasis: RankingBasis | undefined,
+  fa: SpotFigures,
+  fb: SpotFigures,
   locale: Locale,
 ): Row[] {
   const isId = locale === "id";
-  const ca = requiredCustomers(a.break_even_defaults);
-  const cb = requiredCustomers(b.break_even_defaults);
-  const [basisA, basisB] = [effectiveBasis(a, runBasis), effectiveBasis(b, runBasis)];
-  const [gapA, gapB] = [rankedGap(a, basisA), rankedGap(b, basisB)];
+  const [basisA, basisB] = [fa.basis, fb.basis];
   const sameBasis = basisA === basisB;
   const benchA = benchmarkInfo(basisA, locale);
   const benchB = benchmarkInfo(basisB, locale);
-  const [popA, popB] = [a.break_even_defaults.catchment_population, b.break_even_defaults.catchment_population];
+  const [popA, popB] = [fa.inputs.catchment_population, fb.inputs.catchment_population];
   const share = (pop: number, pct: number) => (pop > 0 ? formatPct(pct, 2) : "—");
 
   return [
     {
       label: isId ? "Permintaan lokal" : "Local demand",
       hint: isId ? "Skor 0–100 dibanding seluruh kota" : "0–100 compared across the city",
-      values: [`${a.scores.feasibility}/100`, `${b.scores.feasibility}/100`],
-      better: pick(a.scores.feasibility, b.scores.feasibility, true),
+      values: [`${fa.demand}/100`, `${fb.demand}/100`],
+      better: pick(fa.demand, fb.demand, true),
     },
     {
-      label: isId ? "Ruang buka" : "Room to open",
-      hint: sameBasis
-        ? `${localizeGapLabel(basisA, locale)}: ${benchA.label} − ${isId ? "yang sudah ada" : "already here"}`
-        : isId
-          ? "sesuai patokan masing-masing"
-          : "each side on its own benchmark",
-      values: [formatSigned(gapA), formatSigned(gapB)],
-      better: sameBasis ? pick(Number(gapA.toFixed(1)), Number(gapB.toFixed(1)), true) : null,
+      label: isId ? "Indeks peluang" : "Opportunity index",
+      hint: isId ? "gabungan semua faktor" : "every factor combined",
+      values: [fa.index === null ? "—" : `${fa.index}`, fb.index === null ? "—" : `${fb.index}`],
+      better: fa.index !== null && fb.index !== null ? pick(fa.index, fb.index, true) : null,
+    },
+    {
+      label: isId ? "Kepadatan pesaing" : "How crowded",
+      hint: isId ? "dibanding area mirip" : "next to similar areas",
+      values: [roomLabel(fa.room, locale, true), roomLabel(fb.room, locale, true)],
+      better: pick(ROOM_ORDER[fa.room], ROOM_ORDER[fb.room], true),
     },
     {
       label: sameBasis
@@ -87,12 +90,12 @@ function buildRows(
         : isId
           ? "Rata-rata area mirip"
           : "Similar areas",
-      values: [formatDecimal(benchA.value(a)), formatDecimal(benchB.value(b))],
+      values: [formatTypical(benchA.value(a)), formatTypical(benchB.value(b))],
       better: null,
     },
     {
       label: isId ? "Sudah buka di sekitar" : "Already open nearby",
-      values: [`${a.scores.existing_count}`, `${b.scores.existing_count}`],
+      values: [formatInt(fa.existing), formatInt(fb.existing)],
       better: null,
     },
     {
@@ -105,14 +108,14 @@ function buildRows(
     },
     {
       label: isId ? "Target pelanggan / hari" : "Customers / day needed",
-      hint: isId ? "dengan perkiraan biaya awal" : "with default cost estimates",
-      values: [`${Math.ceil(ca.perDay)}`, `${Math.ceil(cb.perDay)}`],
-      better: pick(Math.ceil(ca.perDay), Math.ceil(cb.perDay), false),
+      hint: isId ? "dengan angka biayamu saat ini" : "with your current cost figures",
+      values: [formatInt(fa.perDay), formatInt(fb.perDay)],
+      better: pick(fa.perDay, fb.perDay, false),
     },
     {
       label: isId ? "Porsi warga sekitar" : "Share of nearby residents",
-      values: [share(popA, ca.sharePct), share(popB, cb.sharePct)],
-      better: popA > 0 && popB > 0 ? pick(ca.sharePct, cb.sharePct, false) : null,
+      values: [share(popA, fa.sharePct), share(popB, fb.sharePct)],
+      better: popA > 0 && popB > 0 ? pick(fa.sharePct, fb.sharePct, false) : null,
     },
     {
       label: isId ? "Tingkat perizinan" : "Permit difficulty",
@@ -139,7 +142,9 @@ export function CompareModal() {
     if (!compare && dialog.open) dialog.close();
   }, [compare]);
 
-  const rows = compare ? buildRows(compare[0], compare[1], runBasis, locale) : [];
+  const figuresA = useSpotFigures(compare?.[0] ?? null, runBasis);
+  const figuresB = useSpotFigures(compare?.[1] ?? null, runBasis);
+  const rows = compare && figuresA && figuresB ? buildRows(compare[0], compare[1], figuresA, figuresB, locale) : [];
 
   return (
     <dialog
@@ -262,8 +267,8 @@ export function CompareModal() {
             </table>
             <p className="mt-2 text-[11.5px] leading-snug text-ink-3">
               {bi(
-                "▲ marks the stronger side on a single item. Demand and room to open answer different questions and are shown separately.",
-                "▲ menandai sisi yang lebih unggul pada satu aspek. Permintaan dan ruang buka menjawab hal berbeda sehingga selalu ditampilkan terpisah.",
+                "▲ marks the stronger side on a single item. The opportunity index combines them.",
+                "▲ menandai sisi yang lebih unggul pada satu aspek. Indeks peluang menggabungkan semuanya.",
               )}
             </p>
           </div>

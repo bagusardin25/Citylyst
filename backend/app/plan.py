@@ -37,7 +37,7 @@ CAPEX_SPLIT: dict[str, tuple[float, float]] = {
 }
 LEASE_MONTHS = 6
 LEASE_CAP_SHARE = 0.28
-STEP_IDR = 250_000
+STEP_IDR = 500_000
 
 # Daily customers for each scenario as a multiple of the level that pays the capital back on time. They are
 # "what if you get this many" rows, not forecasts: "base" is on target by construction, so its payback always
@@ -70,16 +70,7 @@ def capital_lines(business_id: str, capital_idr: float, monthly_rent_idr: float)
 
 def apply_overrides(defaults: dict, overrides: dict | None) -> dict:
     d = dict(defaults)
-    for key in (
-        "initial_capital_idr",
-        "monthly_rent_idr",
-        "other_monthly_costs_idr",
-        "avg_ticket_idr",
-        "gross_margin_pct",
-        "payback_months",
-        "open_days_per_month",
-        "owner_income_idr",
-    ):
+    for key in (*engine.OVERRIDE_KEYS, "open_days_per_month"):
         if overrides and overrides.get(key) is not None:
             d[key] = overrides[key]
     return d
@@ -89,8 +80,7 @@ def scenario_row(d: dict, customers_per_day: float, residents: float, scenario_i
     days = d["open_days_per_month"]
     revenue = customers_per_day * d["avg_ticket_idr"] * days
     gross = revenue * d["gross_margin_pct"] / 100
-    costs = d["monthly_rent_idr"] + d["other_monthly_costs_idr"] + (d.get("owner_income_idr") or 0)
-    operating = gross - costs
+    operating = gross - engine.monthly_costs(d)
     capital = d["initial_capital_idr"]
     return {
         "id": scenario_id,
@@ -120,13 +110,14 @@ def business_plan(
     capital = float(d["initial_capital_idr"])
     days = d["open_days_per_month"]
     profit_per_customer = d["avg_ticket_idr"] * d["gross_margin_pct"] / 100
-    monthly_costs = d["monthly_rent_idr"] + d["other_monthly_costs_idr"] + (d.get("owner_income_idr") or 0)
+    monthly_costs = engine.monthly_costs(d)
     operating_per_day = monthly_costs / (profit_per_customer * days) if profit_per_customer > 0 else math.inf
     target_per_day = engine.required_customers_per_day(d)
     scenarios = [scenario_row(d, target_per_day * k, residents, sid) for sid, k in SCENARIOS]
     bt = region.business_types[item["business_id"]]
-    opportunity = item["scores"].get("opportunity") or engine.opportunity_for_item(
-        region, item, budget_idr, profile, engine.ranking_basis(profile)
+    # Recomputed on the plan's own inputs: with a changed rent the document must not quote the old index.
+    opportunity = engine.opportunity_for_item(
+        region, item, budget_idr, profile, engine.ranking_basis(profile), break_even=d
     )
     meta = dict(d.get("assumptions_meta") or {})
     for key in (overrides or {}):
@@ -149,6 +140,9 @@ def business_plan(
         },
         "monthly_costs": {
             "rent_idr": int(d["monthly_rent_idr"]),
+            "staff_idr": int(d.get("staff_monthly_idr") or 0),
+            "staff_count": int(d.get("staff_count") or 0),
+            "staff_role": d.get("staff_role"),
             "other_idr": int(d["other_monthly_costs_idr"]),
             "owner_income_idr": int(d.get("owner_income_idr") or 0),
             "total_idr": int(monthly_costs),
@@ -187,14 +181,19 @@ def business_plan(
     }
 
 
-def ideas_for_budget(region: RegionData, budget_idr: float, profile: UserProfile, limit: int = 3) -> list[dict]:
-    """The top ideas a budget opens, ranked the same way as the main list (opportunity index, one per type)."""
+def ideas_for_budget(
+    region: RegionData, budget_idr: float, profile: UserProfile, limit: int = 3, within=None
+) -> list[dict]:
+    """The top ideas a budget opens, ranked the same way as the main list (opportunity index, one per type).
+    `within` keeps them inside the area the person is searching, like the list they are looking at."""
     basis = engine.ranking_basis(profile)
     pool: list[dict] = []
     for bid, bt in region.business_types.items():
         if bt["capital_idr"]["min"] > budget_idr:
             continue
-        for cell in engine.top_cells_by_opportunity(region, bid, budget_idr, profile, limit=1, min_sep_km=1.2, basis=basis):
+        for cell in engine.top_cells_by_opportunity(
+            region, bid, budget_idr, profile, limit=1, min_sep_km=1.2, within=within, basis=basis
+        ):
             item = engine.build_item(region, bid, cell, budget_idr, profile)
             if item:
                 item["scores"]["opportunity"] = engine.opportunity_for_item(region, item, budget_idr, profile, basis)

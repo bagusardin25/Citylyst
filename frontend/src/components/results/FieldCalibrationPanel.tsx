@@ -25,8 +25,10 @@ import {
   spotStorageKey,
 } from "@/lib/calibration";
 import { currentCity } from "@/lib/city";
-import { formatDistance, formatIdr, formatInt, formatSigned } from "@/lib/format";
+import { formatDistance, formatIdr, formatInt } from "@/lib/format";
 import { localizeChecklistItem } from "@/lib/i18nData";
+import { roomLabel } from "@/lib/ranking";
+import { spotFigures } from "@/lib/spotFigures";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { CalibrationVerdict, Locale, RecommendationItem, ZoningCheck } from "@/types/citylyst";
@@ -64,7 +66,7 @@ const VERDICT_STYLE: Record<
 const CATEGORY_LABEL: Record<string, { en: string; id: string }> = {
   competitors: { en: "RIVALS", id: "PESAING" },
   demand: { en: "DEMAND", id: "RAMAI" },
-  rent: { en: "RENT", id: "SEWA" },
+  rent: { en: "PREMISES", id: "TEMPAT" },
   permit: { en: "PERMIT", id: "IZIN" },
 };
 
@@ -143,6 +145,11 @@ export function FieldCalibrationPanel({
     () => computeCalibration(item, findings, overrides, runBasis, locale),
     [item, findings, overrides, runBasis, locale],
   );
+  const figures = useMemo(
+    () => spotFigures(item, { overrides, findings, basis: runBasis, locale }),
+    [item, overrides, findings, runBasis, locale],
+  );
+  const before = useMemo(() => spotFigures(item, { basis: runBasis, locale }), [item, runBasis, locale]);
   const useServerCal = serverCalibration && (!serverCalLocale || serverCalLocale === locale);
   const cal = useServerCal ? serverCalibration : localCal;
   const style = VERDICT_STYLE[cal.verdict];
@@ -214,7 +221,7 @@ export function FieldCalibrationPanel({
           <p className="mt-1.5 text-[13.5px] font-semibold leading-snug text-ink">{cal.verdict_label}</p>
 
           {/* Before vs After strip */}
-          <div className="mt-2.5 grid grid-cols-3 gap-1.5 border-y border-strong/15 py-2">
+          <div className="mt-2.5 grid grid-cols-2 gap-x-1.5 gap-y-2 border-y border-strong/15 py-2 sm:grid-cols-4">
             <div>
               <p className="mono-label text-[9.5px] text-ink-3">{bi("Active rivals", "Pesaing aktif")}</p>
               <p className="mt-0.5 font-mono text-[14px] font-semibold text-ink">
@@ -222,19 +229,28 @@ export function FieldCalibrationPanel({
               </p>
             </div>
             <div>
-              <p className="mono-label text-[9.5px] text-ink-3">{bi("Updated room", "Ruang terbaru")}</p>
+              <p className="mono-label text-[9.5px] text-ink-3">{bi("Vs similar areas", "Vs area mirip")}</p>
               <p
                 className={cx(
                   "mt-0.5 font-mono text-[14px] font-semibold",
                   cal.adjusted_ranked_gap <= 0 ? "text-avoid" : cal.adjusted_ranked_gap < 0.75 ? "text-warn-text" : "text-fit",
                 )}
               >
-                {formatSigned(cal.adjusted_ranked_gap)}
+                {roomLabel(figures.room, locale, true)}
               </p>
               <p className="font-mono text-[10px] text-ink-3">
-                {bi("was", "awal")} {formatSigned(cal.raw_ranked_gap)}
+                {bi("was", "awal")} {roomLabel(before.room, locale, true)}
               </p>
             </div>
+            {figures.index !== null && (
+              <div>
+                <p className="mono-label text-[9.5px] text-ink-3">{bi("Index", "Indeks")}</p>
+                <p className="mt-0.5 font-mono text-[14px] font-semibold text-ink">{figures.index}</p>
+                <p className="font-mono text-[10px] text-ink-3">
+                  {bi("was", "awal")} {before.index}
+                </p>
+              </div>
+            )}
             <div>
               <p className="mono-label text-[9.5px] text-ink-3">{bi("Target / day", "Target / hari")}</p>
               <p className="mt-0.5 font-mono text-[14px] font-semibold text-ink">
@@ -245,6 +261,15 @@ export function FieldCalibrationPanel({
               </p>
             </div>
           </div>
+
+          {cal.adjusted_existing !== cal.raw_existing && cal.adjusted_customers_per_day === cal.raw_customers_per_day && (
+            <p className="mt-2 text-[11.5px] leading-snug text-ink-3">
+              {bi(
+                "The daily target comes from your costs, so more rivals do not change it. They make it harder to reach, which is why the index moves.",
+                "Target harian dihitung dari biayamu, jadi tidak berubah karena pesaing. Yang berubah peluang mencapainya, makanya indeksnya ikut turun.",
+              )}
+            </p>
+          )}
 
           <ul className="mt-2 space-y-1">
             {cal.reasons.map((reason) => (
@@ -393,7 +418,7 @@ export function FieldCalibrationPanel({
               }}
             />
             <div className="flex items-center justify-between font-mono text-[10px] text-ink-3">
-              <span>{bi("Rp0 (own space)", "Rp0 (milik sendiri)")}</span>
+              <span>{effectiveRent > 0 ? bi(`= ${formatIdr(effectiveRent * 12)} a year`, `= ${formatIdr(effectiveRent * 12)} per tahun`) : bi("Rp0 (own space)", "Rp0 (milik sendiri)")}</span>
               <span>
                 {bi("Estimate:", "Perkiraan:")} {formatIdr(item.break_even_defaults.monthly_rent_idr)}
               </span>

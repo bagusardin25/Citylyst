@@ -64,3 +64,22 @@ export function useFade<T>(target: T | null, ms: number): { value: T | null; sho
 export function useIsDesktop(): boolean {
   return useMediaQuery("(min-width: 1024px)", true);
 }
+
+let webglSupport: boolean | null = null;
+
+function detectWebGl(): boolean {
+  if (webglSupport === null) {
+    try {
+      const canvas = document.createElement("canvas");
+      webglSupport = Boolean(canvas.getContext("webgl2") ?? canvas.getContext("webgl"));
+    } catch {
+      webglSupport = false;
+    }
+  }
+  return webglSupport;
+}
+
+/** Whether this browser can draw the map at all. True on the server, so the markup matches until hydration. */
+export function useWebGl(): boolean {
+  return useSyncExternalStore(() => () => {}, detectWebGl, () => true);
+}

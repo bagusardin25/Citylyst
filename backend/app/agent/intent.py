@@ -216,19 +216,58 @@ BUDGET_WORDS = (
 PER_MONTH = re.compile(r"^\s*(per\s*bulan|perbulan|sebulan|/\s*bulan|/\s*bln|tiap\s*bulan|setiap\s*bulan|a\s*month|per\s*month|/\s*month|/mo)")
 
 
+# Wages of someone hired, as opposed to what the owner wants to take home.
+STAFF_PAY = re.compile(
+    r"(?:gaji|upah|honor|bayar|salary|wages?|pay)\s+(?:for\s+|untuk\s+|the\s+|a\s+)?(?:\d+\s+)?"
+    r"(?:apoteker|karyawan|pegawai|barista|staff?|operator|tukang|asisten|kasir|penjaga|pharmacist|employees?|cashier|helper)"
+)
+RENT_ZERO = re.compile(
+    r"(?:sewa|kontrak|rent)(?:nya)?\s*(?:=|:|jadi|jadikan|menjadi|to|is)?\s*(?:rp\.?\s*|idr\s*)?"
+    r"(?:0(?![\d.,]*\d)(?!\s*(?:juta|jt)\s*\d)|nol|zero|gratis|free)(?![a-z0-9])|tanpa (?:biaya )?sewa|no rent|rent.free"
+)
+
+
+def _last_position(text: str, words: tuple[str, ...]) -> int:
+    """Where the last of `words` ends in `text`, or -1."""
+    ends = [m.end() for w in words for m in re.finditer(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", text)]
+    return max(ends, default=-1)
+
+
 def _classify_money(text: str, m: dict) -> str:
+    """What an amount is for, from the closest money word before it: in "sewa 0 dan gaji apoteker 3 jt" the 3 jt
+    is a wage, although rent is mentioned first."""
     before = text[max(0, m["start"] - 40): m["start"]]
     after = text[m["end"]: m["end"] + 18]
     near_before = " ".join(before.split()[-5:])
-    if any(_has_phrase(near_before, w) for w in RENT_WORDS):
-        return "rent"
-    if any(_has_phrase(near_before, w) for w in INCOME_WORDS):
-        return "income"
+    staff = [s.end() for s in STAFF_PAY.finditer(near_before)]
+    kinds = {
+        "staff": max(staff, default=-1),
+        "rent": _last_position(near_before, RENT_WORDS),
+        "income": _last_position(near_before, INCOME_WORDS),
+        "budget": _last_position(near_before, BUDGET_WORDS),
+        "other": _last_position(near_before, tuple(w for w in OTHER_MONEY_WORDS if w not in RENT_WORDS + INCOME_WORDS)),
+    }
+    kind, position = max(kinds.items(), key=lambda kv: kv[1])
+    if position >= 0 and kind != "budget":
+        return kind
     if PER_MONTH.match(after):
-        return "income" if not any(_has_phrase(near_before, w) for w in BUDGET_WORDS) else "budget"
-    if any(_has_phrase(near_before, w) for w in OTHER_MONEY_WORDS):
-        return "other"
+        return "budget" if position >= 0 else "income"
     return "budget"
+
+
+PRICE = re.compile(
+    # "harga sewa Rp2.000.000" is the rent, and nobody here sells for a million, so one group of thousands is enough.
+    r"(?:harga|tiket|ticket|price)(?:(?!sewa|kontrak|rent)\D){0,15}?"
+    r"(?:(\d+(?:[.,]\d+)?)\s*(?:ribu|rb|k)(?![a-z])|(\d{1,3}[.,]\d{3}|\d{4,6})(?![\d.,]*\d))"
+)
+
+
+def price_idr(norm: str) -> float | None:
+    """The selling price in a sentence, written short ("harga 20 ribu") or in full ("harga Rp20.000")."""
+    m = PRICE.search(norm)
+    if not m:
+        return None
+    return float(m.group(1).replace(",", ".")) * 1000 if m.group(1) else float(re.sub(r"[.,]", "", m.group(2)))
 
 
 def parse_money(text: str) -> dict:
@@ -237,7 +276,8 @@ def parse_money(text: str) -> dict:
     budget: float | None = None
     budget_range: tuple[float, float] | None = None
     income: float | None = None
-    rent: float | None = None
+    rent: float | None = 0.0 if RENT_ZERO.search(text) else None
+    staff: float | None = None
     for idx, m in enumerate(mentions):
         kind = _classify_money(text, m)
         if kind == "budget" and budget is None:
@@ -257,6 +297,8 @@ def parse_money(text: str) -> dict:
         elif kind == "rent" and rent is None:
             # "rent Rp4M a month" is Rp4 million: a micro business never pays miliar in monthly rent.
             rent = m.get("million_reading", m["value"])
+        elif kind == "staff" and staff is None:
+            staff = m.get("million_reading", m["value"])
     # "30-50 juta" with the unit only after the second number: the first is a bare digit, not a mention
     if budget is not None and budget_range is None:
         bare = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:-|–|sampai|hingga|s/d)\s*(\d+(?:[.,]\d+)?)\s*(juta|jt|miliar|milyar)", text)
@@ -264,7 +306,13 @@ def parse_money(text: str) -> dict:
             lo, hi, unit = float(bare.group(1).replace(",", ".")), float(bare.group(2).replace(",", ".")), bare.group(3)
             if hi > lo and abs(hi * SCALE[unit] - budget) < 1:
                 budget_range = (lo * SCALE[unit], hi * SCALE[unit])
-    return {"budget_idr": budget, "budget_range": budget_range, "income_idr": income, "rent_idr": rent}
+    return {
+        "budget_idr": budget,
+        "budget_range": budget_range,
+        "income_idr": income,
+        "rent_idr": rent,
+        "staff_idr": staff,
+    }
 
 
 # --------------------------------------------------------------------------------------------- city
@@ -283,6 +331,8 @@ OTHER_CITIES = (
 )
 TOWARD = ("di", "ke", "kota", "daerah", "wilayah", "kawasan", "area", "sekitar", "in", "at", "around", "tinggal")
 AWAY = ("dari", "from", "selain", "bukan", "kecuali")
+# Words that offer two places as alternatives: "di Malang atau Surabaya", "Gubeng ato Ngagel".
+_EITHER = re.compile(r"(?<![a-z])(atau|ato|atw|or|dan|and|maupun|sama)(?![a-z])")
 
 
 def detect_city(text: str, available: list[str]) -> dict:
@@ -317,7 +367,19 @@ def detect_city(text: str, available: list[str]) -> dict:
     best = max(scored, key=lambda s: (s[0], s[1]))
     if best[0] <= 0:
         return {"city_id": None, "unsupported_city": unsupported}
-    return {"city_id": best[2], "unsupported_city": unsupported if best[0] < 3 else None}
+    # "di Malang daerah Sukun atau Surabaya": two answers, not a correction, so the first one named leads and
+    # the other is offered next to it.
+    mentions = sorted((s for s in scored if s[0] > 0), key=lambda s: s[1])
+    either = []
+    for a, b in zip(mentions, mentions[1:], strict=False):
+        if a[2] != b[2] and _EITHER.search(text[a[1] : b[1]]):
+            either += [a[2], b[2]]
+    lead = either[0] if best[2] in either else best[2]
+    return {
+        "city_id": lead,
+        "unsupported_city": unsupported if best[0] < 3 else None,
+        "other_city_ids": [c for c in dict.fromkeys(either) if c != lead],
+    }
 
 
 # --------------------------------------------------------------------------------------------- area
@@ -344,13 +406,20 @@ TOWN_SQUARES = {
 
 def detect_area(text: str, region: RegionData) -> dict | None:
     """Longest kecamatan / kelurahan / landmark name in the text, from this city's own place index."""
+    found = detect_areas(text, region)
+    return found[0] if found else None
+
+
+def detect_areas(text: str, region: RegionData) -> list[dict]:
+    """The area the text is about, then every other one it offers as an alternative ("Gubeng ato Ngagel")."""
     city_words = {normalize(a) for aliases in CITY_ALIASES.values() for a in aliases}
     square = TOWN_SQUARES.get(region.id)
     if square and re.search(r"(?<![a-z])alun alun(?![a-z])", text) and not re.search(
         r"(desa|kelurahan|kel)\s+alun alun", text
     ):
-        return {"name": square[0], "kind": "landmark", "kecamatan": None, "position": square[1]}
-    best: tuple[int, int, dict] | None = None
+        return [{"name": square[0], "kind": "landmark", "kecamatan": None, "position": square[1]}]
+    # (name length, -rank, start, end, area): the best reading of each stretch of text
+    hits: list[tuple[int, int, int, int, dict]] = []
     for entry in engine._place_index(region):
         kind = entry["kind"]
         if kind not in AREA_KINDS:
@@ -369,23 +438,41 @@ def detect_area(text: str, region: RegionData) -> dict | None:
             rank = AREA_KINDS[kind]
             if wants_kel and kind == "kecamatan":
                 rank = 5
-            key = (len(name), -rank)
-            if best is None or key > (best[0], best[1]):
-                kec = None
-                if kind != "kecamatan":
-                    sub = entry.get("subtitle") or ""
-                    kec = sub.split("·")[-1].strip() if "·" in sub and kind == "kelurahan" else None
-                best = (
+            kec = None
+            if kind != "kecamatan":
+                sub = entry.get("subtitle") or ""
+                kec = sub.split("·")[-1].strip() if "·" in sub and kind == "kelurahan" else None
+            shown = kind if kind in ("kecamatan", "kelurahan") else ("kelurahan" if kind == "area" else "landmark")
+            hits.append(
+                (
                     len(name),
                     -rank,
+                    m.start(),
+                    m.end(),
                     {
                         "name": entry["name"],
-                        "kind": kind if kind in ("kecamatan", "kelurahan") else ("kelurahan" if kind == "area" else "landmark"),
+                        "kind": shown,
                         "kecamatan": entry["name"] if kind == "kecamatan" else kec,
                         "position": tuple(entry["position"]),
                     },
                 )
-    return best[2] if best else None
+            )
+    if not hits:
+        return []
+    hits.sort(key=lambda h: (-h[0], -h[1]))
+    kept: list[tuple[int, int, int, int, dict]] = []
+    for hit in hits:
+        if all(hit[3] <= k[2] or k[3] <= hit[2] for k in kept):
+            kept.append(hit)
+    lead = kept[0]
+    others = []
+    for hit in sorted(kept[1:], key=lambda h: h[2]):
+        between = text[min(hit[3], lead[3]) : max(hit[2], lead[2])]
+        if _EITHER.search(between) and hit[4]["name"] != lead[4]["name"]:
+            others.append(hit)
+    # "Gubeng ato Ngagel": the one named first leads.
+    ordered = sorted([lead, *others], key=lambda h: h[2]) if others else [lead]
+    return [h[4] for h in ordered][:5]
 
 
 # "dekat kampus", "near a market": a kind of place, not a named one. The search then keeps only cells with one
@@ -454,7 +541,7 @@ BUSINESS_SYNONYMS: dict[str, tuple[str, ...]] = {
                "jualan makanan", "usaha makanan", "makanan berat", "nasi", "penyetan", "bakso", "mie ayam"),
     "bakery": ("bakery", "toko roti", "roti", "toko kue", "kue", "pastry", "jajanan"),
     "grocery": ("toko kelontong", "kelontong", "sembako", "toko sembako", "minimarket", "mini market", "grocery",
-                "warung sembako", "toko kebutuhan"),
+                "warung sembako", "toko kebutuhan", "kebutuhan pokok", "kebutuhan sehari hari", "kebutuhan harian"),
     "barbershop": ("barbershop", "barber shop", "barber", "pangkas rambut", "potong rambut", "cukur"),
     "print_copy": ("fotokopi", "fotocopy", "foto kopi", "photocopy", "print copy", "atk", "alat tulis"),
     "moto_repair": ("bengkel motor", "bengkel", "servis motor", "service motor", "montir", "tambal ban",
@@ -656,7 +743,9 @@ GOALS: dict[str, tuple[str, ...]] = {
     "long_term": ("jangka panjang", "berkelanjutan", "long term", "bertahan lama", "awet", "langgeng", "sustainable"),
     "fast_payback": ("cepat balik modal", "balik modal cepat", "cepat kembali modal", "cepat untung", "bep cepat",
                      "quick payback", "fast payback", "cepat bep", "modal cepat kembali"),
-    "side_income": ("sampingan", "side hustle", "side business", "part time", "paruh waktu", "usaha tambahan"),
+    "side_income": ("sampingan", "side hustle", "side business", "part time", "paruh waktu", "usaha tambahan",
+                    "sepulang kerja", "pulang kerja", "habis kerja", "setelah kerja", "after work", "malam hari",
+                    "di luar jam kerja", "akhir pekan", "evenings only", "weekends only"),
     "passive": ("pasif", "passive", "autopilot", "dikelola orang lain", "tinggal pantau"),
     "full_time": ("full time", "fokus penuh", "penuh waktu", "usaha utama", "mata pencaharian utama"),
     "beginner": ("pemula", "belum pernah", "belum berpengalaman", "belum ada pengalaman", "baru mulai",
@@ -693,6 +782,11 @@ def detect_profile(text: str, money: dict) -> tuple[dict, list[str]]:
     if skills:
         profile["skills"] = skills
     assets = [a for a, words in ASSETS.items() if any(_has_phrase(text, w) for w in words)]
+    rent = money.get("rent_idr")
+    if rent == 0 and "owns_space" not in assets:
+        assets.append("owns_space")  # "sewa 0": they open somewhere that costs them nothing
+    elif rent and "owns_space" not in assets:
+        profile["monthly_rent_idr"] = rent
     if assets:
         profile["assets"] = assets
     if "passive" in goals:
@@ -753,7 +847,8 @@ def parse_intent(text: str, regions: dict[str, RegionData], default_city: str | 
     region = regions.get(city_id) if city_id else None
 
     money = parse_money(norm)
-    area = detect_area(norm, region) if region else None
+    areas = detect_areas(norm, region) if region else []
+    area = areas[0] if areas else None
     business = detect_business(norm, set(region.business_types) if region else set())
     profile, goals = detect_profile(norm, money)
 
@@ -769,15 +864,13 @@ def parse_intent(text: str, regions: dict[str, RegionData], default_city: str | 
     return {
         "city_id": city_id,
         "city_source": city_source,
+        "other_city_ids": city.get("other_city_ids", []),
         "unsupported_city": city["unsupported_city"],
         "budget_idr": budget,
         "budget_range": list(money["budget_range"]) if money["budget_range"] and budget else None,
         "rent_idr": money["rent_idr"],
-        "area": (
-            {"name": area["name"], "kind": area["kind"], "kecamatan": area["kecamatan"], "position": list(area["position"])}
-            if area
-            else None
-        ),
+        "area": {**area, "position": list(area["position"])} if area else None,
+        "other_areas": [{**a, "position": list(a["position"])} for a in areas[1:]],
         "max_distance_km": parse_distance_km(norm),
         "near_anchor_type": detect_near_anchor(text),
         "business_ids": business["business_ids"],

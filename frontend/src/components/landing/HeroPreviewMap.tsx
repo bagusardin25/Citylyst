@@ -9,6 +9,7 @@ import { HexCallout } from "@/components/map/HexCallout";
 import { gapHexLayer } from "@/components/map/layers";
 import { IS_FIXTURE, api } from "@/lib/api/client";
 import { usePrefersReducedMotion } from "@/lib/hooks";
+import { roomLevel } from "@/lib/ranking";
 import { useI18n } from "@/lib/useI18n";
 import type { HexCell, RecommendationItem } from "@/types/citylyst";
 
@@ -135,7 +136,7 @@ export default function HeroPreviewMap() {
             title={`${bi("Ex:", "Cth:")} ${bizName(lead.business_id, lead.business_name)}`}
             expected={lead.scores.expected_count}
             existing={lead.scores.existing_count}
-            gap={lead.scores.gap}
+            room={roomLevel(lead.scores.gap, lead.scores.expected_count)}
             note={lead.area_name}
             side={side}
           />
@@ -147,7 +148,7 @@ export default function HeroPreviewMap() {
           {cityMeta(cityId).label} · {bi("3D neighborhood map", "Peta lingkungan 3D")}
         </p>
         <p className="text-[12px] font-medium text-ink">
-          {bizShort(PREVIEW_BUSINESS, "Laundry")} — {bi("room to open", "ruang buka")}
+          {bizShort(PREVIEW_BUSINESS, "Laundry")} — {bi("rivals vs similar areas", "pesaing vs area mirip")}
         </p>
         <p className="text-[11px] text-ink-3">
           {bi("Taller = stronger demand · Orange = more room", "Lebih tinggi = permintaan kuat · Oranye = peluang besar")}

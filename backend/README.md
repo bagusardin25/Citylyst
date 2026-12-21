@@ -38,7 +38,7 @@ uv run citylyst-pipeline run --region surabaya --steps model,export  # just re-s
 | `classify_llm` | Sends the weak rule labels (grocery, print & copy) and unresolved vehicle/hair places to an LLM with a fixed label set per group (`llm_verify`); cached, low-confidence answers never override the rules; needs `OPENAI_API_KEY`, skipped otherwise |
 | `audit` | Cross-source de-duplication and the coverage table per business type |
 | `buildings` | Overture building footprints per cell |
-| `population` | Meta HRSL population and age/sex segments per cell, calibrated to BPS 2020 |
+| `population` | Meta HRSL population and age/sex segments per cell, calibrated to the BPS 2025 projection |
 | `osm_context` | Road length by class, industrial land, anchor candidates with polygon areas |
 | `anchors` | Campuses, hospitals, markets, malls, offices, stations, schools, clinics, hotels from OSM (incl. multipolygon relations) + Overture |
 | `campuses` | Candidate higher-education institutions and campus locations (all regions at once) into `configs/manual/`; only adds rows, never overwrites what you typed |

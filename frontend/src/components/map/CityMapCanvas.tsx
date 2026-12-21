@@ -10,6 +10,7 @@ import { api } from "@/lib/api/client";
 import { cityMeta } from "@/lib/city";
 import { useFade, usePrefersReducedMotion } from "@/lib/hooks";
 import { useI18n } from "@/lib/useI18n";
+import { useSpotFigures } from "@/lib/useSpotFigures";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { AnchorPoint, BusinessType, HexCell, LngLat, PoiPoint } from "@/types/citylyst";
 import { BlueprintMap } from "./BlueprintMap";
@@ -553,6 +554,8 @@ export default function CityMapCanvas({
   const showRankMarkers = mode !== "inspect_point" && recommendations && recommendations.length > 0;
   const calloutItem = selected ?? (mode !== "inspect_point" ? recommendations?.[0] : undefined);
   const calloutRaise = calloutItem ? raiseOf(calloutItem.h3_index) : undefined;
+  // The same figures as the card and the details, so a survey that adds rivals moves the label on the map too.
+  const calloutFigures = useSpotFigures(calloutItem ?? null, result?.ranking?.basis);
 
   // Picks the call-out's corner once the camera has come to rest (it is hidden while the
   // camera moves, so the switch is never seen). Measured against what actually sits on
@@ -693,14 +696,14 @@ export default function CityMapCanvas({
             );
           })}
 
-        {calloutItem && (
+        {calloutItem && calloutFigures && (
           <HexCallout
             key={calloutItem.id}
             position={calloutItem.centroid}
             title={`${calloutItem.rank > 0 ? `#${calloutItem.rank} · ` : ""}${bizName(calloutItem.business_id, calloutItem.business_name)}`}
-            expected={calloutItem.scores.expected_count}
-            existing={calloutItem.scores.existing_count}
-            gap={calloutItem.scores.gap}
+            expected={calloutFigures.expected}
+            existing={calloutFigures.existing}
+            room={calloutFigures.room}
             note={calloutItem.area_name}
             side={calloutPlacement.side}
             rise={calloutPlacement.rise}

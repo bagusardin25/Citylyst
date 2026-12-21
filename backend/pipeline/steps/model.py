@@ -35,6 +35,7 @@ HEADLINE_K = 25
 HOLDOUT_SHARE = 0.2
 SEEDS = (11, 23, 37)
 PEER_COUNT = 12
+PEERS_PER_AREA = 2  # at most this many peers from one kelurahan, and none from the cell's own
 FEASIBILITY_THRESHOLD_PCT = 75
 GLM_ALPHA = 0.02
 ACTIVITY_SHARE = 0.5  # weight of nearby business activity in the demand score; the GLM is the rest
@@ -99,10 +100,44 @@ def demand_score(expected_glm: np.ndarray, activity: np.ndarray) -> np.ndarray:
     return (1 - ACTIVITY_SHARE) * scaled(expected_glm) + ACTIVITY_SHARE * scaled(activity)
 
 
-def _peers(z: np.ndarray, xy: np.ndarray, targets: np.ndarray, pool: np.ndarray, exclude_m: float) -> np.ndarray:
-    """For each target row, the PEER_COUNT most similar pool rows that are not spatial neighbours."""
+def peer_areas(f: pd.DataFrame) -> np.ndarray:
+    """One integer per kelurahan (names repeat across kecamatan, so both levels count); -1 where unknown."""
+    names = f["adm3_name"].fillna("") + "|" + f["adm4_name"].fillna("")
+    codes = pd.factorize(names)[0]
+    return np.where(f["adm4_name"].notna(), codes, -1)
+
+
+def _spread(cand: np.ndarray, own: int, areas: np.ndarray) -> np.ndarray:
+    """The first PEER_COUNT candidates with at most PEERS_PER_AREA from one kelurahan and none from `own`.
+
+    Cells of one kelurahan have overlapping catchments, so twelve of them are one observation counted twelve
+    times: a café spot in Malang was measured against ten cells of Mojolangu."""
+    taken: dict[int, int] = {}
+    out = []
+    for c in cand:
+        a = int(areas[c])
+        if a >= 0 and (a == own or taken.get(a, 0) >= PEERS_PER_AREA):
+            continue
+        taken[a] = taken.get(a, 0) + 1
+        out.append(c)
+        if len(out) == PEER_COUNT:
+            break
+    return np.array(out, dtype=int)
+
+
+def _peers(
+    z: np.ndarray,
+    xy: np.ndarray,
+    targets: np.ndarray,
+    pool: np.ndarray,
+    exclude_m: float,
+    areas: np.ndarray | None = None,
+) -> np.ndarray:
+    """For each target row, the PEER_COUNT most similar pool rows that are not spatial neighbours. With `areas`,
+    the peers are also spread over kelurahan (see _spread)."""
     tree = cKDTree(z[pool])
-    k_init = min(len(pool), PEER_COUNT * 16)
+    # Wider when peers are spread over kelurahan: many near candidates share one and are skipped.
+    k_init = min(len(pool), PEER_COUNT * (16 if areas is None else 64))
     _, nn = tree.query(z[targets], k=k_init)
     if k_init == 1:
         nn = nn[:, None]
@@ -110,12 +145,14 @@ def _peers(z: np.ndarray, xy: np.ndarray, targets: np.ndarray, pool: np.ndarray,
     for r, (t, cand_idx) in enumerate(zip(targets, nn, strict=True)):
         cand = pool[cand_idx]
         far = np.hypot(*(xy[cand] - xy[t]).T) > exclude_m
-        chosen = cand[far][:PEER_COUNT]
+        own = -1 if areas is None else int(areas[t])
+        chosen = cand[far][:PEER_COUNT] if areas is None else _spread(cand[far], own, areas)
         if len(chosen) < PEER_COUNT and k_init < len(pool):
             far_pool = pool[np.hypot(*(xy[pool] - xy[t]).T) > exclude_m]
             if len(far_pool) > 0:
                 dists = np.linalg.norm(z[far_pool] - z[t], axis=1)
-                chosen = far_pool[np.argsort(dists)[:PEER_COUNT]]
+                ranked = far_pool[np.argsort(dists)]
+                chosen = ranked[:PEER_COUNT] if areas is None else _spread(ranked, own, areas)
         out[r, : len(chosen)] = chosen
     return out
 
@@ -141,6 +178,7 @@ def run(region: Region) -> None:
     xy = np.column_stack([x_m, y_m])
     built = f["built_up"].to_numpy()
     universe = np.flatnonzero(f["in_core"].to_numpy() & built)  # cells that get ranked and shown
+    areas = peer_areas(f)
 
     scope = [bt for bt in load_business_types() if bt.get("in_hackathon_scope")]
     matrices: dict[int, tuple] = {}
@@ -169,7 +207,7 @@ def run(region: Region) -> None:
         # averages is also in api/scores.parquet and the dossier can show all 12 with their counts.
         # Buffer cells were eligible before and were silently dropped at runtime (up to 36 % of rows).
         peer_pool = np.intersect1d(train, universe)
-        peers = _peers(z[:, demand_cols], xy, universe, peer_pool, exclude_m)
+        peers = _peers(z[:, demand_cols], xy, universe, peer_pool, exclude_m, areas)
         # Counts every type but this one, so hiding this type's POIs never changes it.
         activity = nearby_activity(f, k, bid)[universe]
 

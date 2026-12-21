@@ -34,7 +34,7 @@ test("English numbers in backend text read the Indonesian way", async () => {
   assert.equal(localizeStepSummary("1,090 H3 cells · 6 open data layers", "en"), "1,090 H3 cells · 6 open data layers");
   assert.equal(
     localizeAvoidNote("16 already operate where similar areas support about 0.8.", "id"),
-    "Sudah ada 16 usaha beroperasi, padahal area serupa rata-rata hanya menampung ~0,8.",
+    "Sudah ada 16 usaha beroperasi, padahal area mirip rata-rata cuma punya ~0,8.",
   );
 });
 
@@ -42,11 +42,11 @@ test("the near-a-place condition and the busy-area factor read in Indonesian", a
   const { localizeEmptyText, localizeFactor, localizeStepSummary } = await import("./i18nData.ts");
   assert.equal(
     localizeStepSummary("31,090 cell × business pairs scored · top gap +15.7 · within 1 km of a campus", "id"),
-    "31.090 pasangan blok × usaha dihitung · celah teratas +15,7 · ≤1 km dari kampus",
+    "31.090 pasangan blok × usaha dihitung · ≤1 km dari kampus",
   );
   assert.equal(
     localizeStepSummary("10,900 cell × business pairs scored · top median gap +3.5", "id"),
-    "10.900 pasangan blok × usaha dihitung · celah median teratas +3,5",
+    "10.900 pasangan blok × usaha dihitung",
   );
   assert.equal(
     localizeStepSummary("10,900 cell × business pairs scored · nothing passed the filters", "id"),

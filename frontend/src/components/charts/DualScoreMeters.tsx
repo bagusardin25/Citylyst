@@ -1,40 +1,39 @@
-import { formatDecimal, formatSigned } from "@/lib/format";
+import { formatInt, formatTypical } from "@/lib/format";
+import { roomLabel } from "@/lib/ranking";
+import type { SpotFigures } from "@/lib/spotFigures";
 import { gapCss } from "@/components/map/layers";
 import type { Locale, RecommendationItem } from "@/types/citylyst";
 
-const THRESHOLD_PCT = 75;
+const THRESHOLD = 75;
 
 /**
- * Feasibility and Gap, side by side and never blended into one score.
- * Numbers stay in ink; colour lives only in the marks beside them.
+ * Demand and crowding, side by side. One demand number (how many of the city's areas this one beats) and one
+ * answer about rivals, in words, with the two counts behind it.
  */
 export function DualScoreMeters({
-  scores,
+  figures,
+  density,
+  businessLabel,
   locale = "en",
 }: {
-  scores: RecommendationItem["scores"];
+  figures: SpotFigures;
+  density?: RecommendationItem["scores"]["density"];
+  businessLabel: string;
   locale?: Locale;
 }) {
   const isId = locale === "id";
-  const topShare = Math.max(1, 100 - scores.feasibility_percentile);
-  const passes = scores.feasibility_percentile >= THRESHOLD_PCT;
-  const scaleMax = Math.max(scores.expected_count, scores.existing_count, 1);
+  const { demand, existing, expected, room } = figures;
+  const passes = demand >= THRESHOLD;
+  const scaleMax = Math.max(expected, existing, 1);
+  const residents = figures.inputs.catchment_population;
+  const perShop = existing > 0 && residents > 0 ? Math.round(residents / existing) : null;
 
   return (
     <div className="grid grid-cols-2 gap-2">
       <div className="border border-hairline bg-surface p-2.5">
-        <p
-          className="mono-label text-ink-3"
-          title={
-            isId
-              ? "Skor permintaan lokal: seberapa cocok area ini untuk usaha yang dipilih"
-              : "Feasibility score: how well this area matches places where this business thrives"
-          }
-        >
-          {isId ? "Skor permintaan" : "Demand score"}
-        </p>
+        <p className="mono-label text-ink-3">{isId ? "Skor permintaan" : "Demand score"}</p>
         <p className="mt-1 flex items-baseline gap-1 font-mono leading-none">
-          <span className="text-[30px] font-semibold tracking-tight text-ink">{scores.feasibility}</span>
+          <span className="text-[30px] font-semibold tracking-tight text-ink">{demand}</span>
           <span className="text-[13px] text-ink-3">/100</span>
         </p>
         <div
@@ -42,71 +41,52 @@ export function DualScoreMeters({
           role="img"
           aria-label={
             isId
-              ? `Persentil kota ${scores.feasibility_percentile}. Rekomendasi membutuhkan 25% teratas kota.`
-              : `City percentile ${scores.feasibility_percentile}. Ranking requires top 25% of the city.`
+              ? `Skor permintaan ${demand} dari 100. Rekomendasi butuh minimal ${THRESHOLD}.`
+              : `Demand score ${demand} of 100. A recommendation needs at least ${THRESHOLD}.`
           }
         >
-          <span className="absolute inset-y-0 left-0 bg-ink" style={{ width: `${scores.feasibility_percentile}%` }} />
+          <span className="absolute inset-y-0 left-0 bg-ink" style={{ width: `${demand}%` }} />
           <span
             className="absolute -bottom-1 -top-1 w-px bg-signal"
-            style={{ left: `${THRESHOLD_PCT}%` }}
-            title={
-              isId
-                ? "Batas minimal rekomendasi: 25% area teratas di kota"
-                : "Minimum bar for recommendations: top 25% of the city"
-            }
+            style={{ left: `${THRESHOLD}%` }}
+            title={isId ? `Batas minimal rekomendasi: ${THRESHOLD}` : `Minimum for a recommendation: ${THRESHOLD}`}
           />
         </div>
         <p className="mt-1.5 text-[11.5px] font-medium leading-snug text-ink-2">
-          {passes
-            ? isId
-              ? `Masuk ${topShare}% teratas kota`
-              : `Top ${topShare}% of city areas`
-            : isId
-              ? "Di luar 25% teratas kota"
-              : "Outside the city's top 25%"}
+          {isId ? `Mengungguli ${demand}% area di kota ini` : `Beats ${demand}% of the areas in this city`}
         </p>
         <p className="mt-0.5 text-[11px] leading-snug text-ink-3">
-          {isId ? "Apakah warga di sini butuh usaha ini?" : "Can this business thrive here?"}
+          {passes
+            ? isId
+              ? "Warga dan keramaian di sini cocok untuk usaha ini."
+              : "The people and activity here suit this business."
+            : isId
+              ? `Di bawah ${THRESHOLD}, batas minimal rekomendasi.`
+              : `Below ${THRESHOLD}, the minimum for a recommendation.`}
         </p>
       </div>
 
       <div className="border border-hairline bg-surface p-2.5">
-        <p
-          className="mono-label text-ink-3"
-          title={
-            isId
-              ? "Ruang buka: rata-rata usaha di area mirip dikurangi jumlah yang sudah ada di sini"
-              : "Opportunity gap: expected count in similar areas minus existing shops here"
-          }
-        >
-          {isId ? "Ruang buka" : "Room to open"}
-        </p>
-        <p className="mt-1 flex items-center gap-2 font-mono leading-none">
-          <span className="text-[30px] font-semibold tracking-tight text-ink">{formatSigned(scores.gap)}</span>
+        <p className="mono-label text-ink-3">{isId ? "Pesaing dibanding area mirip" : "Rivals vs similar areas"}</p>
+        <p className="mt-1 flex items-start gap-1.5 text-[15px] font-semibold leading-tight text-ink">
           <span
             aria-hidden
-            className="size-3 border border-strong/30"
-            style={{ background: gapCss(scores.gap) }}
-            title={isId ? "Warna pada peta untuk skor ini" : "Map colour for this score"}
+            className="mt-[3px] size-3 shrink-0 border border-strong/30"
+            style={{ background: gapCss(room === "roomier" ? 3 : room === "crowded" ? -3 : 0) }}
           />
+          {roomLabel(room, locale)}
         </p>
         <dl className="mt-2 space-y-1">
           {[
             {
               label: isId ? "Area mirip" : "Typical",
-              value: scores.expected_count,
-              text: formatDecimal(scores.expected_count),
+              value: expected,
+              text: formatTypical(expected),
               fill: "bg-blueprint",
             },
-            {
-              label: isId ? "Di sini" : "Here now",
-              value: scores.existing_count,
-              text: String(scores.existing_count),
-              fill: "bg-ink",
-            },
+            { label: isId ? "Di sini" : "Here now", value: existing, text: formatInt(existing), fill: "bg-ink" },
           ].map((row) => (
-            <div key={row.label} className="grid grid-cols-[58px_1fr_26px] items-center gap-1.5">
+            <div key={row.label} className="grid grid-cols-[58px_1fr_30px] items-center gap-1.5">
               <dt className="text-[11px] text-ink-2">{row.label}</dt>
               <dd className="h-1.5 bg-subtle">
                 <span
@@ -118,9 +98,22 @@ export function DualScoreMeters({
             </div>
           ))}
         </dl>
-        <p className="mt-1.5 text-[11px] leading-snug text-ink-3">
-          {isId ? "Apakah pesaing masih lebih sedikit?" : "Are there fewer shops than similar areas?"}
-        </p>
+        {density && (
+          <p className="mt-1.5 text-[11px] leading-snug text-ink-3">
+            {perShop
+              ? isId
+                ? `1 ${businessLabel} per ${formatInt(perShop)} warga di sini; rata-rata kota ${formatInt(density.city_residents_per_business)}.`
+                : `1 ${businessLabel} per ${formatInt(perShop)} residents here; city average ${formatInt(density.city_residents_per_business)}.`
+              : isId
+                ? `Rata-rata kota: 1 ${businessLabel} per ${formatInt(density.city_residents_per_business)} warga.`
+                : `City average: 1 ${businessLabel} per ${formatInt(density.city_residents_per_business)} residents.`}
+          </p>
+        )}
+        {existing === 0 && (
+          <p className="mt-1 text-[11px] font-medium leading-snug text-warn-text">
+            {isId ? "0 di peta belum tentu 0 di lapangan. Belum terverifikasi." : "0 on the map is not 0 on the street. Not verified."}
+          </p>
+        )}
       </div>
     </div>
   );

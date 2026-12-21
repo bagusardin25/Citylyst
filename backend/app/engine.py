@@ -7,9 +7,11 @@ import difflib
 import functools
 import json
 import math
+import re
 from collections.abc import Callable
 
 import h3
+import numpy as np
 import pandas as pd
 
 from app.schemas import BreakEvenOverrides, FieldFindings, LngLat, UserProfile
@@ -22,6 +24,10 @@ FEASIBILITY_THRESHOLD_PCT = 75
 PEER_COUNT = 12
 GISTARU_URL = "https://gistaru.atrbpn.go.id/rdtrinteraktif/"
 PAYBACK_MONTHS = 18
+# The catalogue's rents were set for Surabaya; elsewhere they are scaled by the ratio of minimum wages, the only
+# open number that says how much cheaper a city is.
+REFERENCE_UMK_IDR = 5_288_796  # Kota Surabaya 2026, configs/regions/surabaya.yaml
+RENT_STEP_IDR = 250_000
 OPEN_DAYS = 30
 MIN_GAP = 0.25
 
@@ -91,12 +97,59 @@ ANCHOR_TYPES = (
 )
 
 
-def fmt_idr(value: float) -> str:
+# Names for sentences written in Indonesian; the app's own labels live in frontend/src/lib/i18n.ts.
+BUSINESS_NAMES_ID = {
+    "laundry": "laundry kiloan",
+    "pharmacy": "apotek",
+    "coffee_shop": "kedai kopi",
+    "eatery": "warung makan",
+    "bakery": "toko roti dan kue",
+    "grocery": "toko kelontong",
+    "barbershop": "pangkas rambut",
+    "print_copy": "fotokopi dan print",
+    "moto_repair": "bengkel motor",
+    "phone_counter": "konter HP",
+    "beauty_salon": "salon kecantikan",
+    "vehicle_wash": "cuci kendaraan",
+    "tutoring": "bimbel",
+    "pet_shop": "pet shop",
+    "building_supply": "toko bangunan",
+    "digital_printing": "percetakan digital",
+}
+
+
+def business_label(business_id: str, name: str, is_id: bool) -> str:
+    return BUSINESS_NAMES_ID.get(business_id, name.lower()) if is_id else name.lower()
+
+
+def fmt_idr(value: float, language: str = "en") -> str:
+    """`IDR 2.5M` in English, `Rp2,5 juta` in Indonesian: the way the app itself prints money."""
+    if language == "id":
+        size = abs(value)
+        sign = "-" if value < 0 else ""
+        if size >= 1e9:
+            return f"{sign}Rp{f'{size / 1e9:.2f}'.rstrip('0').rstrip('.').replace('.', ',')} miliar"
+        if size >= 1e6:
+            return f"{sign}Rp{f'{size / 1e6:.1f}'.rstrip('0').rstrip('.').replace('.', ',')} juta"
+        return f"{sign}Rp{round(size):,}".replace(",", ".")
     if abs(value) >= 1e9:
         return f"IDR {value / 1e9:.2f}".rstrip("0").rstrip(".") + "B"
     if abs(value) >= 1e6:
         return f"IDR {value / 1e6:.1f}".rstrip("0").rstrip(".") + "M"
     return f"IDR {round(value):,}"
+
+
+def idr_formatter(is_id: bool) -> Callable[[float], str]:
+    return lambda value: fmt_idr(value, "id" if is_id else "en")
+
+
+_ENGLISH_NUMBER = re.compile(r"(?<![\w.,/])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\w/])|(?<![\w.,/])\d+\.\d+(?![\w./])")
+
+
+def id_numbers(text: str) -> str:
+    """Python writes `1,090` and `11.6`; Indonesian text reads `1.090` and `11,6`."""
+    swap = {",": ".", ".": ","}
+    return _ENGLISH_NUMBER.sub(lambda m: "".join(swap.get(ch, ch) for ch in m.group(0)), text)
 
 
 def fmt_signed(value: float, digits: int = 1) -> str:
@@ -118,9 +171,10 @@ def ranking_basis(profile: UserProfile) -> str:
 
 def ranking_info(basis: str, mode: str) -> dict:
     """What orders the result list, for the list header and the narrator."""
+    index = "opportunity index (headroom, demand, payback, capital fit, confidence)"
     what = {
-        "find_location": "gap",
-        "recommend": "opportunity index (headroom, demand, payback, capital fit, confidence)",
+        "find_location": index,
+        "recommend": f"fit with your profile, then {index}",
     }.get(mode, "share of expected supply missing")
     qualifier = {"mean": "", "median": " · median of similar areas", "conservative": " · low end of similar areas"}
     return {"basis": basis, "label": f"ranked by {what}{qualifier[basis]}", "note": BASIS_NOTE[basis]}
@@ -165,14 +219,49 @@ def frame_gap(frame: pd.DataFrame, basis: str) -> pd.Series:
     return frame[column] - frame["existing_count"]
 
 
+def monthly_costs(d: dict) -> float:
+    """Every fixed cost of one month: rent, paid staff, utilities and the owner's own income target."""
+    return (
+        d["monthly_rent_idr"]
+        + (d.get("staff_monthly_idr") or 0)
+        + d["other_monthly_costs_idr"]
+        + (d.get("owner_income_idr") or 0)
+    )
+
+
+def cost_inputs(region: RegionData, bt: dict, profile: UserProfile) -> dict:
+    """Rent, staff and other monthly costs one business starts from in this region, with their sources.
+
+    The person's own words win: premises they own mean no rent anywhere in the app, and a rent they stated
+    replaces the assumption. Everything that shows or uses a cost reads it from here."""
+    money = bt["money"]
+    umk = float(region.labor.get("umk_idr") or REFERENCE_UMK_IDR)
+    staff = money.get("staff") or {}
+    if "owns_space" in profile.assets:
+        rent, rent_source = 0.0, "your own premises"
+    elif profile.monthly_rent_idr is not None:
+        rent, rent_source = float(profile.monthly_rent_idr), "your rent"
+    else:
+        scaled = money["monthly_rent_idr"] * umk / REFERENCE_UMK_IDR
+        rent, rent_source = float(round(scaled / RENT_STEP_IDR) * RENT_STEP_IDR), "assumption"
+    count = int(staff.get("count") or 0)
+    return {
+        "monthly_rent_idr": rent,
+        "rent_source": rent_source,
+        "staff_monthly_idr": float(round(count * umk / 10_000) * 10_000),
+        "staff_count": count,
+        "staff_role": staff.get("role"),
+        "staff_source": f"minimum wage {region.labor['year']}" if count and region.labor.get("year") else "assumption",
+        "other_monthly_costs_idr": money["other_monthly_costs_idr"],
+    }
+
+
 def required_customers_per_day(d: dict) -> float:
     """Reverse break-even. The owner's income target (if any) is a monthly cost like rent: a business that only
     pays back its capital but pays its owner nothing is not a livelihood."""
     monthly_target = (
         d["initial_capital_idr"] / d["payback_months"]
-        + d["monthly_rent_idr"]
-        + d["other_monthly_costs_idr"]
-        + (d.get("owner_income_idr") or 0)
+        + monthly_costs(d)
     )
     profit_per_customer = d["avg_ticket_idr"] * (d["gross_margin_pct"] / 100)
     return monthly_target / (profit_per_customer * d["open_days_per_month"])
@@ -263,6 +352,41 @@ def user_fit(bt: dict, profile: UserProfile, budget_idr: float) -> dict:
         "reasons": reasons,
         "basis": "profile" if profile_given else "budget",
     }
+
+
+def demand_score(percentile: float) -> int:
+    """The one demand number the app shows: how many of the city's areas this one beats, 0–100. The model's own
+    0–100 scale read as a contradiction next to it ("40/100" beside "top 2 %")."""
+    return display_index(min(99.0, float(percentile)))
+
+
+def crowding_density(region: RegionData, business_id: str, residents: float, existing: int) -> dict | None:
+    """Residents per mapped shop here and across the city, or None where either cannot be said."""
+    cache = region.cache.setdefault("city_density", {})
+    if business_id not in cache:
+        mine = region.poi[region.poi["business_id"] == business_id]
+        n = int(mine["in_core"].sum()) if "in_core" in mine else len(mine)
+        cache[business_id] = round(region.city["population"] / n) if n else None
+    if not cache[business_id] or residents <= 0:
+        return None
+    out = {"city_residents_per_business": cache[business_id]}
+    if existing > 0:
+        out["residents_per_business"] = round(residents / existing)
+    return out
+
+
+def rent_landmark(region: RegionData, cell: str) -> str | None:
+    """The largest named mall, else office, within 1 km and inside the city: the one rent advice may name."""
+    inside = region.cells.index
+    found = [
+        a for c in h3.grid_disk(cell, ANCHOR_RING) if c in inside for a in region.anchors_by_cell.get(c, [])
+        if isinstance(a[1], str) and a[1].strip()
+    ]
+    for kind in ("mall", "office"):
+        named = [a for a in found if a[0] == kind]
+        if named:
+            return max(named, key=lambda a: a[2])[1]
+    return None
 
 
 def count_in_catchment(region: RegionData, cls: str, cell: str, k: int) -> int:
@@ -462,6 +586,18 @@ def near_anchor_within(region: RegionData, kind: str | None) -> Callable[[float,
     return lambda lat, lng: h3.latlng_to_cell(float(lat), float(lng), res) in cells
 
 
+def near_any(places: list[LngLat], max_km: float) -> Callable[[float, float], bool]:
+    """A location filter for spots within `max_km` of any of the places ("Gubeng atau Ngagel")."""
+    return lambda lat, lng: any(haversine_km(lat, lng, p[1], p[0]) <= max_km for p in places)
+
+
+def keep_within(frame: pd.DataFrame, within: Callable[[float, float], bool]) -> pd.DataFrame:
+    """The rows inside a location filter. The mask is a typed array on purpose: an empty Python list selects no
+    *columns*, so a search with no candidates left used to crash instead of answering "nothing here"."""
+    mask = np.fromiter((within(lat, lng) for lat, lng in zip(frame["lat"], frame["lon"], strict=True)), dtype=bool)
+    return frame[mask]
+
+
 def all_within(*checks: Callable[[float, float], bool] | None) -> Callable[[float, float], bool] | None:
     """Every given location filter at once; None when none is set."""
     active = [c for c in checks if c is not None]
@@ -532,8 +668,9 @@ def build_item(
     if bt is None or frame is None or cell not in frame.index:
         return None
     row = frame.loc[cell]
-    # Own premises are at the home pin: only there does the break-even drop the rent.
-    rent_free = "owns_space" in profile.assets and cell == home_cell(region, home)
+    costs = cost_inputs(region, bt, profile)
+    rent_free = costs["rent_source"] == "your own premises"
+    away_from_home = rent_free and home is not None and cell != home_cell(region, home)
     radius = bt["catchment_m"]["initial"]
     k = ring_for_radius(radius)
     short = bt["short_name"].lower()
@@ -574,8 +711,13 @@ def build_item(
         youth = cell_ctx["youth_15_24_500m"] / max(cell_ctx["residents_500m"], 1)
         if youth > 0.2:
             risks.append("Demand follows the academic calendar — expect quieter weeks during semester breaks.")
-    if (near["mall"] or near["office"]) and not rent_free:
-        place = (near["mall"] or near["office"])[0]
+    if away_from_home:
+        would_be = cost_inputs(region, bt, profile.model_copy(update={"assets": []}))["monthly_rent_idr"]
+        risks.append(
+            f"The maths assumes no rent because you own your premises, but this spot is not at your pin: renting "
+            f"here would add about {fmt_idr(would_be)} a month."
+        )
+    if not rent_free and (place := rent_landmark(region, cell)):
         risks.append(f"Rent near {place} often runs above the default assumption — adjust the rent slider.")
     if row["confidence_level"] == "low":
         risks.append("Data confidence is low here: treat the gap as a lead to verify, not a finding.")
@@ -600,9 +742,10 @@ def build_item(
     cap_min, cap_max = bt["capital_idr"]["min"], bt["capital_idr"]["max"]
     capital = min(max(budget_idr, cap_min), cap_max) if budget_idr > 0 else cap_min
     money = bt["money"]
+    demand = demand_score(row["feasibility_percentile"])
     scores = {
-        "feasibility": round(float(row["feasibility"])),
-        "feasibility_percentile": round(float(row["feasibility_percentile"])),
+        "feasibility": demand,
+        "feasibility_percentile": demand,
         "expected_count": round(float(row["expected_count"]), 2),
         "existing_count": existing,
         "gap": round(float(row["gap"]), 2),
@@ -610,21 +753,27 @@ def build_item(
     spread = peer_spread(row, float(row["existing_count"]))
     if spread:  # optional in the contract: omitted, never null
         scores["peer_spread"] = spread
+    if crowding := crowding_density(region, business_id, residents, existing):
+        scores["density"] = crowding
 
     break_even = {
         "catchment_population": residents,
         "initial_capital_idr": capital,
-        "monthly_rent_idr": 0 if rent_free else money["monthly_rent_idr"],
-        "other_monthly_costs_idr": money["other_monthly_costs_idr"],
+        "monthly_rent_idr": costs["monthly_rent_idr"],
+        "staff_monthly_idr": costs["staff_monthly_idr"],
+        "staff_count": costs["staff_count"],
+        **({"staff_role": costs["staff_role"]} if costs["staff_role"] else {}),
+        "other_monthly_costs_idr": costs["other_monthly_costs_idr"],
         "avg_ticket_idr": money["avg_ticket_idr"],
         "gross_margin_pct": money["gross_margin_pct"],
         "payback_months": profile.payback_months or PAYBACK_MONTHS,
         "open_days_per_month": OPEN_DAYS,
         "owner_income_idr": profile.income_target_idr or 0,
         "assumptions_meta": {
-            "catchment_population": "Meta HRSL 2020, BPS-calibrated",
+            "catchment_population": f"Meta HRSL, scaled to BPS {region.city.get('population_year', 2020)}",
             "initial_capital_idr": "your budget" if budget_idr > 0 else "assumption",
-            "monthly_rent_idr": "your own premises" if rent_free else "assumption",
+            "monthly_rent_idr": costs["rent_source"],
+            "staff_monthly_idr": costs["staff_source"],
             "other_monthly_costs_idr": "assumption",
             "avg_ticket_idr": "assumption",
             "gross_margin_pct": "assumption",
@@ -635,7 +784,7 @@ def build_item(
     }
     fit = user_fit(bt, profile, budget_idr)
     if rent_free:
-        fit["reasons"].append("Opens in your own premises at your home pin, so the break-even assumes no rent.")
+        fit["reasons"].append("You own your premises, so the break-even assumes no rent.")
     if profile.income_target_idr:
         per_day = math.ceil(required_customers_per_day(break_even))
         fit["reasons"].append(
@@ -707,7 +856,7 @@ def top_cells(
 ) -> list[str]:
     cand = candidates(region, business_id, basis)
     if within:
-        cand = cand[[within(lat, lng) for lat, lng in zip(cand["lat"], cand["lon"], strict=True)]]
+        cand = keep_within(cand, within)
     picked: list[tuple[str, float, float]] = []
     for cell, r in cand.sort_values("_rank_gap", ascending=False).iterrows():
         if len(picked) >= limit:
@@ -825,14 +974,16 @@ def demand_value(feasibility_percentile: float) -> float:
     return round(min(1.0, max(0.0, (float(feasibility_percentile) - 50.0) / 50.0)), 3)
 
 
-def _default_break_even(bt: dict, budget_idr: float, profile: UserProfile) -> dict:
-    """Break-even inputs build_item uses for a rented cell, without the cell (residents are added per cell)."""
+def _default_break_even(region: RegionData, bt: dict, budget_idr: float, profile: UserProfile) -> dict:
+    """Break-even inputs build_item uses, without the cell (residents are added per cell)."""
     cap_min, cap_max = bt["capital_idr"]["min"], bt["capital_idr"]["max"]
     money = bt["money"]
+    costs = cost_inputs(region, bt, profile)
     return {
         "initial_capital_idr": min(max(budget_idr, cap_min), cap_max) if budget_idr > 0 else cap_min,
-        "monthly_rent_idr": money["monthly_rent_idr"],
-        "other_monthly_costs_idr": money["other_monthly_costs_idr"],
+        "monthly_rent_idr": costs["monthly_rent_idr"],
+        "staff_monthly_idr": costs["staff_monthly_idr"],
+        "other_monthly_costs_idr": costs["other_monthly_costs_idr"],
         "avg_ticket_idr": money["avg_ticket_idr"],
         "gross_margin_pct": money["gross_margin_pct"],
         "payback_months": profile.payback_months or PAYBACK_MONTHS,
@@ -862,7 +1013,7 @@ def opportunity_frame(
         0, 1
     )
     demand = ((cand["feasibility_percentile"] - 50.0) / 50.0).clip(0, 1)
-    per_day = required_customers_per_day(_default_break_even(bt, budget_idr, profile))
+    per_day = required_customers_per_day(_default_break_even(region, bt, budget_idr, profile))
     residents = cand["catchment_residents"].astype(float)
     payback = (1.0 / (1.0 + (per_day / residents.where(residents > 0) * 100) / PAYBACK_HALF_SHARE_PCT)).fillna(
         NO_RESIDENTS_PAYBACK
@@ -896,8 +1047,8 @@ def top_cells_by_opportunity(
 ) -> list[str]:
     """Best cells of one business type on the opportunity index, at least `min_sep_km` apart."""
     cand = opportunity_frame(region, business_id, budget_idr, profile, basis)
-    if within and not cand.empty:
-        cand = cand[[within(lat, lng) for lat, lng in zip(cand["lat"], cand["lon"], strict=True)]]
+    if within:
+        cand = keep_within(cand, within)
     picked: list[tuple[str, float, float]] = []
     for cell, r in cand.sort_values(["opportunity", "_rank_gap"], ascending=False).iterrows():
         if len(picked) >= limit:
@@ -909,15 +1060,23 @@ def top_cells_by_opportunity(
 
 
 def opportunity_for_item(
-    region: RegionData, item: dict, budget_idr: float, profile: UserProfile, basis: str = "mean"
+    region: RegionData,
+    item: dict,
+    budget_idr: float,
+    profile: UserProfile,
+    basis: str = "mean",
+    break_even: dict | None = None,
+    existing: int | None = None,
 ) -> dict:
-    """The index for one built item, from the same numbers the item shows (own premises included)."""
+    """The index for one built item, from the same numbers the item shows (own premises included). `break_even`
+    and `existing` replace the item's own inputs after the person changed a cost or counted rivals on foot."""
     bt = region.business_types[item["business_id"]]
     coverage = type_coverage(region, item["business_id"])
     wealth = _wealth_percentile(region).get(item["h3_index"])
-    d = item["break_even_defaults"]
+    d = break_even or item["break_even_defaults"]
+    moved = 0 if existing is None else existing - int(item["scores"]["existing_count"])
     parts = {
-        "headroom": headroom_value(ranked_gap(item, basis), ranked_expected(item, basis), coverage),
+        "headroom": headroom_value(ranked_gap(item, basis) - moved, ranked_expected(item, basis), coverage),
         "demand": demand_value(item["scores"]["feasibility_percentile"]),
         "payback": payback_realism(required_customers_per_day(d), d["catchment_population"]),
         "capital_fit": capital_fit(bt, budget_idr, profile),
@@ -1001,7 +1160,7 @@ def saturated(region: RegionData, within: Callable[[float, float], bool] | None 
     for bid, frame in region.scores.items():
         f = frame
         if within:
-            f = f[[within(lat, lng) for lat, lng in zip(f["lat"], f["lon"], strict=True)]]
+            f = keep_within(f, within)
         if f.empty:
             continue
         cell = (f["gap"] / f["expected_count"].clip(lower=1.0)).idxmin()
@@ -1052,6 +1211,18 @@ def mark_same_name(avoid: list[dict], recommendations: list[dict]) -> None:
 
 
 # ------------------------------------------------------------------ Ground-truth calibration & field survey
+OVERRIDE_KEYS = (
+    "initial_capital_idr",
+    "monthly_rent_idr",
+    "staff_monthly_idr",
+    "other_monthly_costs_idr",
+    "avg_ticket_idr",
+    "gross_margin_pct",
+    "payback_months",
+    "owner_income_idr",
+)
+
+
 def apply_break_even_overrides(
     defaults: dict,
     overrides: BreakEvenOverrides | dict | None = None,
@@ -1061,7 +1232,7 @@ def apply_break_even_overrides(
     out = dict(defaults)
     meta = dict(defaults.get("assumptions_meta", {}))
     ov = overrides.model_dump(exclude_none=True) if isinstance(overrides, BreakEvenOverrides) else (overrides or {})
-    for key in ("monthly_rent_idr", "avg_ticket_idr", "gross_margin_pct", "payback_months", "owner_income_idr"):
+    for key in OVERRIDE_KEYS:
         val = ov.get(key)
         if val is not None:
             out[key] = float(val)
@@ -1167,14 +1338,26 @@ def build_field_context(
             }
         )
 
-    checklist.append(
-        {
-            "id": "verify-actual-rent",
-            "category": "rent",
-            "title": f"Ask 2–3 nearby kiosks/ruko for actual monthly rent (model assumes {rent_str})",
-            "detail": "Confirm deposit terms (annual vs. monthly), electricity/water access, and renovation costs.",
-        }
-    )
+    own_premises = item["break_even_defaults"]["monthly_rent_idr"] == 0
+    if own_premises:
+        # Nobody asks a landlord about their own shop; what can still stop them is the building itself.
+        checklist.append(
+            {
+                "id": "check-own-premises",
+                "category": "rent",
+                "title": "Check that your own place is ready for this business",
+                "detail": "Electricity capacity, water and drainage, motorbike parking, and permission from the owner or neighbors.",
+            }
+        )
+    else:
+        checklist.append(
+            {
+                "id": "verify-actual-rent",
+                "category": "rent",
+                "title": f"Ask 2–3 nearby kiosks/ruko for actual monthly rent (model assumes {rent_str})",
+                "detail": "Confirm deposit terms (annual vs. monthly), electricity/water access, and renovation costs.",
+            }
+        )
     checklist.append(
         {
             "id": "verify-gistaru-zoning",
@@ -1182,7 +1365,7 @@ def build_field_context(
             "title": f"Verify RDTR zoning for KBLI {item['permit']['kbli_code']} on GISTARU",
             "detail": (
                 "Digital RDTR could not be verified automatically. "
-                "Confirm commercial/mixed-use zoning before signing a lease."
+                f"Confirm commercial/mixed-use zoning before {'you spend on the fit-out' if own_premises else 'signing a lease'}."
             ),
             "action_url": item["permit"]["gistaru_url"],
         }
@@ -1262,9 +1445,11 @@ def calibrate_spot(
     defaults = item["break_even_defaults"]
     effective_be = apply_break_even_overrides(defaults, overrides, findings.actual_monthly_rent_idr)
     raw_per_day = math.ceil(required_customers_per_day(defaults))
-    adj_per_day = math.ceil(required_customers_per_day(effective_be))
+    adj_required = required_customers_per_day(effective_be)
+    adj_per_day = math.ceil(adj_required)
     pop = int(round(effective_be["catchment_population"]))
-    adj_share = round(adj_per_day / pop * 100, 2) if pop > 0 else None
+    # Same basis as the finance tab and the plan (before rounding up), so one spot has one share everywhere.
+    adj_share = round(adj_required / pop * 100, 2) if pop > 0 else None
 
     reasons: list[str] = []
     blockers = 0
@@ -1291,61 +1476,66 @@ def calibrate_spot(
             else "RDTR zoning on GISTARU has not been confirmed yet."
         )
 
-    raw_g_s, adj_g_s = fmt_signed(raw_ranked), fmt_signed(adjusted_ranked)
+    # Said as a count next to the person's own count, like frontend/src/lib/calibration.ts.
+    typical = f"{ranked_expected(item, basis):.1f}"
     if extra > 0 or closed_count > 0:
         if adjusted_ranked <= 0:
             blockers += 1
             reasons.append(
-                f"Setelah temuan lapangan ({adjusted_existing} pesaing aktif vs {raw_existing} di peta), "
-                f"celah turun dari {raw_g_s} menjadi {adj_g_s} — pasar sudah terpenuhi."
+                f"Kamu menghitung {adjusted_existing} pesaing aktif (di peta {raw_existing}), sedangkan area mirip "
+                f"punya sekitar {typical}. Di sini pasarnya sudah terisi."
                 if language == "id"
-                else f"With field count ({adjusted_existing} active rivals vs {raw_existing} mapped), "
-                f"the gap shifts from {raw_g_s} to {adj_g_s} — supply now meets or exceeds peer areas."
+                else f"You counted {adjusted_existing} active rivals ({raw_existing} on the map); similar areas have "
+                f"about {typical}. The market here is already served."
             )
         elif adjusted_ranked < 0.75:
             cautions += 1
             reasons.append(
-                f"Setelah koreksi lapangan ({adjusted_existing} pesaing aktif), "
-                f"celah menyempit dari {raw_g_s} menjadi {adj_g_s} (margin tipis)."
+                f"Kamu menghitung {adjusted_existing} pesaing aktif (di peta {raw_existing}), hampir sama dengan "
+                f"area mirip (sekitar {typical}). Bedanya tipis."
                 if language == "id"
-                else f"After field adjustments ({adjusted_existing} active rivals), "
-                f"the gap narrows from {raw_g_s} to {adj_g_s} (thin margin)."
+                else f"You counted {adjusted_existing} active rivals ({raw_existing} on the map), close to what "
+                f"similar areas have (about {typical}). The margin is thin."
             )
         else:
             reasons.append(
-                f"Dengan {adjusted_existing} pesaing aktif di lapangan, celah masih terbuka sebesar "
-                f"{adj_g_s} dibanding area pembanding."
+                f"Dengan {adjusted_existing} pesaing aktif, tempat ini masih lebih longgar daripada area mirip "
+                f"(sekitar {typical})."
                 if language == "id"
-                else f"With {adjusted_existing} active rivals on the ground, an open gap of {adj_g_s} "
-                "still holds against similar areas."
+                else f"With {adjusted_existing} active rivals, this spot still has fewer than similar areas "
+                f"(about {typical})."
             )
     elif adjusted_ranked <= 0:
         blockers += 1
         reasons.append(
-            f"Celah pasokan saat ini {adj_g_s} (sudah di atas atau sama dengan rata-rata area mirip)."
+            f"Sudah ada {adjusted_existing} pesaing, sama atau lebih banyak daripada area mirip (sekitar {typical})."
             if language == "id"
-            else f"Current supply gap is {adj_g_s} (at or above similar areas)."
+            else f"{adjusted_existing} rivals are already here, as many as similar areas or more (about {typical})."
         )
     elif adjusted_ranked < 0.75:
         cautions += 1
         reasons.append(
-            f"Celah awal {adj_g_s} cukup tipis — 1 pesaing rumahan tak terdata bisa langsung menutupnya."
+            f"Bedanya dengan area mirip tipis ({adjusted_existing} di sini, sekitar {typical} di sana): satu pesaing "
+            "rumahan yang belum tercatat sudah menutupnya."
             if language == "id"
-            else f"Initial gap of {adj_g_s} is thin — even 1 unmapped local rival could close it."
+            else f"The difference with similar areas is thin ({adjusted_existing} here, about {typical} there): one "
+            "unmapped rival would close it."
         )
 
     rent_changed = effective_be["monthly_rent_idr"] != defaults["monthly_rent_idr"]
-    eff_rent_s = fmt_idr(effective_be["monthly_rent_idr"])
+    eff_rent_s = fmt_idr(effective_be["monthly_rent_idr"], "id" if language == "id" else "en")
     if rent_changed or adj_per_day != raw_per_day:
         share_id = f" ({adj_share:.2f}% dari {pop:,} penduduk sekitar)." if adj_share is not None else "."
         share_en = f" ({adj_share:.2f}% of {pop:,} nearby residents)." if adj_share is not None else "."
-        reasons.append(
-            f"Dengan sewa {eff_rent_s}/bln, target balik modal berubah dari {raw_per_day} "
-            f"menjadi {adj_per_day} pelanggan/hari{share_id}"
-            if language == "id"
-            else f"At {eff_rent_s}/mo rent, break-even shifts from {raw_per_day} "
-            f"to {adj_per_day} customers/day{share_en}"
-        )
+        if language == "id":
+            # Only the rent gets the blame for a change the rent made.
+            lead = f"Dengan sewa {eff_rent_s}/bln" if rent_changed else "Dengan angka yang kamu ubah"
+            move = f"berubah dari {raw_per_day} menjadi" if adj_per_day != raw_per_day else "tetap"
+            reasons.append(f"{lead}, target balik modal {move} {adj_per_day} pelanggan/hari{share_id}")
+        else:
+            lead = f"At {eff_rent_s}/mo rent" if rent_changed else "With the figures you changed"
+            move = f"shifts from {raw_per_day} to" if adj_per_day != raw_per_day else "stays at"
+            reasons.append(f"{lead}, break-even {move} {adj_per_day} customers/day{share_en}")
 
     rad_i = int(item["catchment_radius_m"])
     if adj_share is not None and adj_share > 4.0:
@@ -1383,10 +1573,11 @@ def calibrate_spot(
     if lang_key == "id":
         pop_part = f" ({adj_share:.2f}% dari {pop:,} penduduk)." if adj_share is not None else "."
         synth_text = (
-            f"Hasil kalibrasi lapangan untuk {item['business_name']} di {item['area_name']}: {label}. "
+            f"Hasil survei lapangan untuk {business_label(business_id, item['business_name'], True)} di "
+            f"{item['area_name']}: {label}. "
             f"Dengan {adjusted_existing} pesaing aktif "
             f"(awal {raw_existing} di peta, +{extra} rumahan, −{closed_count} tutup) "
-            f"dibanding angka wajar {expected:.1f}, celah terkoreksi menjadi {adj_g_s}. "
+            f"sedangkan area mirip punya sekitar {typical}. "
             f"Dengan sewa {eff_rent_s}/bulan, usaha ini butuh sekitar {adj_per_day} pelanggan/hari{pop_part}"
         )
     else:
@@ -1395,9 +1586,13 @@ def calibrate_spot(
             f"Field calibration for {item['business_name']} in {item['area_name']}: {label}. "
             f"With {adjusted_existing} active competitors "
             f"({raw_existing} mapped, +{extra} unmapped, −{closed_count} closed) "
-            f"against {expected:.1f} expected in similar areas, the adjusted gap is {adj_g_s}. "
+            f"where similar areas have about {typical}. "
             f"At {eff_rent_s}/month rent, this requires about {adj_per_day} customers/day{pop_part}"
         )
+
+    if lang_key == "id":
+        reasons = [id_numbers(r) for r in reasons]
+        synth_text = id_numbers(synth_text)
 
     return {
         "h3_index": cell,
@@ -1418,6 +1613,10 @@ def calibrate_spot(
         "effective_rent_idr": float(effective_be["monthly_rent_idr"]),
         "raw_customers_per_day": raw_per_day,
         "adjusted_customers_per_day": adj_per_day,
+        "raw_opportunity_score": opportunity_for_item(region, item, budget_idr, profile, basis)["score"],
+        "adjusted_opportunity_score": opportunity_for_item(
+            region, item, budget_idr, profile, basis, break_even=effective_be, existing=adjusted_existing
+        )["score"],
         "catchment_population": pop,
         "adjusted_share_pct": adj_share,
         "zoning_check": findings.zoning_check,
@@ -1503,35 +1702,37 @@ def inspect_area_by_name(
                 else None
             )
             reasons: list[str] = []
+            reasons_id: list[str] = []
             if not bool(row["eligible"]):
-                feas_i = round(float(row["feasibility"]))
-                pct_i = round(float(row["feasibility_percentile"]))
                 reasons.append(
-                    f"Feasibility is {feas_i}/100 (percentile {pct_i}% — below the "
-                    f"top-quartile {FEASIBILITY_THRESHOLD_PCT}% cutoff)."
+                    f"The demand score is {demand_score(row['feasibility_percentile'])}/100, below the "
+                    f"{FEASIBILITY_THRESHOLD_PCT} a spot needs to be recommended."
                 )
+                reasons_id.append(f"Skornya di bawah {FEASIBILITY_THRESHOLD_PCT}, batas minimal rekomendasi.")
             if g <= MIN_GAP:
                 ex_i = int(round(row["existing_count"]))
                 exp_f = float(row["expected_count"])
-                reasons.append(
-                    f"Supply gap is {fmt_signed(g)} ({ex_i} existing vs {exp_f:.1f} expected) "
-                    "— already near or above peer areas."
-                )
+                reasons.append(f"With {ex_i} shops against about {exp_f:.1f} it is already as full as similar areas.")
+                reasons_id.append("Jumlah pesaingnya sudah hampir sama atau lebih banyak dari area mirip.")
             if dist_home is not None and max_distance_km is not None and dist_home > max_distance_km:
                 reasons.append(
                     f"Distance from your home pin is {dist_home} km, beyond your {max_distance_km} km filter."
                 )
+                reasons_id.append(f"Jaraknya {dist_home} km dari pinmu, di luar batas {max_distance_km} km.")
             if (
                 region.business_types[bid]["pattern"]["initial"] == "clustered"
                 and int(round(row["existing_count"])) < 1
             ):
                 reasons.append("Clustered business type with 0 existing peers mapped here (needs an active cluster).")
+                reasons_id.append("Usaha ini biasanya hidup di kawasan yang sudah ramai, dan di sini belum ada satu pun.")
             if basis == "conservative" and row["confidence_level"] == "low":
                 reasons.append("Excluded by low-risk conservative filter because local data confidence is low.")
+                reasons_id.append("Data di sini tipis, jadi disaring karena kamu pilih risiko rendah.")
             if not reasons:
                 reasons.append(
-                    "Eligible with a positive gap, though other areas in the city score higher on the index."
+                    "It qualifies, but other areas in the city score higher on the index."
                 )
+                reasons_id.append("Sebenarnya lolos, tapi area lain di kota ini indeksnya lebih tinggi.")
 
             best_entry = {
                 "found": True,
@@ -1542,8 +1743,8 @@ def inspect_area_by_name(
                 "centroid": (round(float(row["lon"]), 6), round(float(row["lat"]), 6)),
                 "business_id": bid,
                 "business_name": region.business_types[bid]["name"],
-                "feasibility": round(float(row["feasibility"])),
-                "feasibility_percentile": round(float(row["feasibility_percentile"])),
+                "feasibility": demand_score(row["feasibility_percentile"]),
+                "feasibility_percentile": demand_score(row["feasibility_percentile"]),
                 "eligible": bool(row["eligible"]),
                 "expected_count": round(float(row["expected_count"]), 2),
                 "existing_count": int(round(row["existing_count"])),
@@ -1553,6 +1754,7 @@ def inspect_area_by_name(
                 "confidence_level": str(row["confidence_level"]),
                 "distance_from_home_km": dist_home,
                 "why_status": reasons,
+                "why_status_id": reasons_id,
             }
     return best_entry or {"found": False, "query": area_query, "city": region.city["name"]}
 
@@ -1703,7 +1905,7 @@ def _place_index(region: RegionData) -> list[dict]:
         clean = str(name or "").strip()
         if not clean or clean.lower() == "unnamed":
             return
-        dedupe_key = (clean.lower(), kind)
+        dedupe_key = (clean.lower(), f"{kind}:{subtitle}" if kind == "kelurahan" else kind)
         if dedupe_key in seen:
             return
         seen.add(dedupe_key)
@@ -1742,11 +1944,12 @@ def _place_index(region: RegionData) -> list[dict]:
                 10.0,
             )
     if "kelurahan" in joined.columns:
-        for kel, grp in joined.dropna(subset=["kelurahan"]).groupby("kelurahan"):
-            has_kec = "kecamatan" in grp.columns and pd.notna(grp["kecamatan"].iloc[0])
-            kec_label = str(grp["kecamatan"].iloc[0]) if has_kec else region.city["name"]
+        keys = ["kelurahan"] + (["kecamatan"] if "kecamatan" in joined.columns else [])
+        for names, grp in joined.dropna(subset=keys).groupby(keys):
+            kel = names[0]
+            kec_label = str(names[1]) if len(names) > 1 else region.city["name"]
             add(
-                f"kel:{kel}",
+                f"kel:{kec_label}:{kel}",
                 str(kel),
                 "kelurahan",
                 f"Kelurahan · {kec_label}",
@@ -1760,6 +1963,16 @@ def _place_index(region: RegionData) -> list[dict]:
     # just across it (a campus on the border) marked as outside, and drops the rest.
     inside = set(region.cells.index[region.cells["kecamatan"].notna()]) if "kecamatan" in region.cells else set()
     inside = inside or set(region.cells.index)
+    home_city = region.city["name"].lower().removeprefix("kota ").removeprefix("kabupaten ")
+
+    def bare(text: str) -> str:
+        return " ".join(w for w in text.lower().split() if w != home_city)
+
+    # A place pinned across the border that has the name of one in the city is a wrong pin, not a second place
+    # ("Tunjungan Plaza Surabaya" near Sidoarjo).
+    in_city_names = {
+        bare(a.name) for a in region.anchors.itertuples(index=False) if isinstance(a.name, str) and a.h3_index in inside
+    }
     for a in region.anchors.sort_values("weight", ascending=False).itertuples(index=False):
         name = a.name if isinstance(a.name, str) else ""
         if not name or name.lower() == "unnamed":
@@ -1769,7 +1982,7 @@ def _place_index(region: RegionData) -> list[dict]:
         boost = 11.0 if bool(getattr(a, "on_map", False)) else 6.0
         cell = h3.latlng_to_cell(float(a.lat), float(a.lon), res)
         if cell not in inside:
-            if inside.isdisjoint(h3.grid_disk(cell, SEARCH_BORDER_RINGS)):
+            if inside.isdisjoint(h3.grid_disk(cell, SEARCH_BORDER_RINGS)) or bare(name) in in_city_names:
                 continue
             label = f"{label} · outside {region.city['name']}"
             boost -= SEARCH_OUTSIDE_PENALTY
@@ -1844,19 +2057,10 @@ def search_places(region: RegionData, query: str = "", limit: int = 8) -> list[d
 
 
 # ------------------------------------------------------------------ Service Desert (Gurun Layanan)
-ESSENTIAL_DESERT_TYPES = (
-    "pharmacy",
-    "grocery",
-    "laundry",
-    "moto_repair",
-    "bakery",
-    "barbershop",
-    "print_copy",
-    "phone_counter",
-    "beauty_salon",
-    "vehicle_wash",
-    "tutoring",
-)
+# What a neighbourhood misses when it is not there. Salons, tutoring or phone counters can still be scanned one by
+# one, but "all essential services" must not answer with them.
+ESSENTIAL_DESERT_TYPES = ("pharmacy", "grocery", "laundry", "moto_repair", "barbershop")
+DESERT_MIN_DEMAND = 50.0  # city percentile: an empty area with little demand is quiet, not underserved
 DESERT_MIN_RESIDENTS = 1200
 
 
@@ -1882,9 +2086,13 @@ def service_desert_cells(
     frame = region.scores.get(business_id)
     if frame is None:
         return []
-    cand = frame[(frame["existing_count"] == 0) & (frame["expected_count"] >= 0.5)]
+    cand = frame[
+        (frame["existing_count"] == 0)
+        & (frame["expected_count"] >= 0.5)
+        & (frame["feasibility_percentile"] >= DESERT_MIN_DEMAND)
+    ]
     if within:
-        cand = cand[[within(lat, lng) for lat, lng in zip(cand["lat"], cand["lon"], strict=True)]]
+        cand = keep_within(cand, within)
     dense = cand[cand["catchment_residents"] >= min_residents]
     cand = dense if not dense.empty else cand[cand["catchment_residents"] > 0]
     if cand.empty:
@@ -1937,6 +2145,7 @@ def compare_cities(
                 (frame["existing_count"] == 0)
                 & (frame["catchment_residents"] >= DESERT_MIN_RESIDENTS)
                 & (frame["expected_count"] >= 0.5)
+                & (frame["feasibility_percentile"] >= DESERT_MIN_DEMAND)
             )
             desert_cells += int(desert_mask.sum())
             picks = (

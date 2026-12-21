@@ -1,4 +1,6 @@
 import type { BreakEvenInputs } from "./breakEven.ts";
+import { OVERRIDE_KEYS } from "./calibration.ts";
+import { formatDecimal } from "./format.ts";
 import type { BreakEvenOverrides, BusinessPlan, DocumentSectionId, PlanOverrides } from "@/types/citylyst";
 
 /**
@@ -18,16 +20,8 @@ export const DOC_SECTIONS: DocumentSectionId[] = [
   "sources",
 ];
 
-/** Plan inputs a revision may change — the seven keys the backend's plan arithmetic reads. */
-export const PLAN_KEYS = [
-  "initial_capital_idr",
-  "monthly_rent_idr",
-  "other_monthly_costs_idr",
-  "avg_ticket_idr",
-  "gross_margin_pct",
-  "payback_months",
-  "owner_income_idr",
-] as const satisfies readonly (keyof PlanOverrides)[];
+/** Plan inputs a revision may change: the same keys the sliders and the survey use. */
+export const PLAN_KEYS = OVERRIDE_KEYS;
 
 export type SectionMap = Record<DocumentSectionId, boolean>;
 
@@ -80,7 +74,7 @@ export function planOverridesFrom(
   fieldRentIdr?: number | null,
 ): PlanOverrides {
   const out: PlanOverrides = {};
-  for (const key of ["monthly_rent_idr", "avg_ticket_idr", "gross_margin_pct", "payback_months", "owner_income_idr"] as const) {
+  for (const key of PLAN_KEYS) {
     const v = sliders?.[key];
     if (typeof v === "number" && Number.isFinite(v)) out[key] = v;
   }
@@ -126,6 +120,7 @@ export function overridesFromPlan(plan: BusinessPlan): PlanOverrides {
   const values: Record<(typeof PLAN_KEYS)[number], number> = {
     initial_capital_idr: plan.capital.total_idr,
     monthly_rent_idr: plan.monthly_costs.rent_idr,
+    staff_monthly_idr: plan.monthly_costs.staff_idr ?? 0,
     other_monthly_costs_idr: plan.monthly_costs.other_idr,
     owner_income_idr: plan.monthly_costs.owner_income_idr,
     avg_ticket_idr: plan.unit_economics.avg_ticket_idr,
@@ -142,7 +137,8 @@ export function overridesFromPlan(plan: BusinessPlan): PlanOverrides {
 /** Payback months for display: a horizon past five years reads as "> 60", not "960". */
 export function paybackLabel(months: number | null, unit: string): string {
   if (months === null || !Number.isFinite(months)) return "—";
-  return months > 60 ? `> 60 ${unit}` : `${months} ${unit}`;
+  if (months > 60) return `> 60 ${unit}`;
+  return `${Number.isInteger(months) ? months : formatDecimal(months)} ${unit}`;
 }
 
 const CITY_PREFIX = /^(kota|kabupaten|kab\.?|city of)\s+/i;
@@ -166,8 +162,20 @@ export function asciiSlug(text: string): string {
  * The print/PDF file name: `Business-Plan-Laundry-Lumajang` when the document carries the plan figures,
  * `Business-Analysis-…` when it is the location analysis alone. Browsers use the page title as the PDF name.
  */
-export function documentFileName(opts: { isPlan: boolean; businessName: string; cityLabel: string }): string {
-  const kind = opts.isPlan ? "Business-Plan" : "Business-Analysis";
+export function documentFileName(opts: {
+  isPlan: boolean;
+  businessName: string;
+  cityLabel: string;
+  locale?: "en" | "id";
+}): string {
+  const kind =
+    opts.locale === "id"
+      ? opts.isPlan
+        ? "Rencana-Bisnis"
+        : "Analisis-Lokasi"
+      : opts.isPlan
+        ? "Business-Plan"
+        : "Business-Analysis";
   const parts = [kind, asciiSlug(opts.businessName), asciiSlug(opts.cityLabel)].filter(Boolean);
   return parts.join("-");
 }

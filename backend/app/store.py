@@ -12,7 +12,7 @@ import pandas as pd
 
 from app.artifacts import ensure_artifacts
 from app.config import get_settings
-from pipeline.config import BACKEND_DIR, load_business_types
+from pipeline.config import BACKEND_DIR, load_business_types, load_region
 
 
 @dataclass
@@ -30,6 +30,8 @@ class RegionData:
     poi_counts: dict[str, dict[str, int]] = field(default_factory=dict)
     # h3_index → anchor rows in that cell (every anchor, same set the features counted)
     anchors_by_cell: dict[str, list[tuple]] = field(default_factory=dict)
+    # Minimum wage of the region ({umk_idr, year, source}) and the pilot city's, for the cost assumptions.
+    labor: dict = field(default_factory=dict)
     # Derived values the engine computes once per region (type coverage, wealth percentiles, featured areas).
     cache: dict = field(default_factory=dict, repr=False, compare=False)
 
@@ -79,6 +81,7 @@ def _load_region(api_dir: Path) -> RegionData:
         business_types=types,
         poi_counts=dict(counts),
         anchors_by_cell=dict(by_cell),
+        labor=load_region(city["id"]).labor,
     )
 
 

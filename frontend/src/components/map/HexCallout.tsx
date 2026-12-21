@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { Marker } from "react-map-gl/maplibre";
 import { cx } from "@/components/blueprint/primitives";
-import { formatDecimal, formatSigned } from "@/lib/format";
+import { formatTypical } from "@/lib/format";
+import { roomLabel, type RoomLevel } from "@/lib/ranking";
 import { useI18n } from "@/lib/useI18n";
 import type { LngLat } from "@/types/citylyst";
 import { CALLOUT_H, CALLOUT_W, LEADER_H, LEADER_W } from "./calloutPlacement";
@@ -31,7 +32,7 @@ export function HexCallout({
   title,
   expected,
   existing,
-  gap,
+  room,
   note,
   side = "right",
   rise = "up",
@@ -43,7 +44,7 @@ export function HexCallout({
   title: string;
   expected: number;
   existing: number;
-  gap: number;
+  room: RoomLevel;
   note?: string;
   side?: "left" | "right";
   rise?: "up" | "down";
@@ -55,7 +56,7 @@ export function HexCallout({
 }) {
   const left = side === "left";
   const down = rise === "down";
-  const { bi } = useI18n();
+  const { locale, bi } = useI18n();
   const [revealed, setRevealed] = useState(false);
   useEffect(() => {
     if (hidden || revealed) return;
@@ -113,10 +114,10 @@ export function HexCallout({
             {/* Two lines rather than an ellipsis: "#1 · TOKO KELONTONG (GROCERY)" loses the word that explains it. */}
             <p className="mono-label line-clamp-2 break-words text-signal-text">{title}</p>
             <p className="mt-0.5 font-mono text-[11.5px] leading-tight text-ink">
-              {existing} {bi("here", "di sini")} · ~{formatDecimal(expected)} {bi("typical", "area mirip")}
+              {existing} {bi("here", "di sini")} · ~{formatTypical(expected)} {bi("typical", "area mirip")}
             </p>
             <p className="truncate font-mono text-[11.5px] leading-tight text-ink-2">
-              {formatSigned(gap)} {bi("room", "ruang")}
+              {roomLabel(room, locale, true)}
               {note ? ` · ${note}` : ""}
             </p>
           </div>

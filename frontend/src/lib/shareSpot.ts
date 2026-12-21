@@ -1,4 +1,13 @@
-import type { BreakEvenOverrides, CapitalAllocationOverrides, FieldFindings, Locale, ZoningCheck } from "@/types/citylyst";
+import type {
+  Asset,
+  BreakEvenOverrides,
+  CapitalAllocationOverrides,
+  FieldFindings,
+  Locale,
+  RankingBasis,
+  UserProfile,
+  ZoningCheck,
+} from "@/types/citylyst";
 
 export interface ShareSpotPayload {
   v: 1;
@@ -22,6 +31,41 @@ export interface ShareSpotPayload {
   };
   /** Optional capital allocation overrides. */
   alloc?: CapitalAllocationOverrides;
+  /** The sender's profile, so fit, costs and index open the same. Their home pin is never part of a link. */
+  p?: Partial<UserProfile>;
+  /** Which similar-area benchmark the sender's list was ranked on. */
+  rb?: RankingBasis;
+}
+
+const ASSETS: readonly Asset[] = ["owns_space", "owns_motorbike", "owns_car"];
+
+/** The profile fields that change a figure, without the ones left empty. */
+export function compactProfile(profile?: UserProfile | null): Partial<UserProfile> | undefined {
+  if (!profile) return undefined;
+  const out: Partial<UserProfile> = {};
+  if (profile.skills.length) out.skills = profile.skills;
+  if (profile.time) out.time = profile.time;
+  if (profile.risk) out.risk = profile.risk;
+  if (profile.assets?.length) out.assets = profile.assets;
+  if (profile.payback_months) out.payback_months = profile.payback_months;
+  if (profile.income_target_idr) out.income_target_idr = profile.income_target_idr;
+  if (profile.monthly_rent_idr) out.monthly_rent_idr = profile.monthly_rent_idr;
+  return Object.keys(out).length ? out : undefined;
+}
+
+function readProfile(raw: unknown): Partial<UserProfile> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  const months = finitePos(r.payback_months);
+  return compactProfile({
+    skills: Array.isArray(r.skills) ? r.skills.filter((x): x is string => typeof x === "string").slice(0, 10) : [],
+    time: r.time === "full_time" || r.time === "part_time" || r.time === "passive" ? r.time : null,
+    risk: r.risk === "low" || r.risk === "medium" || r.risk === "high" ? r.risk : null,
+    assets: Array.isArray(r.assets) ? ASSETS.filter((a) => (r.assets as unknown[]).includes(a)) : [],
+    payback_months: months !== undefined && months >= 6 && months <= 48 ? Math.round(months) : null,
+    income_target_idr: finitePos(r.income_target_idr) ?? null,
+    monthly_rent_idr: finitePos(r.monthly_rent_idr) ?? null,
+  });
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -126,6 +170,10 @@ export function decodeSharePayload(token: string | null | undefined): ShareSpotP
     const payback = finitePos(r.payback_months);
     if (payback !== undefined && payback <= 120) ov.payback_months = payback;
     if (finiteNonNeg(r.owner_income_idr) !== undefined) ov.owner_income_idr = finiteNonNeg(r.owner_income_idr);
+    if (finiteNonNeg(r.staff_monthly_idr) !== undefined) ov.staff_monthly_idr = finiteNonNeg(r.staff_monthly_idr);
+    if (finiteNonNeg(r.other_monthly_costs_idr) !== undefined) ov.other_monthly_costs_idr = finiteNonNeg(r.other_monthly_costs_idr);
+    const capital = finitePos(r.initial_capital_idr);
+    if (capital !== undefined && capital >= 1e6 && capital <= 5e10) ov.initial_capital_idr = capital;
     if (Object.keys(ov).length > 0) payload.ov = ov;
   }
 
@@ -152,6 +200,10 @@ export function decodeSharePayload(token: string | null | undefined): ShareSpotP
     if (finiteNonNeg(r.initial_stock_idr) !== undefined) alloc.initial_stock_idr = finiteNonNeg(r.initial_stock_idr);
     if (Object.keys(alloc).length > 0) payload.alloc = alloc;
   }
+
+  const profile = readProfile(obj.p);
+  if (profile) payload.p = profile;
+  if (obj.rb === "mean" || obj.rb === "median" || obj.rb === "conservative") payload.rb = obj.rb;
 
   return payload;
 }

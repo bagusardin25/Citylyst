@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ArrowUp, MessageSquare, Sparkles, X } from "lucide-react";
 import { cx } from "@/components/blueprint/primitives";
 import { hasFieldChanges, spotStorageKey } from "@/lib/calibration";
 import { CITIES, CITY_SWITCHING, cityMeta, currentCity, featuredAreaNames } from "@/lib/city";
 import { formatIdr } from "@/lib/format";
 import { useIsDesktop } from "@/lib/hooks";
-import { parseBudgetChange, parseComparePair } from "@/lib/query";
+import { mentionedBudget, parseBudgetChange, parseComparePair } from "@/lib/query";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import { DiscussionThread } from "./DiscussionThread";
@@ -26,6 +26,7 @@ export function FollowUpBar({ variant = "bar" }: { variant?: "bar" | "panel" }) 
   const notice = useWorkspaceStore((s) => s.notice);
   const setNotice = useWorkspaceStore((s) => s.setNotice);
   const setBudget = useWorkspaceStore((s) => s.setBudget);
+  const budgetIdr = useWorkspaceStore((s) => s.budgetIdr);
   const run = useWorkspaceStore((s) => s.run);
   const openCompare = useWorkspaceStore((s) => s.openCompare);
 
@@ -37,9 +38,12 @@ export function FollowUpBar({ variant = "bar" }: { variant?: "bar" | "panel" }) 
   const sendDiscussion = useWorkspaceStore((s) => s.sendDiscussion);
 
   const spotKey = selected ? spotStorageKey(currentCity(), selected.id) : null;
+  const ownsSpace = useWorkspaceStore((s) => s.profile.assets?.includes("owns_space") ?? false);
   const hasField = useWorkspaceStore((s) => (spotKey ? hasFieldChanges(s.fieldFindings[spotKey]) : false));
 
   const [text, setText] = useState("");
+  // An amount in the last question ("kalau modal 5 juta?"): offered as a rerun, never switched to unasked.
+  const [offeredBudget, setOfferedBudget] = useState<number | null>(null);
   const isDesktop = useIsDesktop();
   const { locale, t, bi } = useI18n();
 
@@ -52,6 +56,20 @@ export function FollowUpBar({ variant = "bar" }: { variant?: "bar" | "panel" }) 
   const missingArea = featuredAreaNames(cityId).find((name) => !listed.has(name.toLowerCase()));
   const ready = runStatus === "done" && Boolean(result);
   const busy = runStatus === "running" || discussionStatus === "streaming";
+
+  function rerunWith(budget: number) {
+    setOfferedBudget(null);
+    setBudget(budget);
+    void run({ budget_idr: budget });
+    setNotice(bi(`Budget changed to ${formatIdr(budget)}.`, `Modal diubah menjadi ${formatIdr(budget)}.`));
+  }
+
+  // A confirmation is news for a few seconds; left up, "saved" still showed after the entry was deleted.
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 7000);
+    return () => clearTimeout(timer);
+  }, [notice, setNotice]);
 
   function submit(raw: string) {
     const value = raw.trim();
@@ -79,15 +97,15 @@ export function FollowUpBar({ variant = "bar" }: { variant?: "bar" | "panel" }) 
 
     const budget = parseBudgetChange(value);
     if (budget) {
-      setBudget(budget);
       setText("");
-      void run({ budget_idr: budget });
-      setNotice(bi(`Budget changed to ${formatIdr(budget)}.`, `Modal diubah menjadi ${formatIdr(budget)}.`));
+      rerunWith(budget);
       return;
     }
 
     setText("");
     setNotice(null);
+    const mentioned = mentionedBudget(value);
+    setOfferedBudget(mentioned && Math.abs(mentioned - budgetIdr) >= 1 ? mentioned : null);
     void sendDiscussion(value);
   }
 
@@ -100,7 +118,9 @@ export function FollowUpBar({ variant = "bar" }: { variant?: "bar" | "panel" }) 
     ? [
         hasField
           ? bi("Re-evaluate with my field findings", "Evaluasi ulang dengan hasil surveiku")
-          : bi("What if there are 2 more rivals & higher rent?", "Bagaimana jika ada 2 pesaing lagi & sewa naik?"),
+          : ownsSpace
+            ? bi("What if there are 2 more rivals?", "Bagaimana jika ada 2 pesaing lagi?")
+            : bi("What if there are 2 more rivals & higher rent?", "Bagaimana jika ada 2 pesaing lagi & sewa naik?"),
         bi("Other businesses at this spot?", "Usaha lain yang cocok di titik ini?"),
       ]
     : [
@@ -110,7 +130,7 @@ export function FollowUpBar({ variant = "bar" }: { variant?: "bar" | "panel" }) 
             ? bi(`Compare ${hereLabel} vs ${otherLabel}`, `Bandingkan ${hereLabel} vs ${otherLabel}`)
             : bi("Other businesses at spot #1?", "Usaha lain di titik #1?"),
         missingArea
-          ? bi(`Why isn't ${missingArea} in the top 5?`, `Kenapa ${missingArea} tidak masuk 5 teratas?`)
+          ? bi(`Why is ${missingArea} not in the results?`, `Kenapa ${missingArea} tidak muncul di hasil?`)
           : bi("Compare risks of #1 vs #2", "Bandingkan risiko #1 vs #2"),
       ];
 
@@ -128,6 +148,21 @@ export function FollowUpBar({ variant = "bar" }: { variant?: "bar" | "panel" }) 
             <X aria-hidden size={13} strokeWidth={1.5} />
           </button>
         </div>
+  );
+
+  const budgetOffer = offeredBudget !== null && ready && !busy && (
+    <div className="flex items-center gap-2 border-b border-hairline bg-canvas px-3 py-1.5 sm:px-4">
+      <button
+        type="button"
+        onClick={() => rerunWith(offeredBudget)}
+        className="inline-flex h-7 items-center rounded-bp border border-strong bg-signal px-2.5 text-[12px] font-medium text-ink hover:bg-signal-dark hover:text-surface"
+      >
+        {bi(`Search again with ${formatIdr(offeredBudget)}`, `Jalankan ulang dengan ${formatIdr(offeredBudget)}`)}
+      </button>
+      <button type="button" onClick={() => setOfferedBudget(null)} className="text-[12px] text-ink-3 hover:text-ink">
+        {bi("Keep this search", "Tetap di hasil ini")}
+      </button>
+    </div>
   );
 
   const suggestionChips = ready && !busy && (
@@ -239,6 +274,7 @@ export function FollowUpBar({ variant = "bar" }: { variant?: "bar" | "panel" }) 
         <DiscussionThread variant="panel" />
         <div className="shrink-0 border-t border-hairline bg-surface">
           {noticeRow}
+          {budgetOffer}
           {/* Once there is a reply, its own follow-up chips sit under it in the thread. */}
           {discussionMessages.length === 0 && suggestionChips}
           {composer}
@@ -250,6 +286,7 @@ export function FollowUpBar({ variant = "bar" }: { variant?: "bar" | "panel" }) 
   return (
     <div className="relative z-20 shrink-0 border-t border-hairline bg-surface">
       {noticeRow}
+      {budgetOffer}
       {composer}
     </div>
   );

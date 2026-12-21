@@ -106,7 +106,16 @@ class Opportunity(BaseModel):
     type_coverage: float = Field(ge=0, le=1)
 
 
+class CrowdingDensity(BaseModel):
+    """Residents per mapped shop of this type: in this catchment (absent when there is none) and city-wide."""
+
+    residents_per_business: int | None = None
+    city_residents_per_business: int
+
+
 class Scores(BaseModel):
+    # The demand score: how many of the city's areas this one beats (engine.demand_score). `feasibility_percentile`
+    # carries the same number and stays for older clients.
     feasibility: float = Field(ge=0, le=100)
     feasibility_percentile: float = Field(ge=0, le=100)
     expected_count: float
@@ -114,6 +123,7 @@ class Scores(BaseModel):
     gap: float
     peer_spread: PeerSpread | None = None
     opportunity: Opportunity | None = None
+    density: CrowdingDensity | None = None
 
 
 RankingBasis = Literal["mean", "median", "conservative"]
@@ -162,6 +172,7 @@ class ComparableAreas(BaseModel):
 
 class SpecialRequirement(BaseModel):
     text: str
+    tag: str | None = None  # short name for the result card, e.g. "SPP-IRT"
     source_url: str | None = None
 
 
@@ -180,7 +191,11 @@ class BreakEvenDefaults(BaseModel):
     catchment_population: float
     initial_capital_idr: float
     monthly_rent_idr: float
-    other_monthly_costs_idr: float
+    # Wages of paid staff besides the owner, at the region's minimum wage; 0 when the owner runs it alone.
+    staff_monthly_idr: float = 0
+    staff_count: int = 0
+    staff_role: str | None = None
+    other_monthly_costs_idr: float  # utilities, supplies and the rest; never wages
     avg_ticket_idr: float
     gross_margin_pct: float
     payback_months: float
@@ -232,11 +247,13 @@ class UserProfile(RequestModel):
     skills: list[ShortText] = Field(default=[], max_length=30)
     time: Literal["full_time", "part_time", "passive"] | None = None
     risk: Literal["low", "medium", "high"] | None = None
-    # What the person already has. `owns_space` means premises at their home pin: rent is 0 there.
+    # What the person already has. `owns_space` means they open in their own premises: rent is 0 in every figure.
     assets: list[Asset] = []
     # Months to win the start-up capital back (default 18) and the monthly income they need from it.
     payback_months: int | None = Field(default=None, ge=6, le=48)
     income_target_idr: float | None = Field(default=None, ge=0)
+    # Monthly rent they said they pay or were quoted; replaces the assumption everywhere (own premises win).
+    monthly_rent_idr: float | None = Field(default=None, ge=0, le=1_000_000_000)
 
 
 class AgentRunRequest(RequestModel):
@@ -245,6 +262,8 @@ class AgentRunRequest(RequestModel):
     query_text: str | None = Field(default=None, max_length=2000)
     budget_idr: BudgetIdr
     home: LngLat | None = None
+    # "Gubeng atau Ngagel": more places to search around, each with the same maximum distance as `home`.
+    also_near: list[LngLat] = Field(default=[], max_length=4)
     max_distance_km: DistanceKm | None = None
     # Recommend / find a spot: keep only spots with this kind of place within 1 km. When left out, the
     # backend reads it from query_text ("dekat kampus").
@@ -281,6 +300,7 @@ class IntentProfile(BaseModel):
     assets: list[Asset] = []
     payback_months: int | None = None
     income_target_idr: float | None = None
+    monthly_rent_idr: float | None = None
 
 
 class UnscoredBusiness(BaseModel):
@@ -296,11 +316,14 @@ class IntentResult(BaseModel):
 
     city_id: str | None
     city_source: Literal["text", "default"]
+    # The other supported cities the text offers as an alternative ("di Malang atau Surabaya").
+    other_city_ids: list[str] = []
     unsupported_city: str | None = None
     budget_idr: float | None = None
     budget_range: list[float] | None = None
     rent_idr: float | None = None
     area: IntentArea | None = None
+    other_areas: list[IntentArea] = []  # "Gubeng atau Ngagel": every area after the first
     max_distance_km: float | None = None
     near_anchor_type: NearAnchorType | None = None
     business_ids: list[str] = []
@@ -412,6 +435,7 @@ class CityProfile(BaseModel):
     zoom: float
     cell_count: int
     population: int
+    population_year: int | None = None
     h3_resolution: int
     data_layers: list[str]
     area_names: list[AreaName]
@@ -471,18 +495,17 @@ class FieldFindings(RequestModel):
 
 
 class BreakEvenOverrides(RequestModel):
+    """Every cost input the person may change, wherever they change it: the sliders, the survey or a document
+    revision. One shape, so a change made in one place reaches all of them."""
+
+    initial_capital_idr: float | None = Field(default=None, ge=1_000_000, le=50_000_000_000)
+    staff_monthly_idr: float | None = Field(default=None, ge=0)
+    other_monthly_costs_idr: float | None = Field(default=None, ge=0)
     monthly_rent_idr: float | None = Field(default=None, ge=0)
     avg_ticket_idr: float | None = Field(default=None, gt=0)
     gross_margin_pct: float | None = Field(default=None, gt=0, le=100)
     payback_months: float | None = Field(default=None, ge=1, le=120)
     owner_income_idr: float | None = Field(default=None, ge=0)
-
-
-class PlanOverrides(BreakEvenOverrides):
-    """The break-even sliders plus the two plan inputs a document revision can change."""
-
-    initial_capital_idr: float | None = Field(default=None, ge=1_000_000, le=50_000_000_000)
-    other_monthly_costs_idr: float | None = Field(default=None, ge=0)
 
 
 class BusinessPlanRequest(RequestModel):
@@ -491,7 +514,7 @@ class BusinessPlanRequest(RequestModel):
     budget_idr: BudgetIdr
     profile: UserProfile = UserProfile()
     home: LngLat | None = None
-    overrides: PlanOverrides | None = None
+    overrides: BreakEvenOverrides | None = None
 
 
 class ReviseDocumentRequest(RequestModel):
@@ -556,6 +579,9 @@ class CalibrationResult(BaseModel):
     effective_rent_idr: float
     raw_customers_per_day: int
     adjusted_customers_per_day: int
+    # The opportunity index before and after the findings (rivals move the room part, costs the payback part).
+    raw_opportunity_score: float | None = None
+    adjusted_opportunity_score: float | None = None
     catchment_population: int
     adjusted_share_pct: float | None = None
     zoning_check: ZoningCheck
@@ -586,6 +612,9 @@ class DiscussionRecommendationRef(RequestModel):
     business_name: ShortText
     area_name: ShortText
     h3_index: Ident
+    # What the person changed for this spot, so "#2" is discussed with their figures even when it is not open.
+    break_even_overrides: BreakEvenOverrides | None = None
+    field_findings: FieldFindings | None = None
 
 
 class AgentDiscussRequest(RequestModel):

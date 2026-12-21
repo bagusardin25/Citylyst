@@ -35,15 +35,20 @@ describe("financial stress test & capital allocation", () => {
     assert.equal(report.rampShortfall3MoIdr, 6_000_000);
   });
 
-  test("own premises (zero rent) is shielded from rent shock", () => {
+  test("own premises have no rent to raise, so running costs are tested instead", () => {
     const report = computeFinancialStress({ ...SAMPLE_BE, monthly_rent_idr: 0 }, "laundry");
-    assert.equal(report.scenarios[1].deltaPerDay, 0);
+    assert.equal(report.scenarios[1].id, "cost_shock");
+    assert.ok(report.scenarios[1].monthlyBurnIdr > report.scenarios[0].monthlyBurnIdr);
+    assert.equal(computeFinancialStress(SAMPLE_BE, "laundry").scenarios[1].id, "rent_shock");
     assert.equal(report.allocation.leaseDepositIdr, 0);
   });
 
   test("capital allocation detects healthy, tight, and underfunded runway", () => {
-    const defaults = defaultCapitalAllocation("laundry", 50_000_000, 2_500_000);
-    const healthy = computeFinancialStress(SAMPLE_BE, "laundry", defaults);
+    // Three months of the Rp4 million monthly costs are advised, so Rp60 million of capital clears it and Rp50 million does not.
+    const defaults = defaultCapitalAllocation("laundry", 60_000_000, 2_500_000);
+    const healthy = computeFinancialStress({ ...SAMPLE_BE, initial_capital_idr: 60_000_000 }, "laundry", defaults);
+    assert.equal(healthy.allocation.recommendedBufferIdr, 12_000_000);
+    assert.equal(computeFinancialStress(SAMPLE_BE, "laundry").allocation.status, "tight");
     assert.equal(healthy.allocation.status, "healthy");
     assert.ok(healthy.allocation.workingCapitalIdr >= healthy.allocation.recommendedBufferIdr);
 

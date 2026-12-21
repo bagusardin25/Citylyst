@@ -58,7 +58,13 @@ export function PermitCard({ permit }: { permit: RecommendationItem["permit"] })
   const risk = RISK_META[permit.risk_level];
   const zoning = ZONING_META[permit.zoning_status];
   const riskLabel = locale === "id" ? risk.id : risk.en;
-  const riskNeeds = locale === "id" ? risk.needsId : risk.needsEn;
+  // A low-risk code still needs its sector permit: "NIB only" next to a listed licence would be wrong.
+  const extraPermit = permit.risk_level === "low" && permit.special_requirements.some((r) => r.tag);
+  const riskNeeds = extraPermit
+    ? bi("NIB + the permit below", "NIB + izin di bawah")
+    : locale === "id"
+      ? risk.needsId
+      : risk.needsEn;
 
   return (
     <div className="space-y-2.5">
@@ -100,7 +106,12 @@ export function PermitCard({ permit }: { permit: RecommendationItem["permit"] })
           ))}
         </div>
         <p className="mt-1.5 text-[12.5px] leading-snug text-ink-2">
-          {localizeLicenseSummary(permit.license_summary, permit.risk_level, locale)}
+          {extraPermit
+            ? bi(
+                "Low risk: the NIB is issued straight away, but you still need the permit listed below before you open.",
+                "Risiko rendah: NIB langsung terbit, tapi kamu tetap perlu izin di bawah ini sebelum buka.",
+              )
+            : localizeLicenseSummary(permit.license_summary, permit.risk_level, locale)}
         </p>
         <p className="mt-0.5 text-[11.5px] leading-snug text-ink-3">
           {bi(
@@ -151,7 +162,7 @@ export function PermitCard({ permit }: { permit: RecommendationItem["permit"] })
           rel="noreferrer"
           className="mt-1.5 inline-flex min-h-7 items-center gap-1 text-[12.5px] font-medium text-blueprint underline underline-offset-2"
         >
-          {bi("Verify on GISTARU", "Cek zonasi di GISTARU")}
+          {bi("Check on GISTARU, the official zoning map", "Cek di GISTARU, peta zonasi resmi")}
           <ArrowUpRight aria-hidden size={13} strokeWidth={1.5} />
         </a>
       </div>

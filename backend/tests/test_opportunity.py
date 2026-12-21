@@ -71,7 +71,7 @@ def test_top_five_are_distinct_ideas_ordered_by_the_index(city):
         assert {c["id"] for c in opp["components"]} == set(engine.OPPORTUNITY_WEIGHTS)
         assert abs(sum(c["weight"] for c in opp["components"]) - 1.0) < 1e-9
         assert r["kecamatan"]
-    assert result["ranking"]["label"].startswith("ranked by opportunity index")
+    assert result["ranking"]["label"].startswith("ranked by fit with your profile, then opportunity index")
 
 
 def test_budget_changes_the_ideas():

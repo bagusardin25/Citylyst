@@ -24,15 +24,20 @@ _LICENSE_RISK_ID = {
     "medium_high": "risiko menengah tinggi",
     "high": "risiko tinggi",
 }
-_GAP_LABEL_ID = {"mean": "ruang buka", "median": "celah median", "conservative": "celah aman"}
 
 
-def synthesis(parts: list[tuple[str, dict | None]], *, demo_label: str | None = None) -> dict:
+def label_of(item: dict) -> str:
+    return engine.business_label(item["business_id"], item["business_name"], is_id=True)
+
+
+def synthesis(parts: list[tuple[str, dict | None]], *, demo_label: str | None = None, is_id: bool = False) -> dict:
     citations = []
     for _, step in parts:
         if step and not any(c["step_id"] == step["step_id"] for c in citations):
             citations.append({"step_id": step["step_id"], "label": step["tool"]})
     body = " ".join(t for t, _ in parts)
+    if is_id:
+        body = engine.id_numbers(body)
     text = f"{demo_label} {body}".strip() if demo_label else body
     return {"text": text, "citations": citations, "flagged_numbers": [], "origin": "template"}
 
@@ -65,17 +70,17 @@ def _basis_sentence(
     if basis == "mean" or not item["scores"].get("peer_spread"):
         return None
     if is_id:
-        quantile = "kuartil bawah" if basis == "conservative" else "nilai tengah (median)"
+        quantile = "seperempat area mirip yang paling sepi" if basis == "conservative" else "nilai tengah area mirip"
         risk_lbl = _RISK_ID.get(risk or "", risk or "seimbang")
         return (
-            f"Dengan toleransi risiko {risk_lbl}, peluang diurutkan memakai {quantile} area mirip alih-alih rata-rata "
-            f"({engine.ranked_expected(item, basis):.1f}, celah {fmt_signed(engine.ranked_gap(item, basis))})"
-            + (", dan blok berkeyakinan rendah disaring." if drops_low_confidence else ".")
+            f"Karena kamu pilih risiko {risk_lbl}, pembandingnya {quantile} "
+            f"(sekitar {engine.ranked_expected(item, basis):.1f} usaha), bukan rata-ratanya"
+            + (", dan area dengan data tipis tidak ditampilkan." if drops_low_confidence else ".")
         )
     quantile = "lower quartile" if basis == "conservative" else "median"
     return (
-        f"With {risk} risk tolerance, leads are ranked on the {quantile} of similar areas instead of their average "
-        f"({engine.ranked_expected(item, basis):.1f}, a gap of {fmt_signed(engine.ranked_gap(item, basis))})"
+        f"With {risk} risk tolerance, leads are ranked on the {quantile} of similar areas "
+        f"(about {engine.ranked_expected(item, basis):.1f} shops) instead of their average"
         + (", and low-confidence cells are left out." if drops_low_confidence else ".")
     )
 
@@ -84,9 +89,9 @@ def _break_even_sentence(item: dict, per_day: float, is_id: bool = False) -> str
     d = item["break_even_defaults"]
     income = d.get("owner_income_idr") or 0
     if is_id:
-        goal = f"Untuk balik modal {fmt_idr(d['initial_capital_idr'])} dalam {d['payback_months']} bulan"
+        goal = f"Untuk balik modal {fmt_idr(d['initial_capital_idr'], 'id')} dalam {d['payback_months']} bulan"
         if income:
-            goal += f" serta menghasilkan {fmt_idr(income)} per bulan"
+            goal += f" serta menghasilkan {fmt_idr(income, 'id')} per bulan"
         tail = (
             "."
             if d["catchment_population"] > 0
@@ -276,6 +281,9 @@ async def stream(run: Run) -> AsyncIterator[dict]:
 
         inspected = {"h3_index": cell, "centroid": centroid, "area_name": area, "in_coverage": True}
         if not positive:
+            # A cautious profile measures against the quieter similar areas. Where the maps are thin those hold no
+            # shop at all, so nothing can pass; that is a filter at work, not a full market.
+            hidden = [r for r in ranked if engine.ranked_gap(r, "mean") > engine.MIN_GAP] if basis != "mean" else []
             yield {
                 "type": "result",
                 "data": {
@@ -286,12 +294,25 @@ async def stream(run: Run) -> AsyncIterator[dict]:
                     "synthesis": None,
                     "inspected_point": inspected,
                     "empty": {
-                        "reason": f"Every business type we track is already at or above what similar areas support "
-                        f"around {area}.",
-                        "suggestions": [
-                            "Try a point a few blocks away — gaps change quickly between hexagons.",
-                            "Switch to Recommend mode to find the nearest open gap.",
-                        ],
+                        "reason": (
+                            f"Your {req.profile.risk} risk setting filtered everything out around {area}: it only "
+                            f"keeps types where even the quieter similar areas have more shops. {len(hidden)} business "
+                            "types do have fewer shops here than the average similar area."
+                            if hidden
+                            else f"Every business type we track is already at or above what similar areas support "
+                            f"around {area}."
+                        ),
+                        "suggestions": (
+                            [
+                                "Clear the risk choice or set it to High to see them, then count rivals on foot: the "
+                                "data here is not certain."
+                            ]
+                            if hidden
+                            else [
+                                "Try a point a few blocks away — gaps change quickly between hexagons.",
+                                "Switch to Recommend mode to find the nearest open gap.",
+                            ]
+                        ),
                     },
                 },
             }
@@ -305,9 +326,9 @@ async def stream(run: Run) -> AsyncIterator[dict]:
             lic_id = _LICENSE_RISK_ID.get(top["permit"]["risk_level"], top["permit"]["risk_level"])
             parts_text = [
                 (
-                    f"Di titik {area} ini, {top['business_name'].lower()} memiliki porsi ruang buka terbesar: "
-                    f"area serupa menampung sekitar {top['scores']['expected_count']:.1f}, sedangkan baru ada "
-                    f"{top['scores']['existing_count']} yang beroperasi di sini (celah {fmt_signed(top['scores']['gap'])})"
+                    f"Di titik {area} ini, {label_of(top)} paling layak dicek: "
+                    f"area mirip punya sekitar {top['scores']['expected_count']:.1f}, sedangkan di sini tercatat "
+                    f"{top['scores']['existing_count']}"
                     f"{_peers_clause(top, is_id=True)}",
                     score_step,
                 ),
@@ -321,7 +342,8 @@ async def stream(run: Run) -> AsyncIterator[dict]:
             if avoid:
                 parts_text.append(
                     (
-                        f"{avoid[0]['business_name']} adalah opsi yang paling padat di sini (celah {fmt_signed(avoid[0]['gap'])}).",
+                        f"Yang paling padat di sini {label_of(avoid[0])}: sudah ada {avoid[0]['existing_count']}, "
+                        f"area mirip sekitar {avoid[0]['expected_count']:.1f}.",
                         score_step,
                     )
                 )
@@ -330,9 +352,9 @@ async def stream(run: Run) -> AsyncIterator[dict]:
         else:
             parts_text = [
                 (
-                    f"At this point in {area}, {top['business_name'].lower()} has the largest share of its expected supply "
-                    f"still missing: similar areas support about {top['scores']['expected_count']:.1f}, and "
-                    f"{top['scores']['existing_count']} operate here (gap {fmt_signed(top['scores']['gap'])})"
+                    f"At this point in {area}, {top['business_name'].lower()} is the one to look at first: similar areas "
+                    f"have about {top['scores']['expected_count']:.1f}, and "
+                    f"{top['scores']['existing_count']} are mapped here"
                     f"{_peers_clause(top)}",
                     score_step,
                 ),
@@ -347,7 +369,8 @@ async def stream(run: Run) -> AsyncIterator[dict]:
             if avoid:
                 parts_text.append(
                     (
-                        f"{avoid[0]['business_name']} is the most crowded option here (gap {fmt_signed(avoid[0]['gap'])}).",
+                        f"{avoid[0]['business_name']} is the most crowded option here: {avoid[0]['existing_count']} already, "
+                        f"against about {avoid[0]['expected_count']:.1f} in similar areas.",
                         score_step,
                     )
                 )
@@ -361,7 +384,7 @@ async def stream(run: Run) -> AsyncIterator[dict]:
                 "recommendations": positive,
                 "avoid": avoid,
                 "inspected_point": inspected,
-                "synthesis": synthesis(parts_text, demo_label=demo_label),
+                "synthesis": synthesis(parts_text, demo_label=demo_label, is_id=is_id),
             },
         }
         return
@@ -374,7 +397,7 @@ async def stream(run: Run) -> AsyncIterator[dict]:
 
         home = req.home
         max_km = req.max_distance_km or 3
-        within = (lambda lat, lng: engine.haversine_km(lat, lng, home[1], home[0]) <= max_km) if home else None
+        within = engine.near_any([home, *req.also_near], max_km) if home else None
 
         if req.business_id and req.business_id in types:
             scoped = [req.business_id]
@@ -494,9 +517,11 @@ async def stream(run: Run) -> AsyncIterator[dict]:
                     "synthesis": None,
                     "empty": {
                         "reason": "No populated zero-supply service desert matched your filters.",
+                        # Only advice that changes something: they may already be on every service, without a pin.
                         "suggestions": [
-                            "Try 'All essential services' instead of a single category.",
-                            "Widen or remove your distance-from-home pin.",
+                            *(["Try 'All essential services' instead of a single category."] if req.business_id else []),
+                            *(["Widen or remove your distance-from-home pin."] if req.home else []),
+                            "Use 'Find ideas' to see spots with few rivals instead of none.",
                         ],
                     },
                 },
@@ -507,7 +532,7 @@ async def stream(run: Run) -> AsyncIterator[dict]:
         async for ev in run.step(tools.similar_areas(top)):
             yield ev
         similar = run.last
-        async for ev in run.step(tools.demand(region, top["h3_index"])):
+        async for ev in run.step(tools.demand(region, top["h3_index"], top["catchment_radius_m"], top["business_id"])):
             yield ev
         demand_step = run.last
         async for ev in run.step(tools.permit(top)):
@@ -530,7 +555,7 @@ async def stream(run: Run) -> AsyncIterator[dict]:
             lic_id = _LICENSE_RISK_ID.get(top["permit"]["risk_level"], top["permit"]["risk_level"])
             parts_text = [
                 (
-                    f"Zona yang paling belum terlayani adalah {top['area_name']} untuk {top['business_name'].lower()}: "
+                    f"Zona yang paling belum terlayani adalah {top['area_name']} untuk {label_of(top)}: "
                     f"ada {pop_top:,} warga dalam radius {rad_top} m dengan 0 penyedia tercatat{nearest_clause_id}, "
                     f"sedangkan area serupa rata-rata memiliki {top['comparable_areas']['peer_avg_existing']:.1f}.",
                     score_step,
@@ -574,7 +599,7 @@ async def stream(run: Run) -> AsyncIterator[dict]:
                 "heatmap_business_id": top["business_id"],
                 "recommendations": recommendations,
                 "avoid": [],
-                "synthesis": synthesis(parts_text, demo_label=demo_label),
+                "synthesis": synthesis(parts_text, demo_label=demo_label, is_id=is_id),
             },
         }
         return
@@ -586,7 +611,7 @@ async def stream(run: Run) -> AsyncIterator[dict]:
 
     home = req.home
     max_km = req.max_distance_km or 3
-    near_home = (lambda lat, lng: engine.haversine_km(lat, lng, home[1], home[0]) <= max_km) if home else None
+    near_home = engine.near_any([home, *req.also_near], max_km) if home else None
     # "dekat kampus": a kind of place to be near. A request that carries the field decides, null included (the
     # app sends null once the person removed the condition); otherwise it is read from their sentence.
     near_kind = (
@@ -600,6 +625,7 @@ async def stream(run: Run) -> AsyncIterator[dict]:
     within = engine.all_within(near_home, near_place)
     is_find = req.mode == "find_location"
     preference_note = None
+    over_budget: list[str] = []
     if is_find:
         scoped = [bid for bid in types if bid == req.business_id]
     else:
@@ -608,6 +634,7 @@ async def stream(run: Run) -> AsyncIterator[dict]:
         scoped = [bid for bid in affordable if bid not in excluded] or affordable
         wanted = [bid for bid in req.preferred_business_ids if bid in types]
         if wanted:
+            over_budget = [bid for bid in wanted if types[bid]["capital_idr"]["min"] > req.budget_idr]
             fitting = [bid for bid in scoped if bid in wanted]
             if fitting:
                 scoped = fitting
@@ -619,6 +646,17 @@ async def stream(run: Run) -> AsyncIterator[dict]:
                     "showing every type the budget covers instead"
                 )
 
+    # Said next to the results: "laundry atau kue" with Rp25 million used to answer about laundry only.
+    notes = [
+        {
+            "code": "over_budget",
+            "business_id": bid,
+            "business_name": types[bid]["name"],
+            "capital_min_idr": float(types[bid]["capital_idr"]["min"]),
+        }
+        for bid in over_budget
+    ]
+
     basis = run.basis
     pool = []
 
@@ -627,12 +665,15 @@ async def stream(run: Run) -> AsyncIterator[dict]:
         return item
 
     for bid in scoped:
-        cells = (
-            engine.top_cells(region, bid, limit=5, min_sep_km=1.5, within=within, basis=basis)
-            if is_find
-            else engine.top_cells_by_opportunity(
-                region, bid, req.budget_idr, req.profile, limit=3, min_sep_km=1.2, within=within, basis=basis
-            )
+        cells = engine.top_cells_by_opportunity(
+            region,
+            bid,
+            req.budget_idr,
+            req.profile,
+            limit=5 if is_find else 3,
+            min_sep_km=1.5 if is_find else 1.2,
+            within=within,
+            basis=basis,
         )
         for cell in cells:
             item = engine.build_item(region, bid, cell, req.budget_idr, req.profile, home=home)
@@ -654,7 +695,7 @@ async def stream(run: Run) -> AsyncIterator[dict]:
         max(own_items, key=lambda r: (engine.opportunity_score(r), engine.relative_gap(r, basis))) if own_items else None
     )
     if is_find:
-        pool.sort(key=lambda r: -engine.ranked_gap(r, basis))
+        pool.sort(key=lambda r: (-engine.opportunity_score(r), -engine.ranked_gap(r, basis), r["h3_index"]))
         top = pool[:5]
     else:
         # One idea per business type first, ordered by fit tier and the opportunity index (engine.diverse_top).
@@ -673,16 +714,20 @@ async def stream(run: Run) -> AsyncIterator[dict]:
         "excluded_business_ids": req.excluded_business_ids or None,
         "preference_note": preference_note,
         "home": home,
+        "other_search_areas": len(req.also_near) or None,
         "max_distance_km": max_km if home else None,
         "near_anchor_type": near_kind,
         "near_anchor_radius_m": engine.NEAR_ANCHOR_RADIUS_M if near_kind else None,
         "feasibility_threshold": f"top {100 - engine.FEASIBILITY_THRESHOLD_PCT}% of city",
+        "order": "opportunity index"
+        if is_find
+        else "fit with the person's profile first, then the opportunity index",
         "cross_type_ranking": None
         if is_find
         else "opportunity index 0-100: market headroom (gap shrunk toward 0 for small counts, discounted where the "
         "business type is thinly mapped), local demand, payback realism, capital fit with the budget, data "
         "confidence, licensing ease and purchasing power; one business type per slot first",
-        "opportunity_weights": None if is_find else engine.OPPORTUNITY_WEIGHTS,
+        "opportunity_weights": engine.OPPORTUNITY_WEIGHTS,
         "ranking_basis": basis,
         "ranking_note": engine.BASIS_NOTE[basis],
         "own_premises": (
@@ -756,14 +801,16 @@ async def stream(run: Run) -> AsyncIterator[dict]:
     if not recommendations:
         cheapest = min(types.values(), key=lambda b: b["capital_idr"]["min"])
         suggestions = []
-        if not is_find and not scoped:
+        # The budget alone rules everything out: moving the pin or widening the radius would change nothing.
+        budget_only = not is_find and not scoped
+        if budget_only:
             suggestions.append(
                 f"Raise the budget to at least {fmt_idr(cheapest['capital_idr']['min'])} — the lowest "
                 f"entry point ({cheapest['short_name']})."
             )
-        if home:
+        if home and not budget_only:
             suggestions.append(f"Widen the distance from home beyond {max_km} km, or remove the home pin.")
-        if near_kind:
+        if near_kind and not budget_only:
             suggestions.append(f"Drop the condition to be near a {near_kind}, or search the whole city.")
         if basis == "conservative" and scoped:
             suggestions.append(
@@ -789,10 +836,21 @@ async def stream(run: Run) -> AsyncIterator[dict]:
                         else "No area passed the feasibility, gap and distance filters."
                     ),
                     "suggestions": suggestions,
-                    # The budget is the only blocker: the app offers to run again at the cheapest entry point.
+                    # The budget is the only blocker: the app offers to run again at the cheapest entry point and
+                    # names the businesses closest to what the person has.
                     **(
-                        {"retry_budget_idr": float(cheapest["capital_idr"]["min"])}
-                        if not is_find and not scoped
+                        {
+                            "retry_budget_idr": float(cheapest["capital_idr"]["min"]),
+                            "closest_options": [
+                                {
+                                    "business_id": bt["id"],
+                                    "business_name": bt["name"],
+                                    "capital_min_idr": float(bt["capital_idr"]["min"]),
+                                }
+                                for bt in sorted(types.values(), key=lambda b: (b["capital_idr"]["min"], b["id"]))[:4]
+                            ],
+                        }
+                        if budget_only
                         else {}
                     ),
                 },
@@ -828,15 +886,14 @@ async def stream(run: Run) -> AsyncIterator[dict]:
         lic_id = _LICENSE_RISK_ID.get(top["permit"]["risk_level"], top["permit"]["risk_level"])
         parts_text = [
             (
-                f"Peluang terkuat adalah {top['business_name'].lower()} di {top['area_name']}: "
-                f"{ca['peer_count']} area serupa rata-rata memiliki {ca['peer_avg_existing']:.1f} usaha, dan "
-                f"baru ada {top['scores']['existing_count']} yang beroperasi di sini "
-                f"(celah {fmt_signed(top['scores']['gap'])}){_peers_clause(top, is_id=True)}",
+                f"Peluang terkuat adalah {label_of(top)} di {top['area_name']}: "
+                f"{ca['peer_count']} area mirip rata-rata punya {ca['peer_avg_existing']:.1f} usaha, sedangkan di sini "
+                f"tercatat {top['scores']['existing_count']}{_peers_clause(top, is_id=True)}",
                 similar,
             ),
             (
-                f"Area ini masuk {max(1, 100 - top['scores']['feasibility_percentile'])}% teratas kota untuk "
-                f"permintaan lokal ({top['scores']['feasibility']}/100).",
+                f"Skor permintaannya {top['scores']['feasibility']}/100, artinya mengungguli "
+                f"{top['scores']['feasibility']}% area di kota ini.",
                 score_step,
             ),
             (
@@ -866,11 +923,12 @@ async def stream(run: Run) -> AsyncIterator[dict]:
         if own and not any(r["h3_index"] == own for r in recommendations):
             parts_text.append(
                 (
-                    f"Di tempat milikmu sendiri, opsi terkuat adalah {own_best['business_name'].lower()} "
-                    f"({_GAP_LABEL_ID[basis]} {fmt_signed(engine.ranked_gap(own_best, basis))}), "
-                    "namun belum masuk 5 besar kota."
+                    f"Di tempat milikmu sendiri, pilihan terkuat adalah {label_of(own_best)}: tercatat "
+                    f"{own_best['scores']['existing_count']}, area mirip sekitar "
+                    f"{engine.ranked_expected(own_best, basis):.1f}. Tapi belum masuk 5 besar kota."
                     if own_best
-                    else "Belum ada jenis usaha sesuai modalmu yang memiliki ruang buka positif di tempat milikmu sendiri.",
+                    else "Di pin tempatmu sendiri, semua jenis usaha yang sesuai modalmu sudah sebanyak area mirip atau "
+                    "permintaannya di bawah batas rekomendasi.",
                     score_step,
                 )
             )
@@ -884,7 +942,8 @@ async def stream(run: Run) -> AsyncIterator[dict]:
             )
             parts_text.append(
                 (
-                    f"Hindari {worst['business_name'].lower()} {where} (celah {fmt_signed(worst['gap'])}).",
+                    f"Hindari {label_of(worst)} {where}: sudah ada {worst['existing_count']}, area mirip sekitar "
+                    f"{worst['expected_count']:.1f}.",
                     saturated_step,
                 )
             )
@@ -893,13 +952,12 @@ async def stream(run: Run) -> AsyncIterator[dict]:
             (
                 f"The strongest lead is {top['business_name'].lower()} in {top['area_name']}: "
                 f"{ca['peer_count']} similar areas average {ca['peer_avg_existing']:.1f} of them, and "
-                f"{top['scores']['existing_count']} operate here "
-                f"(gap {fmt_signed(top['scores']['gap'])}){_peers_clause(top)}",
+                f"{top['scores']['existing_count']} are mapped here{_peers_clause(top)}",
                 similar,
             ),
             (
-                f"It ranks in the top {max(1, 100 - top['scores']['feasibility_percentile'])}% of the city for feasibility "
-                f"({top['scores']['feasibility']}/100).",
+                f"Its demand score is {top['scores']['feasibility']}/100: it beats {top['scores']['feasibility']}% of the "
+                "city's areas.",
                 score_step,
             ),
             (
@@ -928,9 +986,9 @@ async def stream(run: Run) -> AsyncIterator[dict]:
         if own and not any(r["h3_index"] == own for r in recommendations):
             parts_text.append(
                 (
-                    f"At your own premises the strongest option is {own_best['business_name'].lower()} "
-                    f"({engine.BASIS_GAP_LABEL[basis]} {fmt_signed(engine.ranked_gap(own_best, basis))}), "
-                    "but it did not make the top five."
+                    f"At your own premises the strongest option is {own_best['business_name'].lower()}: "
+                    f"{own_best['scores']['existing_count']} mapped, about "
+                    f"{engine.ranked_expected(own_best, basis):.1f} in similar areas. It did not make the top five."
                     if own_best
                     else "None of the business types in your budget has an open gap at your own premises.",
                     score_step,
@@ -946,7 +1004,8 @@ async def stream(run: Run) -> AsyncIterator[dict]:
             )
             parts_text.append(
                 (
-                    f"Avoid {worst['business_name'].lower()} {where} (gap {fmt_signed(worst['gap'])}).",
+                    f"Avoid {worst['business_name'].lower()} {where}: {worst['existing_count']} already, about "
+                    f"{worst['expected_count']:.1f} in similar areas.",
                     saturated_step,
                 )
             )
@@ -957,6 +1016,7 @@ async def stream(run: Run) -> AsyncIterator[dict]:
             "heatmap_business_id": top["business_id"],
             "recommendations": recommendations,
             "avoid": avoid,
-            "synthesis": synthesis(parts_text, demo_label=demo_label),
+            **({"notes": notes} if notes else {}),
+            "synthesis": synthesis(parts_text, demo_label=demo_label, is_id=is_id),
         },
     }

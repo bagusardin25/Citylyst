@@ -11,6 +11,7 @@ import {
   YAxis,
 } from "recharts";
 import { Button } from "@/components/blueprint/primitives";
+import { formatDecimal } from "@/lib/format";
 import { localizeHoldoutSeriesLabel } from "@/lib/i18nData";
 import { useI18n } from "@/lib/useI18n";
 import type { HoldoutReport, HoldoutSeries, Locale } from "@/types/citylyst";
@@ -46,7 +47,7 @@ function ChartTooltip({ active, payload, label, locale }: ChartTooltipProps) {
         <p key={String(entry.dataKey)} className="mt-0.5 flex items-center gap-1.5 text-ink">
           <span aria-hidden className="h-0.5 w-3" style={{ background: entry.color }} />
           <span className="font-sans text-[12px] text-ink-2">{String(entry.name)}</span>
-          <span className="ml-auto pl-3">{String(entry.value)}%</span>
+          <span className="ml-auto pl-3">{formatDecimal(Number(entry.value))}%</span>
         </p>
       ))}
     </div>
@@ -130,7 +131,7 @@ export function HoldoutLiftChart({
                   </th>
                   {localizedSeries.map((series) => (
                     <td key={series.key} className="py-1.5 pr-3 text-right font-mono text-[12.5px] text-ink">
-                      {row[series.key]}%
+                      {formatDecimal(Number(row[series.key]))}%
                     </td>
                   ))}
                 </tr>

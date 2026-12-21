@@ -23,6 +23,7 @@ from pipeline.config import METRIC_CRS, WGS84, Region, interim_dir, load_busines
 from pipeline.matching import dedupe
 
 MATCH_RADIUS_M = 60.0
+SAME_NAME_RADIUS_M = 300.0  # one shop pinned twice under the same distinctive name
 # Provisional readiness thresholds on de-duplicated POIs inside the core area. With ~3,500 core cells,
 # fewer than 40 examples is too few to learn Expected(h, b) or to run a 20 % holdout.
 READY_MIN, LIMITED_MIN = 100, 40
@@ -55,7 +56,13 @@ def run(region: Region) -> None:
 
     clusters = []
     for cls, group in poi.groupby("class", sort=False):
-        ids = dedupe(group["name"].tolist(), group["x"].to_numpy(), group["y"].to_numpy(), radius_m=MATCH_RADIUS_M)
+        ids = dedupe(
+            group["name"].tolist(),
+            group["x"].to_numpy(),
+            group["y"].to_numpy(),
+            radius_m=MATCH_RADIUS_M,
+            same_name_m=SAME_NAME_RADIUS_M,
+        )
         clusters.append(pd.Series([f"{cls}:{i}" for i in ids], index=group.index))
     poi["cluster"] = pd.concat(clusters)
 

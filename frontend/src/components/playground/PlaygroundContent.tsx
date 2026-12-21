@@ -16,6 +16,7 @@ import { DualScoreMeters } from "@/components/charts/DualScoreMeters";
 import { TopNav } from "@/components/layout/TopNav";
 import { GAP_STOPS } from "@/components/map/layers";
 import { PlaygroundInteractive } from "@/components/playground/PlaygroundInteractive";
+import type { SpotFigures } from "@/lib/spotFigures";
 import { useI18n } from "@/lib/useI18n";
 
 export function PlaygroundContent() {
@@ -174,7 +175,9 @@ export function PlaygroundContent() {
           <div className="mt-3 max-w-[400px]">
             <DualScoreMeters
               locale={locale}
-              scores={{ feasibility: 86, feasibility_percentile: 94, expected_count: 5.1, existing_count: 1, gap: 4.1 }}
+              businessLabel="laundry"
+              figures={{ demand: 86, existing: 1, expected: 5.1, room: "roomier", inputs: { catchment_population: 9200 } } as SpotFigures}
+              density={{ city_residents_per_business: 10100 }}
             />
             <p className="mt-2 text-[12px] text-ink-3">
               {bi("Sample values for layout only.", "Nilai contoh untuk tata letak saja.")}

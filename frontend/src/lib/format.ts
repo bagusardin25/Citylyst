@@ -81,6 +81,11 @@ export function formatDecimal(value: number, digits = 1): string {
   return fixed(value, digits);
 }
 
+/** What similar areas have on average, rounded the same way on every screen: "13", not "12.7" here and "13" there. */
+export function formatTypical(value: number): string {
+  return value >= 9.95 ? grouped(Math.round(value)) : fixed(value, 1);
+}
+
 export function formatPct(value: number, digits = 1): string {
   return `${fixed(value, digits)}%`;
 }

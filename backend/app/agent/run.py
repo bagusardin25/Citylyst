@@ -34,14 +34,14 @@ class Run:
         yield {"type": "step", "data": {**base, "status": "running"}}
         started = time.perf_counter()
         output = spec.compute()
-        elapsed = time.perf_counter() - started
+        elapsed = time.perf_counter() - started  # the real work; the pause below is only for the eye
         if elapsed < self.pacing_s:
             await asyncio.sleep(self.pacing_s - elapsed)
         done = {
             **base,
             "status": "done",
             "summary": output["summary"],
-            "duration_ms": round((time.perf_counter() - started) * 1000),
+            "duration_ms": max(1, round(elapsed * 1000)),
             "raw_output": output["raw_output"],
         }
         if output.get("map_action"):

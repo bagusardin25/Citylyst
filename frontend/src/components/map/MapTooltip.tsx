@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { formatDecimal, formatSigned } from "@/lib/format";
+import { formatTypical } from "@/lib/format";
 import { localizeAnchorType } from "@/lib/i18nData";
+import { roomLabel, roomLevel } from "@/lib/ranking";
 import { useI18n } from "@/lib/useI18n";
 import type { AnchorPoint, HexCell } from "@/types/citylyst";
 
@@ -119,17 +120,16 @@ export function MapTooltip({
           <p className="text-[12px] font-semibold text-ink">{shown.cell.area_name}</p>
           <p className="mt-0.5 text-ink">
             {bi("Demand score", "Skor permintaan")} <span className="font-mono font-medium">{shown.cell.feasibility}/100</span> ·{" "}
-            <span className="font-mono font-medium">{formatSigned(shown.cell.gap)}</span>{" "}
-            {bi("room", "ruang buka")}
+            {roomLabel(roomLevel(shown.cell.gap, shown.cell.expected_count), locale, true)}
           </p>
           <p className="text-ink-2">
             {bi("Here now:", "Di sini:")} <span className="font-mono">{shown.cell.existing_count}</span> ·{" "}
             {bi("similar areas avg.", "area mirip ~")}{" "}
-            <span className="font-mono">{formatDecimal(shown.cell.expected_count)}</span>
+            <span className="font-mono">{formatTypical(shown.cell.expected_count)}</span>
           </p>
           {!shown.cell.eligible && (
             <p className="mt-0.5 text-[11px] text-ink-3">
-              {bi("Lower demand (outside city's top 25%)", "Permintaan lebih rendah (di luar 25% teratas kota)")}
+              {bi("Demand below 75, the minimum for a recommendation", "Permintaan di bawah 75, batas minimal rekomendasi")}
             </p>
           )}
         </>

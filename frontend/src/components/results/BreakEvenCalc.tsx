@@ -6,12 +6,20 @@ import { MonoLabel, SourceTag, cx } from "@/components/blueprint/primitives";
 import { requiredCustomers, type BreakEvenInputs } from "@/lib/breakEven";
 import { mergeBreakEvenInputs } from "@/lib/calibration";
 import { computeFinancialStress, defaultCapitalAllocation } from "@/lib/financialStress";
-import { formatDistance, formatIdr, formatInt, formatPct, formatUsdApprox } from "@/lib/format";
+import { formatDecimal, formatDistance, formatIdr, formatInt, formatPct, formatUsdApprox } from "@/lib/format";
+import { staffRoleLabel } from "@/lib/i18n";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { CapitalAllocationOverrides, Locale } from "@/types/citylyst";
 
-type SliderKey = "monthly_rent_idr" | "avg_ticket_idr" | "gross_margin_pct" | "payback_months" | "owner_income_idr";
+type SliderKey =
+  | "monthly_rent_idr"
+  | "avg_ticket_idr"
+  | "gross_margin_pct"
+  | "payback_months"
+  | "owner_income_idr"
+  | "staff_monthly_idr"
+  | "other_monthly_costs_idr";
 
 interface SliderConfig {
   key: SliderKey;
@@ -31,7 +39,13 @@ const SLIDERS: SliderConfig[] = [
     max: 15_000_000,
     step: 250_000,
     format: (v) => formatIdr(v),
-    hint: (v, locale) => (locale === "en" ? formatUsdApprox(v) : null),
+    // Shops are usually rented by the year; the maths needs a month, so both are shown.
+    hint: (v, locale) =>
+      v > 0
+        ? locale === "id"
+          ? `= ${formatIdr(v * 12)} per tahun`
+          : `= ${formatIdr(v * 12)} a year · ${formatUsdApprox(v)}`
+        : null,
   },
   {
     key: "avg_ticket_idr",
@@ -57,6 +71,22 @@ const SLIDERS: SliderConfig[] = [
         : locale === "id"
           ? "Hanya hitung titik impas"
           : "Break-even only",
+  },
+  {
+    key: "staff_monthly_idr",
+    tier: "advanced",
+    min: 0,
+    max: 30_000_000,
+    step: 100_000,
+    format: (v, locale) => (v > 0 ? formatIdr(v) : locale === "id" ? "Tanpa karyawan" : "No staff"),
+  },
+  {
+    key: "other_monthly_costs_idr",
+    tier: "advanced",
+    min: 0,
+    max: 15_000_000,
+    step: 100_000,
+    format: (v) => formatIdr(v),
   },
   {
     key: "gross_margin_pct",
@@ -133,11 +163,14 @@ export function BreakEvenCalc({
   catchmentRadiusM,
   spotKey,
   businessId = "generic",
+  budgetIdr,
 }: {
   defaults: BreakEvenInputs;
   catchmentRadiusM: number;
   spotKey?: string;
   businessId?: string;
+  /** What the person can spend; the part this business does not use is shown, not lost. */
+  budgetIdr?: number;
 }) {
   const [localInputs, setLocalInputs] = useState<BreakEvenInputs>(defaults);
   const [localAlloc, setLocalAlloc] = useState<CapitalAllocationOverrides>({});
@@ -151,6 +184,8 @@ export function BreakEvenCalc({
     gross_margin_pct: bi("Profit margin per sale", "Keuntungan kotor per transaksi"),
     payback_months: bi("Time to earn back capital", "Target lama balik modal"),
     owner_income_idr: bi("Your monthly take-home", "Target penghasilanmu / bulan"),
+    staff_monthly_idr: bi("Staff wages / month", "Gaji karyawan / bulan"),
+    other_monthly_costs_idr: bi("Utilities & supplies / month", "Listrik, air & operasional / bulan"),
   };
 
   const storedOverrides = useWorkspaceStore((s) => (spotKey ? s.breakEvenOverrides[spotKey] : undefined));
@@ -161,6 +196,7 @@ export function BreakEvenCalc({
   const setCapitalAllocation = useWorkspaceStore((s) => s.setCapitalAllocation);
   const resetCapitalAllocation = useWorkspaceStore((s) => s.resetCapitalAllocation);
   const updateFieldFindings = useWorkspaceStore((s) => s.updateFieldFindings);
+  const applyRentEverywhere = useWorkspaceStore((s) => s.applyRentEverywhere);
 
   const inputs = useMemo(
     () => (spotKey ? mergeBreakEvenInputs(defaults, storedOverrides, fieldRent) : localInputs),
@@ -229,6 +265,9 @@ export function BreakEvenCalc({
   }
 
   const income = inputs.owner_income_idr ?? 0;
+  const staffCount = inputs.staff_count ?? 0;
+  const unusedBudget = budgetIdr !== undefined ? budgetIdr - inputs.initial_capital_idr : 0;
+  const rentIsMine = Boolean(spotKey) && inputs.monthly_rent_idr !== defaults.monthly_rent_idr;
   const shareWidth = Math.min(100, result.sharePct * 20);
   const hasResidents = inputs.catchment_population > 0;
   const purpose = (
@@ -295,11 +334,50 @@ export function BreakEvenCalc({
         )}
         <p className="mt-2 text-[11.5px] leading-snug text-ink-3">
           {bi(
-            "Slide the estimates below to match your real rent and price — this is a break-even target, not a sales forecast.",
-            "Geser perkiraan di bawah sesuai harga sewa dan jualmu — ini target impas, bukan ramalan omzet.",
+            "Slide the estimates below to match your real rent and price. This is a break-even target, not a sales forecast.",
+            "Geser perkiraan di bawah sesuai harga sewa dan jualmu. Ini target impas, bukan ramalan omzet.",
           )}
         </p>
       </div>
+
+      {/* What a month costs, line by line */}
+      <dl className="border border-hairline bg-surface px-3 py-2.5 text-[12.5px]">
+        <div className="flex items-baseline justify-between gap-2 font-semibold text-ink">
+          <dt>{bi("Costs every month", "Biaya tiap bulan")}</dt>
+          <dd className="font-mono">{formatIdr(stress.monthlyOperatingBurnIdr)}</dd>
+        </div>
+        {[
+          {
+            label: bi("Rent", "Sewa tempat"),
+            idr: inputs.monthly_rent_idr,
+            note: inputs.monthly_rent_idr === 0 ? bi("own premises", "tempat sendiri") : "",
+          },
+          {
+            label: bi("Staff wages", "Gaji karyawan"),
+            idr: inputs.staff_monthly_idr ?? 0,
+            note:
+              (inputs.staff_monthly_idr ?? 0) === 0
+                ? bi("you run it yourself", "kamu jalankan sendiri")
+                : meta.staff_monthly_idr === "user adjusted" || !staffCount
+                  ? ""
+                  : bi(`${staffCount} ${staffRoleLabel(inputs.staff_role, "en")}, minimum wage`, `${staffCount} ${staffRoleLabel(inputs.staff_role, "id")}, setara UMK`),
+          },
+          { label: bi("Utilities & supplies", "Listrik, air & operasional"), idr: inputs.other_monthly_costs_idr, note: "" },
+          {
+            label: bi("Your own income", "Penghasilanmu sendiri"),
+            idr: income,
+            note: income === 0 ? bi("not included yet, set it below", "belum dihitung, atur di bawah") : "",
+          },
+        ].map((row) => (
+          <div key={row.label} className="mt-1 flex items-baseline justify-between gap-2 text-ink-2">
+            <dt className="min-w-0">
+              {row.label}
+              {row.note && <span className="text-[11px] text-ink-3"> ({row.note})</span>}
+            </dt>
+            <dd className="shrink-0 font-mono text-[12px]">{formatIdr(row.idr)}</dd>
+          </div>
+        ))}
+      </dl>
 
       {/* 3 Core Everyday Sliders */}
       <div className="space-y-2.5">
@@ -329,6 +407,20 @@ export function BreakEvenCalc({
             onChange={(nextValue) => updateSlider(slider.key, nextValue)}
           />
         ))}
+        {rentIsMine && (
+          <button
+            type="button"
+            onClick={() => applyRentEverywhere(inputs.monthly_rent_idr)}
+            className="w-full rounded-bp border border-hairline bg-surface px-2.5 py-1.5 text-left text-[12px] font-medium text-blueprint hover:border-blueprint"
+          >
+            {inputs.monthly_rent_idr === 0
+              ? bi("I own my premises: use no rent for every spot", "Aku punya tempat sendiri: pakai sewa Rp0 di semua lokasi")
+              : bi(
+                  `Use this rent (${formatIdr(inputs.monthly_rent_idr)}) for every spot`,
+                  `Pakai sewa ${formatIdr(inputs.monthly_rent_idr)} ini di semua lokasi`,
+                )}
+          </button>
+        )}
       </div>
 
       {/* Collapsible Advanced Assumptions */}
@@ -342,7 +434,7 @@ export function BreakEvenCalc({
           <SlidersHorizontal aria-hidden size={13} strokeWidth={1.75} className="shrink-0 text-ink-3" />
           <span className="min-w-0 flex-1">
             <span className="block text-[12.5px] font-medium text-ink">
-              {bi("More cost & payback assumptions", "Atur margin, tempo balik modal & biaya lain")}
+              {bi("Wages, margin & payback time", "Atur gaji, margin & tempo balik modal")}
             </span>
             <span className="block font-mono text-[10.5px] text-ink-3">
               {bi(
@@ -375,7 +467,6 @@ export function BreakEvenCalc({
             <dl className="space-y-1 border-t border-hairline pt-2.5">
               {[
                 { label: bi("Starting capital", "Modal awal"), value: formatIdr(inputs.initial_capital_idr), source: meta.initial_capital_idr },
-                { label: bi("Other monthly costs", "Biaya operasional lain"), value: formatIdr(inputs.other_monthly_costs_idr), source: meta.other_monthly_costs_idr },
                 { label: bi("Open days / month", "Hari buka / bulan"), value: String(inputs.open_days_per_month), source: meta.open_days_per_month },
                 {
                   label: bi("Nearby residents", "Warga sekitar"),
@@ -402,6 +493,15 @@ export function BreakEvenCalc({
         )}
       </div>
 
+      {unusedBudget > 0 && (
+        <p className="border border-hairline bg-surface px-3 py-2 text-[12.5px] leading-snug text-ink-2">
+          {bi(
+            `This business usually starts with up to ${formatIdr(inputs.initial_capital_idr)}, so ${formatIdr(unusedBudget)} of your ${formatIdr(budgetIdr ?? 0)} is not used here. Keep it as cash (about ${formatDecimal(unusedBudget / Math.max(stress.monthlyOperatingBurnIdr, 1))} months of costs), or look at businesses that need more capital.`,
+            `Usaha ini biasanya dimulai dengan modal sampai ${formatIdr(inputs.initial_capital_idr)}, jadi ${formatIdr(unusedBudget)} dari ${formatIdr(budgetIdr ?? 0)} belum terpakai. Simpan sebagai kas (sekitar ${formatDecimal(unusedBudget / Math.max(stress.monthlyOperatingBurnIdr, 1))} bulan biaya), atau lihat usaha yang butuh modal lebih besar.`,
+          )}
+        </p>
+      )}
+
       {/* Collapsible 3-Scenario Tough-Month Check & Budget Split */}
       <div className="border border-hairline bg-canvas">
         <button
@@ -426,7 +526,7 @@ export function BreakEvenCalc({
           >
             {stress.allocation.workingCapitalIdr < 0
               ? bi("Over budget", "Kurang modal")
-              : `${stress.allocation.runwayMonths} ${t("be.monthsShort")} ${bi("cushion", "cadangan")}`}
+              : `${formatDecimal(stress.allocation.runwayMonths)} ${t("be.monthsShort")} ${bi("cushion", "cadangan")}`}
           </span>
           <ChevronDown
             aria-hidden
@@ -448,17 +548,19 @@ export function BreakEvenCalc({
                         ? "Kondisi normal"
                         : sc.id === "rent_shock"
                           ? "Sewa naik +25%"
-                          : "3 bulan awal sepi (50%)"
+                          : sc.id === "cost_shock"
+                            ? "Biaya operasional naik +25%"
+                            : "3 bulan awal sepi (50%)"
                       : sc.label;
                   const scDetail =
                     locale === "id"
                       ? sc.id === "base"
                         ? "Sesuai sewa, harga jual, margin, dan target saat ini"
                         : sc.id === "rent_shock"
-                          ? inputs.monthly_rent_idr === 0
-                            ? "Aman (sewa Rp0 di tempat sendiri)"
-                            : `Jika sewa bulanan naik ke ${formatIdr(Math.round(inputs.monthly_rent_idr * 1.25))}`
-                          : "Penjualan hanya 50% di 3 bulan pertama; kejar di sisa bulan"
+                          ? `Jika sewa bulanan naik ke ${formatIdr(Math.round(inputs.monthly_rent_idr * 1.25))}`
+                          : sc.id === "cost_shock"
+                            ? "Tempat sendiri tidak kena kenaikan sewa, jadi yang diuji listrik, air, dan perlengkapan"
+                            : "Penjualan hanya 50% di 3 bulan pertama; kejar di sisa bulan"
                       : sc.detail;
                   return (
                     <li key={sc.id} className="flex items-start justify-between gap-2 px-2.5 py-2">
@@ -479,7 +581,7 @@ export function BreakEvenCalc({
                 })}
               </ul>
               <p className="mt-1.5 text-[11px] leading-snug text-ink-2">
-                {bi("Extra cash needed if first 3 months are slow:", "Cadangan tambahan jika 3 bulan awal sepi:")}{" "}
+                {bi("Shortfall if the first 3 months sell half:", "Kekurangan kas kalau 3 bulan awal laku separuh:")}{" "}
                 <span className="font-mono font-semibold text-ink">{formatIdr(stress.rampShortfall3MoIdr)}</span>.
               </p>
             </div>
@@ -624,7 +726,7 @@ export function BreakEvenCalc({
                   {locale === "id"
                     ? stress.allocation.workingCapitalIdr < 0
                       ? `Total biaya awal melebihi modal sebesar ${formatIdr(Math.abs(stress.allocation.workingCapitalIdr))}. Kurangi DP sewa/peralatan atau tambah modal.`
-                      : `Sisa dana cadangan ${formatIdr(stress.allocation.workingCapitalIdr)} cukup untuk sekitar ${stress.allocation.runwayMonths} bulan biaya tetap (anjuran min. ${formatIdr(stress.allocation.recommendedBufferIdr)}).`
+                      : `Sisa dana cadangan ${formatIdr(stress.allocation.workingCapitalIdr)} cukup untuk sekitar ${formatDecimal(stress.allocation.runwayMonths)} bulan biaya tetap. Anjurannya 3 bulan: 3 × ${formatIdr(stress.monthlyOperatingBurnIdr)} = ${formatIdr(stress.allocation.recommendedBufferIdr)}.`
                     : stress.allocation.statusDetail}
                 </p>
                 <dl className="mt-2 grid grid-cols-2 gap-2 border-t border-strong/15 pt-1.5 font-mono text-[11px]">
@@ -642,7 +744,7 @@ export function BreakEvenCalc({
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-ink-3">{bi("Recommended 3-mo reserve", "Anjuran cadangan 3 bln")}</dt>
+                    <dt className="text-ink-3">{bi("Advised: 3 months of costs", "Anjuran: 3 bulan biaya")}</dt>
                     <dd className="font-semibold text-ink">{formatIdr(stress.allocation.recommendedBufferIdr)}</dd>
                   </div>
                 </dl>

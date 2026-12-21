@@ -5,7 +5,7 @@ import { BlueprintFrame, FixtureBadge, MonoLabel } from "@/components/blueprint/
 import { HoldoutLiftChart } from "@/components/charts/HoldoutLiftChart";
 import { api } from "@/lib/api/client";
 import { cityMeta } from "@/lib/city";
-import { formatInt } from "@/lib/format";
+import { formatDecimal, formatInt, formatPct, formatSigned } from "@/lib/format";
 import {
   localizeCategoryName,
   localizeHoldoutNote,
@@ -50,7 +50,7 @@ export function HoldoutPanel() {
   const { holdout } = report;
   const isFixture = holdout.status === "fixture";
   const headline = [
-    { label: bi("Citylyst Feasibility", "Skor Permintaan Citylyst"), value: holdout.headline.model_recall_pct, lead: true },
+    { label: bi("Citylyst demand score", "Skor permintaan Citylyst"), value: holdout.headline.model_recall_pct, lead: true },
     { label: bi("Population density only", "Kepadatan penduduk saja"), value: holdout.headline.population_recall_pct },
     { label: bi("Random", "Acak (random)"), value: holdout.headline.random_recall_pct },
   ];
@@ -87,7 +87,7 @@ export function HoldoutPanel() {
           <div key={item.label} className={item.lead ? "bg-signal-soft p-3" : "bg-surface p-3"}>
             <dt className="mono-label text-ink-3">{item.label}</dt>
             <dd className="mt-1.5 font-mono text-[28px] font-semibold leading-none text-ink">
-              {item.value}
+              {formatDecimal(item.value)}
               <span className="text-[14px] font-normal text-ink-3">%</span>
             </dd>
             <dd className="mt-1 text-[12px] text-ink-2">
@@ -107,10 +107,6 @@ export function HoldoutPanel() {
   );
 }
 
-function signed(value: number): string {
-  const rounded = Math.round(value * 10) / 10;
-  return `${rounded > 0 ? "+" : rounded < 0 ? "−" : ""}${Math.abs(rounded).toFixed(1)}`;
-}
 
 /** Strict test: whole H3 blocks hidden at once, against two baselines, with Moran's I on the residuals. */
 export function SpatialCvPanel() {
@@ -161,7 +157,7 @@ export function SpatialCvPanel() {
           <div key={item.label} className={item.lead ? "bg-signal-soft p-3" : "bg-surface p-3"}>
             <dt className="mono-label text-ink-3">{item.label}</dt>
             <dd className="mt-1.5 font-mono text-[28px] font-semibold leading-none text-ink">
-              {item.value}
+              {formatDecimal(item.value)}
               <span className="text-[14px] font-normal text-ink-3">%</span>
             </dd>
           </div>
@@ -169,7 +165,7 @@ export function SpatialCvPanel() {
         <div className="bg-surface p-3">
           <dt className="mono-label text-ink-3">{bi("Lift vs population", "Lift vs populasi")}</dt>
           <dd className="mt-1.5 font-mono text-[28px] font-semibold leading-none text-ink">
-            ×{cv.headline.lift_vs_population.toFixed(2)}
+            ×{formatDecimal(cv.headline.lift_vs_population, 2)}
           </dd>
         </div>
       </dl>
@@ -213,19 +209,19 @@ export function SpatialCvPanel() {
                   </th>
                   <td className="px-3 py-2 text-right font-mono text-[13px] text-ink-2">{formatInt(row.pois)}</td>
                   <td className="px-3 py-2 text-right font-mono text-[13px] font-medium text-ink">
-                    {row.model_recall_at_25}%
+                    {formatPct(row.model_recall_at_25)}
                   </td>
-                  <td className="px-3 py-2 text-right font-mono text-[13px] text-ink-2">{row.population_recall_at_25}%</td>
+                  <td className="px-3 py-2 text-right font-mono text-[13px] text-ink-2">{formatPct(row.population_recall_at_25)}</td>
                   <td className={`px-3 py-2 text-right font-mono text-[13px] ${diff < 0 ? "text-avoid" : "text-ink"}`}>
-                    {signed(diff)}
+                    {formatSigned(diff)}
                   </td>
                   <td className="px-3 py-2 text-right font-mono text-[13px] text-ink-2">
-                    {row.activity_recall_at_25 !== undefined ? `${row.activity_recall_at_25}%` : "—"}
+                    {row.activity_recall_at_25 !== undefined ? formatPct(row.activity_recall_at_25) : "—"}
                   </td>
                   <td className="px-3 py-2 text-right font-mono text-[13px] text-ink-2">
-                    {row.residual_morans_i ?? "—"}
+                    {row.residual_morans_i === null || row.residual_morans_i === undefined ? "—" : formatDecimal(row.residual_morans_i, 3)}
                     <span className={`ml-1.5 text-[11px] ${clustered ? "text-warn" : "text-ink-3"}`}>
-                      {row.residual_morans_p !== null ? `p ${row.residual_morans_p}` : ""}
+                      {row.residual_morans_p !== null ? ` p ${formatDecimal(row.residual_morans_p, 3)}` : ""}
                     </span>
                   </td>
                 </tr>

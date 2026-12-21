@@ -54,6 +54,13 @@ NAME_RULES = {
         r"\bstkip\b|\bstmik\b|\bstiki?\b|\bstt\b|\buin\b|\biain\b|\bit ?telkom\b|\bfakultas\b"
     ),
 }
+# A landmark that carries another city's name and not this one's was pinned in the wrong place ("Bekasi square"
+# in Surabaya). Streets are often named after cities, so names that start like an address are left alone.
+OTHER_CITY = re.compile(
+    r"\b(?:jakarta|bekasi|bogor|depok|tangerang|bandung|semarang|jogja(?:karta)?|yogyakarta|surakarta|denpasar|medan|"
+    r"makassar|palembang|balikpapan|surabaya|malang|lumajang|jember|kediri|blitar|banyuwangi|madiun)\b"
+)
+STREET_NAME = re.compile(r"\b(?:jl|jln|jalan|halte|raya|embong|gang|simpang|cabang|konsulat|tujuan)\b")
 PUSKESMAS = re.compile(r"\bpuskesmas\b|\bpustu\b")
 BIG_TYPES = {"campus", "hospital", "mall", "market", "station"}
 API_TYPES = {"campus", "station", "hospital", "market", "mall", "office"}
@@ -76,11 +83,23 @@ def _overture_candidates(out) -> pd.DataFrame:
     return ov[["id", "name", "type", "lat", "lon", "area_m2", "source"]]
 
 
+def misplaced(names: pd.Series, region: Region) -> pd.Series:
+    """True for landmarks that belong to another city, by their own name or by the region's manual list."""
+    lower = names.fillna("").str.lower().str.strip()
+    own = region.name.lower().removeprefix("kota ").removeprefix("kabupaten ")
+    elsewhere = lower.str.contains(OTHER_CITY) & ~lower.str.contains(rf"\b{own}\b") & ~lower.str.contains(STREET_NAME)
+    return elsewhere | lower.isin({n.lower() for n in region.misplaced_landmarks})
+
+
 def run(region: Region) -> None:
     out = interim_dir(region.id)
     osm = pd.read_parquet(out / "osm_anchor_candidates.parquet")
     cand = pd.concat([osm, _overture_candidates(out)], ignore_index=True)
     cand = cand[cand["type"] != "industrial"]  # industrial land is handled per cell in osm_context
+    wrong_city = misplaced(cand["name"], region)
+    if wrong_city.any():
+        print(f"  dropped {int(wrong_city.sum())} landmarks named after another city")
+        cand = cand[~wrong_city].copy()
     # Consistent typing across sources: higher-education names are campuses even when a source filed them
     # as schools ("FTEIC ITTelkom Surabaya"), and puskesmas get their own type (business_types refers to it).
     lower = cand["name"].fillna("").str.lower()

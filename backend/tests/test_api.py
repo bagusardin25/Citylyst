@@ -166,9 +166,10 @@ def test_risk_tolerance_picks_the_ranking_basis(client, mode, risk, basis):
     recs = result["recommendations"]
     assert recs, result.get("empty")
     assert all(engine.ranked_gap(r, basis) > engine.MIN_GAP for r in recs)
+    # Both city-wide modes list by the index printed on the cards; find mode used to sort by the gap.
     if mode == "find_location":
-        gaps = [engine.ranked_gap(r, basis) for r in recs]
-        assert gaps == sorted(gaps, reverse=True)
+        scores = [r["scores"]["opportunity"]["score"] for r in recs]
+        assert scores == sorted(scores, reverse=True)
     if basis == "conservative":
         assert all(r["confidence"]["level"] != "low" for r in recs)
 

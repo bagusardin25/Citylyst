@@ -69,6 +69,7 @@ class Provider:
     timeout_s: float
     extra: dict = field(default_factory=dict)
     share: float = 0.0  # fraction of agent runs this provider leads when it is not first in the chain
+    last_answer_at: float | None = None  # monotonic time of its last usable answer
     down_until: float = 0.0  # circuit breaker: skipped until this monotonic time after a failure
 
 
@@ -97,6 +98,20 @@ class LLM:
             f"{p.name}:{p.model}" + (f" (leads {min(p.share, 1):.0%} of runs)" if p is sharer else "")
             for p in self.providers
         )
+
+    def status(self) -> list[dict]:
+        """What really happened with each provider since the start: a configured key is not yet a working one.
+        Reads memory only, so a health check never spends a token."""
+        now = time.monotonic()
+        return [
+            {
+                "provider": p.name,
+                "model": p.model,
+                "state": "resting" if p.down_until > now else "answering" if p.last_answer_at else "not used yet",
+                "last_answer_s_ago": round(now - p.last_answer_at) if p.last_answer_at else None,
+            }
+            for p in self.providers
+        ]
 
     def for_run(self) -> LLM:
         """The chain one agent run uses for all of its calls.
@@ -157,7 +172,14 @@ class LLM:
             if not response.choices:
                 errors.append(f"{p.name}: empty response")
                 continue
-            msg = response.choices[0].message
+            choice = response.choices[0]
+            msg = choice.message
+            if getattr(choice, "finish_reason", None) == "length" and not msg.tool_calls:
+                # Stopped at the token limit: half a sentence must not pass for an answer.
+                errors.append(f"{p.name}: answer cut off at the token limit")
+                log.warning("llm provider %s: %s", p.name, errors[-1])
+                continue
+            p.last_answer_at = time.monotonic()
             usage = response.usage
             return Completion(
                 content=(msg.content or "").strip(),

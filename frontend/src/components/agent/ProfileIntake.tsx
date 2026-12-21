@@ -101,9 +101,11 @@ export function ProfileIntake() {
         hint={
           ownsSpace
             ? home
-              ? bi("Rent is set to Rp0 for the area around your home pin.", "Sewa diatur Rp0 untuk blok di sekitar pin rumahmu.")
-              : bi("Pin your home on the map to set rent to Rp0 for that spot.", "Pasang pin rumah di peta agar sewa di titik tersebut jadi Rp0.")
-            : undefined
+              ? bi("Rent is Rp0 in every figure. Spots away from your pin say what renting there would add.", "Sewa Rp0 di semua hitungan. Titik di luar pinmu diberi catatan berapa kalau harus menyewa.")
+              : bi("Rent is Rp0 in every figure.", "Sewa Rp0 di semua hitungan.")
+            : profile.monthly_rent_idr
+              ? bi(`Using your rent: ${formatIdr(profile.monthly_rent_idr)} a month.`, `Memakai sewamu: ${formatIdr(profile.monthly_rent_idr)} per bulan.`)
+              : undefined
         }
       >
         <Chip pressed={ownsSpace} onClick={() => toggleAsset("owns_space")}>
@@ -160,6 +162,9 @@ export function profileSummary(profile: UserProfile, locale: Locale = "en"): str
     parts.push(locale === "id" ? item.idLabel : item.en);
   }
   if (profile.assets?.includes("owns_space")) parts.push(locale === "id" ? "Tempat sendiri" : "Own space");
+  else if (profile.monthly_rent_idr) {
+    parts.push(locale === "id" ? `Sewa ${formatIdr(profile.monthly_rent_idr)}/bln` : `Rent ${formatIdr(profile.monthly_rent_idr)}/mo`);
+  }
   if (profile.payback_months) {
     parts.push(locale === "id" ? `Balik modal ${profile.payback_months} bln` : `${profile.payback_months} mo payback`);
   }

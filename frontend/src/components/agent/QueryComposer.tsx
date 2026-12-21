@@ -15,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { Button, MonoLabel, cx } from "@/components/blueprint/primitives";
-import { cityMeta, featuredAreaNames, useCurrentCity } from "@/lib/city";
+import { CITY_SWITCHING, DEFAULT_CITY, cityMeta, featuredAreaNames, useCurrentCity } from "@/lib/city";
 import { NEAR_ANCHOR_LABELS, intentNotes, readIntent, savePendingLaunch } from "@/lib/intent";
 import { formatCoord, formatIdr, formatUsdApprox } from "@/lib/format";
 import { parseArea, parseBudgetIdr, parseDistanceKm } from "@/lib/query";
@@ -27,10 +27,13 @@ import { ProfileIntake, profileSummary } from "./ProfileIntake";
 
 const BUDGET_MIN = 5;
 const BUDGET_MAX = 250;
+const BUDGET_STEP = 5;
 const BUDGET_PRESETS = [25, 50, 100];
 
 type CategoryGroup = "all" | "food" | "service" | "retail";
 
+/** Mirrors engine.ESSENTIAL_DESERT_TYPES. */
+const ESSENTIAL_IDS = new Set(["pharmacy", "grocery", "laundry", "moto_repair", "barbershop"]);
 const FOOD_IDS = new Set(["eatery", "coffee_shop", "bakery"]);
 const RETAIL_IDS = new Set(["grocery", "pharmacy", "phone_counter", "building_supply", "pet_shop"]);
 
@@ -226,9 +229,9 @@ function BudgetField({ stepNumber }: { stepNumber?: string }) {
           aria-label={bi("Starting budget in million rupiah", "Modal awal dalam juta rupiah")}
           min={BUDGET_MIN}
           max={BUDGET_MAX}
-          step={5}
+          step={BUDGET_STEP}
           value={Math.min(BUDGET_MAX, Math.max(BUDGET_MIN, millions))}
-          onChange={(event) => setBudget(Number(event.target.value) * 1e6)}
+          onChange={(event) => setBudget(Math.round(Number(event.target.value) / BUDGET_STEP) * BUDGET_STEP * 1e6)}
           className="bp-range"
           style={rangeFill(Math.min(BUDGET_MAX, Math.max(BUDGET_MIN, millions)), BUDGET_MIN, BUDGET_MAX)}
         />
@@ -456,7 +459,7 @@ function ProfileDisclosure() {
   );
 }
 
-function RunButton({ label, disabled }: { label: string; disabled?: boolean }) {
+function RunButton({ label, disabled, onRun }: { label: string; disabled?: boolean; onRun?: () => void }) {
   const runStatus = useWorkspaceStore((s) => s.runStatus);
   const run = useWorkspaceStore((s) => s.run);
   const cancelRun = useWorkspaceStore((s) => s.cancelRun);
@@ -470,7 +473,7 @@ function RunButton({ label, disabled }: { label: string; disabled?: boolean }) {
     );
   }
   return (
-    <Button variant="primary" className="w-full" disabled={disabled} onClick={() => void run()}>
+    <Button variant="primary" className="w-full" disabled={disabled} onClick={() => (onRun ? onRun() : void run())}>
       <Play aria-hidden size={13} strokeWidth={1.75} />
       {label}
     </Button>
@@ -499,6 +502,9 @@ function RecommendForm({ city }: { city: CityProfile | null }) {
   const textId = useId();
   const parseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const parseSeq = useRef(0);
+  /** A note typed but not read yet. A search started now has to read it first. */
+  const unread = useRef<string | null>(null);
+  const [reading, setReading] = useState(false);
   const exampleArea = featuredAreaNames(cityId, city?.featured_areas)[0] ?? cityMeta(cityId).label;
 
   useEffect(() => {
@@ -534,22 +540,42 @@ function RecommendForm({ city }: { city: CityProfile | null }) {
     setUnderstood(notes);
     setOtherCity(null);
     if (parseTimer.current) clearTimeout(parseTimer.current);
+    parseSeq.current += 1; // whatever is still being read belongs to an older sentence
     if (!text.trim()) {
+      unread.current = null;
       clearBusinessPreference();
       return;
     }
+    unread.current = text;
+    parseTimer.current = setTimeout(() => void readNote(text), 450);
+  }
+
+  /** Reads the note into the form. False when the search should wait: the note is about another city. */
+  async function readNote(text: string): Promise<boolean> {
+    if (parseTimer.current) clearTimeout(parseTimer.current);
     const seq = ++parseSeq.current;
-    parseTimer.current = setTimeout(() => {
-      void readIntent(text, cityId, city?.area_names).then((intent) => {
-        if (seq !== parseSeq.current) return; // a newer keystroke owns the chips
-        if (intent.city_id && intent.city_source === "text" && intent.city_id !== cityId) {
-          setOtherCity({ id: intent.city_id, intent, text });
-          return;
-        }
-        applyIntent(intent, { switchMode: false });
-        setUnderstood(intentNotes(intent, locale, (id) => bizName(id, id)));
-      });
-    }, 450);
+    const intent = await readIntent(text, cityId, city?.area_names);
+    if (seq !== parseSeq.current) return false; // a newer keystroke owns the chips
+    unread.current = null;
+    if (intent.city_id && intent.city_source === "text" && intent.city_id !== cityId) {
+      setOtherCity({ id: intent.city_id, intent, text });
+      return false;
+    }
+    applyIntent(intent, { switchMode: false });
+    setUnderstood(intentNotes(intent, locale, (id) => bizName(id, id)));
+    return true;
+  }
+
+  /** Someone quick on the button used to search on half a sentence: the budget was in, the business was not. */
+  async function submit() {
+    if (reading) return;
+    if (unread.current !== null) {
+      setReading(true);
+      const ready = await readNote(unread.current);
+      setReading(false);
+      if (!ready) return;
+    }
+    await run();
   }
 
   return (
@@ -607,7 +633,7 @@ function RecommendForm({ city }: { city: CityProfile | null }) {
                 value={queryText}
                 onChange={(event) => handleText(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void run();
+                  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void submit();
                 }}
                 placeholder={bi(
                   `e.g. I have Rp50M, want a food business near ${exampleArea}, max 3 km, not laundry`,
@@ -652,11 +678,19 @@ function RecommendForm({ city }: { city: CityProfile | null }) {
       </div>
 
       <div className="space-y-2 pt-0.5">
-        <RunButton label={t("composer.recommendBtn")} disabled={budgetIdr <= 0} />
+        <RunButton
+          label={reading ? bi("Reading your note…", "Membaca catatanmu…") : t("composer.recommendBtn")}
+          disabled={budgetIdr <= 0 || reading}
+          onRun={() => void submit()}
+        />
         {runStatus === "idle" && (
           <button
             type="button"
             onClick={() => {
+              if (CITY_SWITCHING && cityId !== DEFAULT_CITY) {
+                window.location.assign(`/explore?city=${DEFAULT_CITY}&preset=mr-a`);
+                return;
+              }
               applyMrAPreset();
               setUnderstood([]);
               void useWorkspaceStore.getState().run();
@@ -680,6 +714,40 @@ function RecommendForm({ city }: { city: CityProfile | null }) {
 }
 
 /* ---------------------------------------------------------------- M3 form */
+
+/** "Check my spot" is for a place someone has, so it asks whether they own it: that decides the rent in every figure. */
+function PremisesChoice() {
+  const owns = useWorkspaceStore((s) => s.profile.assets?.includes("owns_space") ?? false);
+  const toggleAsset = useWorkspaceStore((s) => s.toggleAsset);
+  const { bi } = useI18n();
+  const options = [
+    { own: true, label: bi("I own it (no rent)", "Milik sendiri (sewa Rp0)") },
+    { own: false, label: bi("I would rent it", "Masih menyewa") },
+  ];
+  return (
+    <div>
+      <p className="text-[13px] font-semibold text-ink">{bi("Is the place yours?", "Tempatnya milik sendiri?")}</p>
+      <div role="group" aria-label={bi("Is the place yours?", "Tempatnya milik sendiri?")} className="mt-1.5 grid grid-cols-2 gap-1.5">
+        {options.map((option) => (
+          <button
+            key={String(option.own)}
+            type="button"
+            aria-pressed={owns === option.own}
+            onClick={() => {
+              if (owns !== option.own) toggleAsset("owns_space");
+            }}
+            className={cx(
+              "rounded-bp border px-2 py-1.5 text-[12px] font-medium transition-colors duration-150 ease-bp",
+              owns === option.own ? "border-strong bg-ink text-surface" : "border-hairline bg-surface text-ink-2 hover:border-strong hover:text-ink",
+            )}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function InspectForm({ city }: { city: CityProfile | null }) {
   const cityId = useCurrentCity();
@@ -728,6 +796,7 @@ function InspectForm({ city }: { city: CityProfile | null }) {
       </div>
 
       <BudgetField stepNumber="2" />
+      <PremisesChoice />
       <ProfileDisclosure />
 
       {inspectPoint && (
@@ -747,7 +816,10 @@ function DesertForm({ businessTypes }: { businessTypes: BusinessType[] }) {
   const runServiceDeserts = useWorkspaceStore((s) => s.runServiceDeserts);
   const runStatus = useWorkspaceStore((s) => s.runStatus);
   const { t, bi, bizShort } = useI18n();
-  const essentials = businessTypes.filter((b) => b.competition_pattern === "dispersed");
+  // Daily needs first (what "all essential services" scans), then the other businesses one by one.
+  const essentials = businessTypes
+    .filter((b) => b.competition_pattern === "dispersed")
+    .sort((a, b) => Number(ESSENTIAL_IDS.has(b.id)) - Number(ESSENTIAL_IDS.has(a.id)));
 
   return (
     <div className="space-y-3">
@@ -786,7 +858,7 @@ function DesertForm({ businessTypes }: { businessTypes: BusinessType[] }) {
                 desertBusinessId === null ? "text-surface/75" : "text-ink-3",
               )}
             >
-              {bi("Scan all everyday needs at once", "Pindai semua kebutuhan warga sekaligus")}
+              {bi("Pharmacy, groceries, laundry, motorbike repair, haircut", "Apotek, kelontong, laundry, bengkel motor, pangkas rambut")}
             </span>
           </button>
           {essentials.map((b) => {
@@ -846,8 +918,8 @@ function FindForm({ businessTypes }: { businessTypes: BusinessType[] }) {
     <div className="space-y-3">
       <p className="text-[12.5px] leading-snug text-ink-2">
         {bi(
-          "Pick the business you want to open — we will light up neighborhoods with strong demand and open room.",
-          "Pilih jenis usaha yang ingin kamu buka — kami akan tunjukkan lokasi dengan permintaan tinggi dan ruang buka lebar.",
+          "Pick the business you want to open. We will show areas with strong demand and fewer rivals than similar areas.",
+          "Pilih jenis usaha yang ingin kamu buka. Kami tunjukkan lokasi dengan permintaan tinggi dan pesaing lebih sedikit dari area mirip.",
         )}
       </p>
 
@@ -908,6 +980,7 @@ function FindForm({ businessTypes }: { businessTypes: BusinessType[] }) {
       </div>
 
       <BudgetField />
+      <HomeDisclosure />
       <ProfileDisclosure />
     </div>
   );
@@ -926,7 +999,7 @@ export function QueryComposer({
   const runStatus = useWorkspaceStore((s) => s.runStatus);
   const lastRequest = useWorkspaceStore((s) => s.lastRequest);
   const homeLabel = useWorkspaceStore((s) => s.homeLabel);
-  const { locale, bi } = useI18n();
+  const { locale, bi, bizName } = useI18n();
   const [collapsed, setCollapsed] = useState(false);
 
   // After a recommend or service_desert run starts, fold the form away so results get the room.
@@ -952,6 +1025,9 @@ export function QueryComposer({
                   )
                 : ""}
               {lastRequest.near_anchor_type ? ` · ${bi(...NEAR_ANCHOR_LABELS[lastRequest.near_anchor_type])}` : ""}
+              {(lastRequest.preferred_business_ids?.length ?? 0) > 3
+                ? ` · ${lastRequest.preferred_business_ids?.length} ${bi("business types", "jenis usaha")}`
+                : (lastRequest.preferred_business_ids ?? []).map((id) => ` · ${bizName(id, id)}`)}
             </p>
             {profile && <p className="mt-0.5 truncate text-[12px] text-ink-3">{profile}</p>}
           </div>

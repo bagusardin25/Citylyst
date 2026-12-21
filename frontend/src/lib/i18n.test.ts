@@ -67,8 +67,8 @@ describe("bilingual i18n catalog", () => {
       translate("id", "landing.inputPlaceholder", { city: "Malang", area: "Lowokwaru" }),
       "mis. Saya punya modal Rp50 juta untuk usaha di Malang, dekat Lowokwaru",
     );
-    assert.equal(localizeFitLabel("good_fit", "profile", "id"), "Sangat cocok");
-    assert.equal(localizeConfidenceLabel("high", "id"), "Data lengkap");
+    assert.equal(localizeFitLabel("good_fit", "profile", "id"), "Cocok untukmu");
+    assert.equal(localizeConfidenceLabel("high", "id"), "Data cukup");
     assert.match(mrAQueryForLocale("Malang", "id"), /pesangon Rp50 juta.*Malang/i);
   });
 });
