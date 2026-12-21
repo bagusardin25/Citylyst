@@ -54,7 +54,7 @@ describe("dynamic API data localization", () => {
         "Service desert lead: 4,200 residents within 500 m with 0 mapped pharmacy providers. Nearest mapped one is ~1.4 km away. Walk the area to verify informal shops.",
         "id",
       ),
-      /Zona kosong layanan: 4,200 warga.*0 apotek.*1\.4 km/i,
+      /Zona kosong layanan: 4\.200 warga.*0 apotek.*belum diverifikasi.*1,4 km/i,
     );
   });
 
@@ -90,7 +90,7 @@ describe("dynamic API data localization", () => {
         "Each city's Expected count is learned within that city alone, so gaps compare relative headroom inside each market.",
         "id",
       ),
-      /Angka perkiraan/i,
+      /Area mirip dicari/i,
     );
     assert.match(
       localizeReadinessReason("The model does not beat population density alone (lift 0.96).", "id"),

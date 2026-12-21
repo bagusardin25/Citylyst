@@ -24,8 +24,8 @@ const STORY_EN: { step: string; title: string; body: string; log: string }[] = [
   {
     step: "03",
     title: "He gets a clear plan, not a guess",
-    body: "A ranked shortlist showing local demand, room to open, realistic risks, permit steps, 3-scenario stress tests, and how many daily customers he needs to break even — all editable and printable.",
-    log: "Demand · Room to open · Stress test · Launch PDF",
+    body: "A ranked shortlist showing local demand, rivals compared with similar areas, realistic risks, permit steps, 3-scenario stress tests, and how many daily customers he needs to break even — all editable and printable.",
+    log: "Demand · Rivals · Stress test · Launch PDF",
   },
 ];
 
@@ -45,19 +45,19 @@ const STORY_ID: { step: string; title: string; body: string; log: string }[] = [
   {
     step: "03",
     title: "Ia dapat rencana nyata, bukan tebakan",
-    body: "Daftar peluang terurut lengkap dengan skor permintaan, ruang buka, risiko, uji stress test 3 skenario, alokasi modal, survei lapangan, hingga cetak Blueprint Peluncuran 30 Hari.",
-    log: "Permintaan · Ruang buka · Stress test · Blueprint PDF",
+    body: "Daftar peluang terurut lengkap dengan skor permintaan, jumlah pesaing dibanding area mirip, risiko, uji 3 skenario, alokasi modal, survei lapangan, hingga cetak Blueprint Peluncuran 30 Hari.",
+    log: "Permintaan · Pesaing · Uji skenario · Blueprint PDF",
   },
 ];
 
 const DIFFERENCES_EN: { title: string; body: string }[] = [
   {
     title: "Two scores, always shown apart",
-    body: "Local demand asks whether a business can survive in an area. Room to open asks whether supply is still short there. An empty street is not an opportunity unless both agree, and the ranking shows how much each one counted.",
+    body: "Local demand asks whether a business can survive in an area. The rival count, compared with similar areas, asks whether there is still room. An empty street is not an opportunity unless both agree, and the ranking shows how much each one counted.",
   },
   {
     title: "Compared against real neighborhoods",
-    body: "Every area is benchmarked against a dozen similar neighborhoods. “Similar areas support five laundries; this one has one” is a claim you can check on the map.",
+    body: "Every area is benchmarked against a dozen similar neighborhoods. “Similar areas have five laundries; this one has one” is a claim you can check on the map.",
   },
   {
     title: "Shows what is already crowded",
@@ -72,11 +72,11 @@ const DIFFERENCES_EN: { title: string; body: string }[] = [
 const DIFFERENCES_ID: { title: string; body: string }[] = [
   {
     title: "Dua skor, selalu ditampilkan terpisah",
-    body: "Permintaan lokal menilai apakah usaha bisa hidup di suatu blok. Ruang buka menilai apakah suplai masih kurang. Jalan yang kosong bukan peluang jika permintaannya tidak ada, dan peringkatnya menunjukkan bobot masing-masing.",
+    body: "Permintaan lokal menilai apakah usaha bisa hidup di suatu blok. Jumlah pesaing dibanding area mirip menilai apakah tempatnya masih longgar. Jalan yang kosong bukan peluang jika permintaannya tidak ada, dan peringkatnya menunjukkan bobot masing-masing.",
   },
   {
     title: "Dibandingkan dengan lingkungan nyata",
-    body: "Setiap blok dibandingkan dengan 12 lingkungan paling mirip di kota yang sama. Klaim seperti “area mirip menampung lima laundry; di sini baru satu” bisa langsung kamu cek di peta.",
+    body: "Setiap blok dibandingkan dengan 12 lingkungan paling mirip di kota yang sama. Klaim seperti “area mirip punya lima laundry; di sini baru satu” bisa langsung kamu cek di peta.",
   },
   {
     title: "Menunjukkan area yang sudah padat",
@@ -175,7 +175,7 @@ export default function HomePage() {
               title={bi("Where should I open it?", "Di mana lokasi terbaiknya?")}
               body={bi(
                 "Already have a pharmacy, salon, tutoring centre, or bakery in mind? Pick the category and see which neighborhoods have strong demand with room to spare.",
-                "Sudah punya ide seperti apotek, salon, bimbel, atau toko roti? Pilih jenis usahanya dan lihat lingkungan dengan permintaan tinggi serta ruang buka luas.",
+                "Sudah punya ide seperti apotek, salon, bimbel, atau toko roti? Pilih jenis usahanya dan lihat lingkungan dengan permintaan tinggi dan pesaing yang masih sedikit.",
               )}
               cta={bi("Find a location", "Cari lokasi")}
               href="/explore?mode=find"

@@ -8,7 +8,7 @@ import { ArrowRight, ArrowUpRight, Play } from "lucide-react";
 import { BlueprintFrame, Button, FixtureBadge, buttonClass, cx } from "@/components/blueprint/primitives";
 import { IS_FIXTURE, api } from "@/lib/api/client";
 import { cityMeta, featuredAreaNames, useCurrentCity } from "@/lib/city";
-import { formatIdr, formatUsdApprox } from "@/lib/format";
+import { formatDecimal, formatIdr, formatUsdApprox } from "@/lib/format";
 import { followIntentLanguage, readIntent, savePendingLaunch, unsupportedCityNotice } from "@/lib/intent";
 import { useI18n } from "@/lib/useI18n";
 import { MR_A_PRESET, useWorkspaceStore } from "@/stores/useWorkspaceStore";
@@ -214,6 +214,16 @@ function StripCell({
   );
 }
 
+function shortSourceName(name: string): string {
+  return name
+    .replace(/^Meta High Resolution Settlement Layer.*$/, "Meta HRSL")
+    .replace(/^BPS population projection.*$/, "BPS")
+    .replace(/^OCHA COD-AB.*$/, "OCHA COD-AB")
+    .replace(/^OSS-RBA \/ KBLI.*$/, "OSS KBLI")
+    .replace(/^Overture Maps /, "Overture ")
+    .replace(/ \(.*\)$/, "");
+}
+
 export function TransparencyStrip() {
   const { bi } = useI18n();
   const [report, setReport] = useState<MethodologyReport | null>(null);
@@ -240,16 +250,22 @@ export function TransparencyStrip() {
   const holdout = report?.holdout ?? null;
   const measured = holdout?.status === "measured";
   const lift = strict?.headline.lift_vs_population ?? holdout?.headline.lift_vs_population ?? 0;
-  const sourceNames = report?.sources.slice(0, 4).map((s) => s.name);
+  // The harder comparison goes next to the flattering one: nearby business density alone can do as well.
+  const activity = strict?.headline.activity_recall_pct;
+  const harder =
+    strict && activity !== undefined
+      ? bi(
+          ` Our score finds ${strict.headline.model_recall_pct}% of them; nearby business density alone finds ${activity}%.`,
+          ` Skor kami menemukan ${formatDecimal(strict.headline.model_recall_pct)}%; kepadatan usaha sekitar saja ${formatDecimal(activity)}%.`,
+        )
+      : "";
+  const sourceNames = report?.sources.map((s) => shortSourceName(s.name));
   const sourceCount = report?.sources.length ?? (IS_FIXTURE ? 4 : 7);
   const fallbackSources = IS_FIXTURE
     ? "Overture Maps · Foursquare OS · OpenStreetMap · WorldPop"
-    : "Overture Maps · OpenStreetMap · Meta HRSL · BPS";
-  // The strip names four sources; the count covers them all, so say how many more the link lists.
-  const shownSources = sourceNames?.length ? sourceNames : fallbackSources.split(" · ");
-  const moreSources = sourceCount - shownSources.length;
-  const sourceList =
-    shownSources.join(" · ") + (moreSources > 0 ? bi(` + ${moreSources} more`, ` + ${moreSources} lainnya`) : "");
+    : "Overture Places · OpenStreetMap · Meta HRSL · BPS · Overture Buildings · OCHA COD-AB · OSS KBLI";
+  // Every source by name: "7 sources" next to four of them raised the question which the other three are.
+  const sourceList = (sourceNames?.length ? sourceNames : fallbackSources.split(" · ")).join(" · ");
 
   const holdoutKicker =
     measured || !IS_FIXTURE
@@ -258,7 +274,7 @@ export function TransparencyStrip() {
 
   const holdoutValue =
     measured && holdout
-      ? `${lift.toFixed(2)}×`
+      ? `${formatDecimal(lift, 2)}×`
       : !IS_FIXTURE
         ? loading
           ? "…"
@@ -299,7 +315,7 @@ export function TransparencyStrip() {
       <StripCell
         kicker={holdoutKicker}
         value={holdoutValue}
-        body={holdoutBody}
+        body={holdoutBody + harder}
         href="/methodology#holdout"
         linkLabel={bi("See the test results", "Lihat hasil pengujian")}
       />

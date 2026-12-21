@@ -3,7 +3,6 @@ import type {
   ConfidenceLevel,
   Locale,
   PermitRiskLevel,
-  RankingBasis,
   UserFitBasis,
   UserFitLevel,
 } from "@/types/citylyst";
@@ -147,7 +146,7 @@ export function localizePattern(
   return locale === "id"
     ? {
         label: "Lebih sepi pesaing lebih baik",
-        short: "Pesaing sedikit lebih menguntungkan",
+        short: "Makin sedikit pesaing makin baik",
         body: "Kompetitor terdekat membagi pelanggan lokal, sehingga lebih sedikit pesaing berarti peluang lebih besar.",
       }
     : {
@@ -159,7 +158,7 @@ export function localizePattern(
 
 export function localizeFitLabel(level: UserFitLevel, basis: UserFitBasis | undefined, locale: Locale): string {
   if (locale === "id") {
-    if (level === "good_fit") return basis === "budget" ? "Sesuai modal" : "Sangat cocok";
+    if (level === "good_fit") return basis === "budget" ? "Sesuai modal" : "Cocok untukmu";
     if (level === "conditional_fit") return "Cocok bersyarat";
     return "Kurang cocok";
   }
@@ -170,13 +169,14 @@ export function localizeFitLabel(level: UserFitLevel, basis: UserFitBasis | unde
 
 export function localizeConfidenceLabel(level: ConfidenceLevel, locale: Locale): string {
   if (locale === "id") {
-    if (level === "high") return "Data lengkap";
-    if (level === "medium") return "Data cukup";
-    return "Data terbatas";
+    // Even the best-mapped trade has about half of its shops on the map, so nothing here is "complete".
+    if (level === "high") return "Data cukup";
+    if (level === "medium") return "Data sebagian";
+    return "Data tipis";
   }
-  if (level === "high") return "High confidence";
-  if (level === "medium") return "Medium confidence";
-  return "Low confidence";
+  if (level === "high") return "Fair data";
+  if (level === "medium") return "Partial data";
+  return "Thin data";
 }
 
 export function localizePermitRisk(level: PermitRiskLevel, locale: Locale): string {
@@ -192,15 +192,16 @@ export function localizePermitRisk(level: PermitRiskLevel, locale: Locale): stri
   return "High risk";
 }
 
-export function localizeGapLabel(basis: RankingBasis, locale: Locale): string {
-  if (locale === "id") {
-    if (basis === "conservative") return "celah aman";
-    if (basis === "median") return "celah median";
-    return "ruang buka";
-  }
-  if (basis === "conservative") return "low-end gap";
-  if (basis === "median") return "median gap";
-  return "room to open";
+const STAFF_ROLES: Record<string, { en: string; id: string }> = {
+  pharmacist: { en: "pharmacist", id: "apoteker" },
+  barista: { en: "barista", id: "barista" },
+  shop_assistant: { en: "shop assistant", id: "penjaga toko" },
+  operator: { en: "operator", id: "operator" },
+};
+
+/** Who the wage line pays (configs/business_types.yaml › money.staff.role). */
+export function staffRoleLabel(role: string | null | undefined, locale: Locale): string {
+  return (role && STAFF_ROLES[role]?.[locale]) || (locale === "id" ? "karyawan" : "employee");
 }
 
 export const MESSAGES = {
@@ -225,7 +226,7 @@ export const MESSAGES = {
     "nav.howItWorks": "How it works",
     "nav.guide": "Guide",
     "nav.openApp": "Open app",
-    "nav.cityPilot": "Pilot city",
+    "nav.cityPilot": "City",
     "nav.compareCities": "Compare",
     "nav.compareCitiesTitle": "Compare opportunities across cities",
     "nav.ready": "Ready",
@@ -303,8 +304,7 @@ export const MESSAGES = {
     "results.nearby": "nearby",
     "results.here": "here",
     "results.peersMore": "{more} of {total} similar neighborhoods have more",
-    "results.fieldGap": "field gap",
-    "results.zeroMapped": "0 mapped · {pop} residents",
+    "results.zeroMapped": "0 mapped, not verified · {pop} residents",
     "results.compareTop": "Compare #1 vs #2",
 
     "inspector.header": "Location details",
@@ -337,13 +337,13 @@ export const MESSAGES = {
     "be.leaseDeposit": "Lease deposit / upfront rent",
     "be.equipment": "Equipment & setup",
     "be.initialStock": "Initial stock & supplies",
-    "be.cashBuffer": "Cash safety reserve",
+    "be.cashBuffer": "Cash reserve",
     "be.runway": "Safety cushion",
     "be.monthsShort": "mo",
 
     // Share
     "share.title": "Share this spot",
-    "share.subtitle": "No login needed — encodes your spot, financial sliders, and field check right into the URL.",
+    "share.subtitle": "No login needed. The link carries this spot, your costs, survey and profile, never your home pin.",
     "share.copy": "Copy shareable link",
     "share.copied": "Link copied!",
     "share.whatsapp": "Send via WhatsApp",
@@ -366,7 +366,7 @@ export const MESSAGES = {
     "modal.shortlistTitle": "Saved Shortlist",
     "modal.shortlistEmpty": "Bookmark up to 6 spots from the list or inspector to compare them side by side.",
     "modal.benchmarkTitle": "Cross-City Opportunity Benchmark",
-    "modal.benchmarkSubtitle": "Compare open cells, service deserts, and top leads across all built pilot cities.",
+    "modal.benchmarkSubtitle": "Compare open cells, service deserts, and top leads across every available city.",
     "modal.switchCity": "Switch to city",
     "modal.exportPdf": "Launch Blueprint PDF",
     "modal.close": "Close",
@@ -399,7 +399,7 @@ export const MESSAGES = {
     "nav.howItWorks": "Cara kerja",
     "nav.guide": "Panduan",
     "nav.openApp": "Buka aplikasi",
-    "nav.cityPilot": "Kota pilot",
+    "nav.cityPilot": "Kota",
     "nav.compareCities": "Bandingkan",
     "nav.compareCitiesTitle": "Bandingkan peluang antar kota",
     "nav.ready": "Siap",
@@ -410,7 +410,7 @@ export const MESSAGES = {
     "landing.headlineLead": "Temukan usaha yang masih dibutuhkan",
     "landing.headlineAccent": "kotamu.",
     "landing.subtitle":
-      "Citylyst memeriksa setiap blok lingkungan di 16 kategori UMKM untuk menunjukkan di mana usaha kecil bisa berkembang — dan mana yang masih punya ruang buka. Berbasis data kota terbuka, bukan tebakan.",
+      "Citylyst memeriksa setiap blok lingkungan di 16 kategori UMKM untuk menunjukkan di mana usaha kecil bisa berkembang — dan mana yang pesaingnya masih sedikit. Berbasis data kota terbuka, bukan tebakan.",
     "landing.inputLabel": "Masukkan modal dan kota tujuanmu",
     "landing.inputPlaceholder": "mis. Saya punya modal Rp50 juta untuk usaha di {city}, dekat {area}",
     "landing.explore": "Jelajahi",
@@ -477,8 +477,7 @@ export const MESSAGES = {
     "results.nearby": "sekitar",
     "results.here": "di sini",
     "results.peersMore": "{more} dari {total} area mirip punya lebih banyak usaha",
-    "results.fieldGap": "celah survei",
-    "results.zeroMapped": "0 tercatat · {pop} warga",
+    "results.zeroMapped": "0 tercatat, belum diverifikasi · {pop} warga",
     "results.compareTop": "Bandingkan #1 vs #2",
 
     "inspector.header": "Rincian lokasi",
@@ -511,13 +510,13 @@ export const MESSAGES = {
     "be.leaseDeposit": "DP sewa / biaya tempat awal",
     "be.equipment": "Peralatan & renovasi",
     "be.initialStock": "Stok awal & perlengkapan",
-    "be.cashBuffer": "Dana cadangan operasional",
+    "be.cashBuffer": "Dana cadangan",
     "be.runway": "Ketahanan kas",
     "be.monthsShort": "bln",
 
     // Share
     "share.title": "Bagikan lokasi ini",
-    "share.subtitle": "Tanpa login — tautan membawa titik lokasi, angka simulasi, dan catatan survei langsung di URL.",
+    "share.subtitle": "Tanpa login. Tautan membawa lokasi ini, angka biaya, survei, dan profilmu, tapi tidak pin rumahmu.",
     "share.copy": "Salin tautan",
     "share.copied": "Tautan disalin!",
     "share.whatsapp": "Kirim via WhatsApp",
@@ -540,7 +539,7 @@ export const MESSAGES = {
     "modal.shortlistTitle": "Daftar Simpanan",
     "modal.shortlistEmpty": "Tandai hingga 6 lokasi dari daftar atau rincian untuk dibandingkan berdampingan.",
     "modal.benchmarkTitle": "Perbandingan Peluang Antar Kota",
-    "modal.benchmarkSubtitle": "Bandingkan jumlah sel terbuka, zona kosong, dan peluang teratas di seluruh kota pilot.",
+    "modal.benchmarkSubtitle": "Bandingkan jumlah sel terbuka, zona kosong, dan peluang teratas di semua kota yang tersedia.",
     "modal.switchCity": "Pindah ke kota ini",
     "modal.exportPdf": "Ekspor Blueprint PDF",
     "modal.close": "Tutup",
@@ -549,7 +548,7 @@ export const MESSAGES = {
     "bp.back": "Kembali ke peta",
     "bp.print": "Cetak / Simpan PDF",
     "bp.kicker": "CITYLYST · SURVEI LAPANGAN & BLUEPRINT PELUNCURAN 30 HARI",
-    "bp.stressHeading": "Uji Stress Test Finansial 3 Skenario",
+    "bp.stressHeading": "Uji ketahanan: 3 skenario",
     "bp.capitalHeading": "Alokasi Modal & Ketahanan Kas",
   },
 } as const;

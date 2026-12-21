@@ -115,8 +115,8 @@ export function ExplodedDiagram() {
         <title id="diagram-title">{bi("From city to score", "Dari data kota menjadi skor")}</title>
         <desc id="diagram-desc">
           {bi(
-            "Four data layers — the H3 grid, population, demand anchors and existing businesses — feed a similar-area model that estimates the expected number of businesses. Expected becomes the Feasibility score, and expected minus existing becomes the Opportunity Gap.",
-            "Empat lapisan data — grid H3, populasi, pusat keramaian, dan usaha eksisting — masuk ke model area pembanding yang memperkirakan jumlah usaha wajar. Nilai wajar menjadi skor Permintaan (Feasibility), dan selisih wajar dikurangi eksisting menjadi Ruang Buka (Opportunity Gap).",
+            "Four data layers — the H3 grid, population, demand anchors and existing businesses — feed a similar-area model that estimates the expected number of businesses. Where an area ranks in the city becomes the demand score, and expected minus existing shows whether it has fewer or more rivals than similar areas.",
+            "Empat lapisan data — grid H3, populasi, pusat keramaian, dan usaha eksisting — masuk ke model area pembanding yang memperkirakan jumlah usaha wajar. Posisi suatu area di dalam kota menjadi skor permintaan, dan selisih wajar dikurangi eksisting menunjukkan pesaingnya lebih sedikit atau lebih banyak dari area mirip.",
           )}
         </desc>
 
@@ -163,10 +163,10 @@ export function ExplodedDiagram() {
         <g>
           <rect x="716" y="58" width="162" height="68" fill="var(--bg-surface)" stroke="var(--ink-primary)" strokeWidth="1" />
           <text x="726" y="77" fontFamily="var(--font-mono)" fontSize="9.5" letterSpacing="0.8" fill="var(--ink-muted)">
-            {bi("FEASIBILITY", "PERMINTAAN LOKAL")}
+            {bi("DEMAND SCORE", "SKOR PERMINTAAN")}
           </text>
           <text x="726" y="98" fontFamily="var(--font-mono)" fontSize="13" fontWeight="600" fill="var(--ink-primary)">
-            scale(Expected)
+            {bi("rank in city", "peringkat di kota")}
           </text>
           <text x="726" y="114" fontFamily="var(--font-sans)" fontSize="10.5" fill="var(--ink-secondary)">
             {bi("0–100 per city · validated", "0–100 per kota · tervalidasi")}
@@ -176,7 +176,7 @@ export function ExplodedDiagram() {
         <g>
           <rect x="716" y="194" width="162" height="68" fill="var(--signal-orange-soft)" stroke="var(--ink-primary)" strokeWidth="1" />
           <text x="726" y="213" fontFamily="var(--font-mono)" fontSize="9.5" letterSpacing="0.8" fill="var(--ink-muted)">
-            {bi("OPPORTUNITY GAP", "RUANG BUKA (GAP)")}
+            {bi("RIVALS VS SIMILAR", "PESAING VS AREA MIRIP")}
           </text>
           <text x="726" y="234" fontFamily="var(--font-mono)" fontSize="13" fontWeight="600" fill="var(--ink-primary)">
             Expected − Existing

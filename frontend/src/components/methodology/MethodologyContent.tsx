@@ -30,7 +30,7 @@ const HOLDOUT_STEPS_EN: { title: string; body: string }[] = [
   },
   {
     title: "Re-score the whole city",
-    body: "Feasibility is recomputed for every hexagon without knowing where the hidden businesses are.",
+    body: "The demand score is recomputed for every hexagon without knowing where the hidden businesses are.",
   },
   {
     title: "Count how many are recovered",
@@ -45,7 +45,7 @@ const HOLDOUT_STEPS_ID: { title: string; body: string }[] = [
   },
   {
     title: "Hitung ulang seluruh kota",
-    body: "Skor Permintaan (Feasibility) dihitung ulang di setiap heksagon tanpa mengetahui di mana usaha yang disembunyikan berada.",
+    body: "Skor permintaan dihitung ulang di setiap heksagon tanpa mengetahui di mana usaha yang disembunyikan berada.",
   },
   {
     title: "Hitung berapa yang ditemukan kembali",
@@ -57,17 +57,17 @@ const SCORE_CARDS_EN = [
   {
     kicker: "Similarity",
     title: "Weights are learned, then shown",
-    body: "Two areas are similar when demand, anchors and (where available) purchasing power are similar. How much each factor counts is fitted on the city's own data and displayed on every card.",
+    body: "Each area is compared with 12 others in the city, at most two from the same kelurahan and none from its own. Two areas are similar when demand, anchors and (where available) purchasing power are similar. How much each factor counts is fitted on the city's own data and displayed on every card.",
   },
   {
     kicker: "Competition pattern",
     title: "Laundries repel, cafés cluster",
-    body: "Dispersed types (laundry, pharmacy, grocery) lose customers to neighbours, so the gap is used as-is. Clustered types (cafés, eateries) are only ranked where a scene already exists.",
+    body: "Dispersed types (laundry, pharmacy, grocery) lose customers to neighbours, so the difference with similar areas is used as-is. Clustered types (cafés, eateries) are only ranked where a scene already exists.",
   },
   {
     kicker: "Ranking",
     title: "Filter first, then one open index",
-    body: "Budget and distance from home remove candidates, and only the top quarter of the city by local demand is considered. The rest are ordered by the opportunity index: room to open 30%, demand 20%, payback 18%, capital fit 12%, data confidence 10%, permits 5%, purchasing power 5%. Zoning is not checked for you; every card links to the official map.",
+    body: "Budget and distance from home remove candidates, and only the top quarter of the city by local demand is considered. The rest are ordered by the opportunity index: fewer rivals than similar areas 30%, demand 20%, payback 18%, capital fit 12%, data confidence 10%, permits 5%, purchasing power 5%. Zoning is not checked for you; every card links to the official map.",
   },
 ];
 
@@ -75,17 +75,17 @@ const SCORE_CARDS_ID = [
   {
     kicker: "Kemiripan area",
     title: "Bobot dipelajari, lalu ditampilkan",
-    body: "Dua area dianggap mirip bila permintaan, pusat keramaian, dan (jika ada) daya belinya serupa. Besar bobot tiap faktor dipelajari dari data kota itu sendiri dan ditampilkan di setiap kartu.",
+    body: "Setiap area dibandingkan dengan 12 area lain di kota yang sama, paling banyak dua dari satu kelurahan dan tidak ada yang dari kelurahannya sendiri. Dua area dianggap mirip bila permintaan, pusat keramaian, dan (jika ada) daya belinya serupa. Besar bobot tiap faktor dipelajari dari data kota itu sendiri dan ditampilkan di setiap kartu.",
   },
   {
     kicker: "Pola persaingan",
     title: "Laundry menyebar, kafe mengumpul",
-    body: "Usaha menyebar (laundry, apotek, kelontong) berbagi pelanggan dengan pesaing sekitar, sehingga celah dipakai langsung. Usaha mengumpul (kafe, warung makan) hanya diurutkan di kawasan yang sudah hidup.",
+    body: "Usaha menyebar (laundry, apotek, kelontong) berbagi pelanggan dengan pesaing sekitar, sehingga selisihnya dengan area mirip dipakai langsung. Usaha mengumpul (kafe, warung makan) hanya diurutkan di kawasan yang sudah hidup.",
   },
   {
     kicker: "Pemeringkatan",
     title: "Saring dulu, lalu satu indeks terbuka",
-    body: "Modal dan jarak dari rumah menyaring kandidat, dan hanya seperempat kota teratas menurut permintaan yang dipertimbangkan. Sisanya diurutkan dengan indeks peluang: ruang buka 30%, permintaan 20%, balik modal 18%, kecocokan modal 12%, keyakinan data 10%, izin 5%, daya beli 5%. Zonasi tidak kami cek; setiap kartu menautkan ke peta resminya.",
+    body: "Modal dan jarak dari rumah menyaring kandidat, dan hanya seperempat kota teratas menurut permintaan yang dipertimbangkan. Sisanya diurutkan dengan indeks peluang: pesaing lebih sedikit dari area mirip 30%, permintaan 20%, balik modal 18%, kecocokan modal 12%, keyakinan data 10%, izin 5%, daya beli 5%. Zonasi tidak kami cek; setiap kartu menautkan ke peta resminya.",
   },
 ];
 
@@ -100,11 +100,11 @@ const COMMITMENTS_EN: { title: string; body: string }[] = [
   },
   {
     title: "Uncertainty is shown",
-    body: "Every result has a confidence level that asks two things: is this area well mapped, and is this kind of business well mapped? It is only high when at least 40% of such businesses are estimated to be on the map.",
+    body: "Every result has a confidence level that asks two things: is this area well mapped, and is this kind of business well mapped? It is only high when at least 50% of such businesses are estimated to be on the map.",
   },
   {
     title: "Claims stop where proof stops",
-    body: "Only Feasibility is validated, by a random holdout and by spatial block cross-validation. Gap is shown as open arithmetic — expected minus existing — with no claim that it has been proven.",
+    body: "Only the demand score is validated, by a random holdout and by spatial block cross-validation. The rival count is shown as open arithmetic — expected minus existing — with no claim that it has been proven.",
   },
   {
     title: "Aggregate and open data only",
@@ -127,11 +127,11 @@ const COMMITMENTS_ID: { title: string; body: string }[] = [
   },
   {
     title: "Ketidakpastian ditampilkan terbuka",
-    body: "Tingkat keyakinan menjawab dua hal: apakah area ini terpetakan dengan baik, dan apakah jenis usaha ini terpetakan dengan baik? Nilainya tinggi hanya jika minimal 40% usaha sejenis diperkirakan sudah tercatat.",
+    body: "Tingkat keyakinan menjawab dua hal: apakah area ini terpetakan dengan baik, dan apakah jenis usaha ini terpetakan dengan baik? Nilainya tinggi hanya jika minimal 50% usaha sejenis diperkirakan sudah tercatat.",
   },
   {
     title: "Klaim berhenti di batas bukti",
-    body: "Hanya skor Permintaan (Feasibility) yang divalidasi lewat holdout acak dan validasi blok spasial. Ruang Buka (Gap) ditampilkan sebagai hitungan terbuka — wajar dikurangi eksisting — tanpa klaim prediksi omzet.",
+    body: "Hanya skor permintaan yang divalidasi lewat holdout acak dan validasi blok spasial. Selisih jumlah pesaing ditampilkan sebagai hitungan terbuka — wajar dikurangi eksisting — tanpa klaim prediksi omzet.",
   },
   {
     title: "Hanya data agregat dan terbuka",
@@ -278,11 +278,11 @@ export function MethodologyContent() {
 Existing(h, b)    = businesses of type b actually
                     inside h's catchment
 
-Feasibility(h, b) = half a Poisson model of residents,
+Demand(h, b)      = half a Poisson model of residents,
                     buildings, roads and landmarks,
                     half nearby business density
-                    (scaled 0–100 per city)
-Gap(h, b)         = Expected(h, b) − Existing(h, b)`,
+                    (93 = beats 93% of the city's areas)
+Rivals(h, b)      = Expected(h, b) − Existing(h, b)`,
                 `Expected(h, b)    = jumlah usaha jenis b yang biasanya
                     ada di area yang mirip dengan h
 Existing(h, b)    = jumlah usaha jenis b yang tercatat
@@ -291,14 +291,14 @@ Existing(h, b)    = jumlah usaha jenis b yang tercatat
 Permintaan(h, b)  = separuh model Poisson dari warga,
                     bangunan, jalan, dan pusat keramaian,
                     separuh kepadatan usaha sekitar
-                    (diskalakan 0–100 per kota)
-Ruang Buka(h, b)  = Expected(h, b) − Existing(h, b)`,
+                    (93 = mengungguli 93% area di kota)
+Pesaing(h, b)     = Expected(h, b) − Existing(h, b)`,
               )}
             </pre>
             <dl className="grid content-start gap-4">
               <div className="border-l-2 border-ink pl-3">
                 <dt className="text-[15px] font-semibold">
-                  {bi("Local demand (Feasibility)", "Permintaan lokal (Feasibility)")}
+                  {bi("Demand score", "Skor permintaan")}
                 </dt>
                 <dd className="mt-1 text-[14px] leading-relaxed text-ink-2">
                   {bi(
@@ -309,12 +309,12 @@ Ruang Buka(h, b)  = Expected(h, b) − Existing(h, b)`,
               </div>
               <div className="border-l-2 border-signal pl-3">
                 <dt className="text-[15px] font-semibold">
-                  {bi("Room to open (Opportunity gap)", "Ruang buka (Opportunity gap)")}
+                  {bi("Rivals compared with similar areas", "Pesaing dibanding area mirip")}
                 </dt>
                 <dd className="mt-1 text-[14px] leading-relaxed text-ink-2">
                   {bi(
-                    "Is local supply still short compared with similar neighborhoods? Positive means fewer shops than typical; negative means the area is already crowded.",
-                    "Apakah suplai lokal masih kurang dibanding lingkungan serupa? Nilai positif berarti lebih sedikit dari rata-rata; negatif berarti area sudah padat pesaing.",
+                    "Does this area have fewer or more of these shops than similar neighborhoods? The cards say it in words (roomier, similar, more crowded) with both counts next to it.",
+                    "Apakah usaha sejenis di sini lebih sedikit atau lebih banyak daripada di area yang mirip? Kartu menuliskannya dengan kata (lebih longgar, setara, lebih padat) beserta kedua jumlahnya.",
                   )}
                 </dd>
               </div>
@@ -343,7 +343,7 @@ Ruang Buka(h, b)  = Expected(h, b) − Existing(h, b)`,
                 "Sembunyikan usaha nyata. Lihat apakah skor menemukannya.",
               )}
               lede={bi(
-                "A location score is easy to make and hard to trust. The test below asks a simple question: if we remove businesses that genuinely exist, does Feasibility still rank their locations highly?",
+                "A location score is easy to make and hard to trust. The test below asks a simple question: if we remove businesses that genuinely exist, does the demand score still rank their locations highly?",
                 "Skor lokasi mudah dibuat, tetapi sulit dipercaya tanpa bukti. Pengujian di bawah menjawab pertanyaan sederhana: jika usaha yang benar-benar ada kami hapus dari data, apakah skor Permintaan tetap menempatkan lokasinya di peringkat atas?",
               )}
             />
@@ -379,12 +379,12 @@ Ruang Buka(h, b)  = Expected(h, b) − Existing(h, b)`,
 
             <div className="mt-6 max-w-[78ch] border-l-2 border-signal pl-4">
               <h3 className="text-[15.5px] font-semibold">
-                {bi("Why only Feasibility is validated this way", "Mengapa hanya skor Permintaan yang diuji dengan cara ini")}
+                {bi("Why only the demand score is validated this way", "Mengapa hanya skor Permintaan yang diuji dengan cara ini")}
               </h3>
               <p className="mt-1.5 text-[14px] leading-relaxed text-ink-2">
                 {bi(
-                  "Hidden businesses sit in areas that are already busy, and Gap is low precisely in busy areas. Scoring Gap against them would punish it for doing its job. So Gap is published as transparent arithmetic, and Citylyst does not claim it is proven.",
-                  "Usaha yang disembunyikan berada di kawasan yang memang sudah ramai, sedangkan Ruang Buka (Gap) justru rendah di kawasan yang sudah penuh. Menguji Gap terhadapnya sama saja menghukumnya karena bekerja sesuai fungsinya. Karena itu Gap disajikan sebagai hitungan terbuka, dan Citylyst tidak mengklaimnya sebagai ramalan pasti.",
+                  "Hidden businesses sit in areas that are already busy, and the “fewer rivals” part is low precisely in busy areas. Scoring it against them would punish it for doing its job. So the rival count is published as transparent arithmetic, and Citylyst does not claim it is proven.",
+                  "Usaha yang disembunyikan berada di kawasan yang memang sudah ramai, sedangkan nilai “pesaing lebih sedikit” justru rendah di kawasan yang sudah penuh. Mengujinya dengan cara ini sama saja menghukumnya karena bekerja sesuai fungsinya. Karena itu selisih jumlah pesaing disajikan sebagai hitungan terbuka, dan Citylyst tidak mengklaimnya sebagai ramalan pasti.",
                 )}
               </p>
             </div>
