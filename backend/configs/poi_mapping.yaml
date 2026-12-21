@@ -114,19 +114,35 @@ llm_verify:
       beauty_salon: Beauty or hair salon mainly for women, or a general unisex salon.
       other: Anything else.
 
+# Names that are not a shop at all, whatever the source filed them under: a bare street address.
+not_a_shop:
+  names: ['^\s*(jl|jln|jalan)\b[\s.]']
+
+# Registered companies (distributors, factories, head offices) filed as if they were the neighbourhood shop.
+# Only for trades people walk into; a building-materials or printing PT can be a real competitor.
+companies:
+  names: ['^\s*(pt|cv)\b[\s.]', '[\s.,](pt|cv)\.?(\s+tbk)?\s*$', '\bpersero\b', '\btbk\b', '\boffice\s+pt\b']
+  except: '\b(apotek|apotik|kimia farma)\b'
+  business_types: [laundry, pharmacy, coffee_shop, eatery, bakery, grocery, barbershop, beauty_salon, phone_counter, pet_shop]
+
 business_types:
   laundry:
+    # Machine sellers, perfume suppliers and franchise ads are not laundries.
+    exclude_names: ['\bmesin\b.*laundry', 'laundry.*\bmesin\b', '\bsupp?lier\b', 'franchise', 'waralaba', '(paket|peluang) usaha', 'perlengkapan', 'peralatan', 'chemical', 'equipment', 'distributor', 'bibit parfum', '\bparfum ?laundry', '\bkontraktor\b', 'konsultan']
     overture: [laundromat, dry_cleaning, laundry_service]
     osm: [{ shop: laundry }, { shop: dry_cleaning }]
     fsq: [Laundry Service, Laundromat, Dry Cleaner]
     names: ['laundr', 'londri', '\bbinatu\b', 'cuci kiloan']
   pharmacy:
-    exclude_names: ['pharmaceutical', '\bindustri\b', 'pedagang besar farmasi', '\bpbf\b']
+    # Factories, herbal and jamu shops, health-supplement offices and government stores do not fill prescriptions.
+    exclude_names: ['pharmaceutical', '\bindustri\b', 'pedagang besar farmasi', '\bpbf\b', '\bgudang\b', '\bkantor\b', '\bjamu\b', '^(?!.*(apotek|apotik)).*\bherbal', 'herbalife', 'nutrition']
     overture: [pharmacy]
     osm: [{ amenity: pharmacy }, { healthcare: pharmacy }]
     fsq: [Pharmacy]
     names: ['\bapotek\b', '\bapotik\b', '\bpharmacy\b']
   coffee_shop:
+    # Bean, powder and machine sellers, and food places filed as cafés that never mention coffee.
+    exclude_names: ['\bmesin (kopi|roasting|espresso)', '\b(supp?lier|produsen|distributor|pabrik)\b', '\b(jual|biji) kopi\b', '^(?!.*(ketan|kedai|warung|cafe)).*\b(kopi|koffie)\b.*\bbubuk\b', '^(?!.*(kopi|coffee|cafe|kafe|café|warkop|ngopi|koffie|roast|studio)).*(burger|durian|martabak|seblak|bakso|\bmie\b|\bnasi\b|\bayam\b|dawet|penyet)']
     overture: [coffee_shop, cafe, tea_room, bubble_tea_shop, hong_kong_style_cafe]
     osm: [{ amenity: cafe }, { cuisine: coffee_shop }]
     fsq: [Coffee Shop, Café, Cafe, Tea Room, Bubble Tea Shop]
@@ -136,7 +152,7 @@ business_types:
     overture_hierarchy: [restaurant]
     osm: [{ amenity: restaurant }, { amenity: fast_food }, { amenity: food_court }]
     fsq: [Restaurant, Indonesian Restaurant, Fast Food Restaurant, Food Truck, Food Court, Noodle Restaurant]
-    names: ['\bwarung\b', '\bwarteg\b', '^rm\.? ', 'rumah makan', '^depot\b(?! (air|isi))', 'lalapan', 'penyetan', '\bsoto\b', '\bbakso\b', 'mie ayam', '\bpecel\b', '\brawon\b', '\bsate\b', '^nasi ', 'ayam goreng', 'ayam geprek', '\bbebek\b', 'seafood', 'resto']
+    names: ['\bwarung\b', '\bwarteg\b', '^rm\.? ', 'rumah makan', '^depot\b(?! (air|isi))', 'lalapan', 'penyetan', '\bsoto\b', '\bbakso\b', 'mie ayam', '\bpecel\b', '\brawon\b', '\bsate\b', '^nasi ', 'ayam goreng', 'ayam geprek', '\bbebek\b', 'seafood', 'resto', '\bburger\b', 'martabak', 'seblak', '^mie ']
   bakery:
     overture: [bakery, cupcake_shop, patisserie_cake_shop]
     osm: [{ shop: bakery }, { shop: pastry }, { craft: bakery }]

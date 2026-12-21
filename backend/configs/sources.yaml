@@ -51,6 +51,13 @@ cod_ps:
   download_url: https://data.humdata.org/dataset/7e00297b-7b5b-4a98-932d-509f298fd8a8/resource/8f6f09d2-95f7-42dc-b6f1-aead319607f3/download/idn_admpop_adm2_2020_v3.csv
   version: "2020 (v3)"
 
+bps_projection:
+  name: BPS population projection 2025 (via Databoks)
+  provides: Regency/city population totals used to calibrate the population grid
+  license: Public statistics (BPS)
+  url: https://databoks.katadata.co.id/en/demographics/statistics/6840369d662c7/population-projection-of-east-java-in-2025
+  version: "2025"
+
 hrsl:
   name: Meta High Resolution Settlement Layer (Data for Good)
   provides: 30 m population grid with youth, elderly, under-five, women and men layers

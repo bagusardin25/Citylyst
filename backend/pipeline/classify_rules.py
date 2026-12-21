@@ -88,6 +88,16 @@ class Classifier:
         self.substitutes = {k: _Rule.from_config(v) for k, v in mapping.get("substitutes", {}).items()}
         self.groups = {k: _Rule.from_config(v) for k, v in mapping.get("ambiguous_groups", {}).items()}
         self.chain_flags = re.compile(mapping["chain_flags"]) if mapping.get("chain_flags") else None
+        self.not_a_shop = _regex((mapping.get("not_a_shop") or {}).get("names") or [])
+        companies = mapping.get("companies") or {}
+        self.companies = _regex(companies.get("names") or [])
+        self.companies_except = re.compile(companies["except"]) if companies.get("except") else None
+        self.company_types = frozenset(companies.get("business_types") or [])
+
+    def _is_company(self, text: str) -> bool:
+        if not self.companies or not self.companies.search(text):
+            return False
+        return not (self.companies_except and self.companies_except.search(text))
 
     def classify(
         self,
@@ -108,6 +118,12 @@ class Classifier:
             fsq_leaves=frozenset(label.split(">")[-1].strip().lower() for label in fsq_labels or []),
         )
         is_chain = bool(self.chain_flags and self.chain_flags.search(text))
+        if self.not_a_shop and self.not_a_shop.search(text):
+            return Classification(None, "other", is_chain=is_chain)
+        company = self._is_company(text)
+
+        def excluded(key: str, rule: _Rule) -> bool:
+            return rule.excluded(text) or (company and key in self.company_types)
 
         # 1. Chain or substitute brands, and substitute categories.
         for key, rule in self.substitutes.items():
@@ -122,7 +138,7 @@ class Classifier:
             hits = [
                 k
                 for k, rule in self.types.items()
-                if test(rule, poi) and not rule.excluded(text) and (not rule.require_name or rule.name_match(text))
+                if test(rule, poi) and not excluded(k, rule) and (not rule.require_name or rule.name_match(text))
             ]
             if hits:
                 named = [k for k in hits if self.types[k].name_match(text)]
@@ -131,7 +147,7 @@ class Classifier:
                 others = [
                     k
                     for k, rule in self.types.items()
-                    if k not in hits and rule.name_match(text) and not rule.excluded(text)
+                    if k not in hits and rule.name_match(text) and not excluded(k, rule)
                 ]
                 if others:
                     return Classification(others[0], "name_over_category", is_chain=is_chain)
@@ -147,7 +163,7 @@ class Classifier:
 
         # 4. Name keywords for POIs with a generic or missing category.
         for business_id, rule in self.types.items():
-            if rule.name_match(text) and not rule.excluded(text):
+            if rule.name_match(text) and not excluded(business_id, rule):
                 return Classification(business_id, "name", is_chain=is_chain)
 
         # 5. Generic-word substitutes (hotel, warnet, toko obat).

@@ -108,11 +108,15 @@ def run(region: Region) -> None:
         pop[column] = pop["h3_index"].map(sums).fillna(0.0)
         print(f"  {layer}: {data.shape[1]}×{data.shape[0]} px, {pop[column].sum():,.0f} people in study grid")
 
-    # Calibrate to BPS 2020. Only the core regency/city lies entirely inside the grid, so its factor
+    # Calibrate to the BPS total. Only the core regency/city lies entirely inside the grid, so its factor
     # (BPS total / HRSL total) is applied to the whole study area, buffer included.
     bps = _bps_2020_adm2()
     core_codes = [f"ID{c.bps_code}" for c in region.core]
     target = float(bps.loc[bps["adm2_pcode"].isin(core_codes), "bps_2020"].sum())
+    year = 2020
+    if region.population.get("total"):
+        # A newer official total beats the 2020 projection (Lumajang's was 7 % under its own census).
+        target, year = float(region.population["total"]), int(region.population["year"])
     core_mask = pop["adm2_pcode"].isin(core_codes)
     hrsl_core = float(pop.loc[core_mask, "pop_total"].sum())
     factor = target / hrsl_core if target > 0 and hrsl_core > 0 else 1.0
@@ -121,4 +125,4 @@ def run(region: Region) -> None:
     pop["calibration_factor"] = factor
 
     pop.drop(columns=["adm2_pcode", "in_core"]).to_parquet(out / "population_hex.parquet", index=False)
-    print(f"  HRSL core total {hrsl_core:,.0f} → BPS 2020 {target:,.0f} (factor {factor:.3f})")
+    print(f"  HRSL core total {hrsl_core:,.0f} → BPS {year} {target:,.0f} (factor {factor:.3f})")
