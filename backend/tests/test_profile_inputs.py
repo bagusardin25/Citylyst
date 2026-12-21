@@ -51,7 +51,9 @@ def test_payback_and_income_targets_drive_the_break_even(region):
     assert mine["scores"] == base["scores"]
 
 
-def test_own_premises_drop_the_rent_only_at_the_home_cell(region):
+def test_own_premises_mean_no_rent_anywhere(region):
+    """A retired teacher with his own shop-house saw "rent Rp5 million, deposit Rp30 million" in Finance and the
+    printed plan: the rent was only dropped in the one hexagon under his pin."""
     cell = _cell(region)
     other = next(c for c in engine.candidates(region, "laundry").index if c != cell)
     profile = UserProfile(assets=["owns_space"])
@@ -61,9 +63,23 @@ def test_own_premises_drop_the_rent_only_at_the_home_cell(region):
     no_pin = engine.build_item(region, "laundry", cell, 50_000_000, profile)
     assert at_home["break_even_defaults"]["monthly_rent_idr"] == 0
     assert at_home["break_even_defaults"]["assumptions_meta"]["monthly_rent_idr"] == "your own premises"
-    assert any("own premises" in r for r in at_home["user_fit"]["reasons"])
-    assert elsewhere["break_even_defaults"]["monthly_rent_idr"] > 0
-    assert no_pin["break_even_defaults"]["monthly_rent_idr"] > 0
+    assert any("own your premises" in r for r in at_home["user_fit"]["reasons"])
+    for item in (elsewhere, no_pin):
+        assert item["break_even_defaults"]["monthly_rent_idr"] == 0
+        assert item["break_even_defaults"]["assumptions_meta"]["monthly_rent_idr"] == "your own premises"
+    # Away from the pin the item says what renting there would add; at the pin there is nothing to say.
+    assert any("renting here would add about IDR 2.5M" in r for r in elsewhere["risks"])
+    assert not any("renting here" in r for r in at_home["risks"] + no_pin["risks"])
+
+
+def test_a_stated_rent_replaces_the_assumption_everywhere(region):
+    cells = list(engine.candidates(region, "laundry").index[:3])
+    for cell in cells:
+        item = engine.build_item(region, "laundry", cell, 50_000_000, UserProfile(monthly_rent_idr=4_000_000))
+        assert item["break_even_defaults"]["monthly_rent_idr"] == 4_000_000
+        assert item["break_even_defaults"]["assumptions_meta"]["monthly_rent_idr"] == "your rent"
+    both = UserProfile(monthly_rent_idr=4_000_000, assets=["owns_space"])
+    assert engine.build_item(region, "laundry", cells[0], 50e6, both)["break_even_defaults"]["monthly_rent_idr"] == 0
 
 
 def test_required_assets_shape_the_fit():
@@ -102,8 +118,7 @@ def test_recommend_always_checks_own_premises(region):
     assert own["h3_index"] == cell and "laundry" in own["business_types_with_open_gap"]
     result = events[-1]
     assert all(r["break_even_defaults"]["payback_months"] == 24 for r in result["recommendations"])
-    for r in result["recommendations"]:
-        assert (r["break_even_defaults"]["monthly_rent_idr"] == 0) == (r["h3_index"] == cell)
+    assert all(r["break_even_defaults"]["monthly_rent_idr"] == 0 for r in result["recommendations"])
     assert result["request"]["profile"]["assets"] == ["owns_space"]
 
 

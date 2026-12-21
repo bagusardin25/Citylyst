@@ -47,10 +47,12 @@ for (const t of types) {
 {
   const ownProfile = { skills: [], time: null, risk: null, assets: ["owns_space"], payback_months: 12, income_target_idr: 5e6 };
   const plain = await post("/cities/surabaya/dossier", { h3_index: sampleCell, business_id: "laundry", budget_idr: 50e6, profile: ownProfile });
+  // Own premises are rent-free at every spot, not only at the home pin; the same person renting does pay.
+  const renting = await post("/cities/surabaya/dossier", { h3_index: sampleCell, business_id: "laundry", budget_idr: 50e6, profile: { ...ownProfile, assets: [] } });
   const own = await post("/cities/surabaya/dossier", { h3_index: sampleCell, business_id: "laundry", budget_idr: 50e6, home: plain.centroid, profile: ownProfile });
   check("POST dossier own premises at home pin", S.recommendationItemSchema, own);
   const d = own.break_even_defaults;
-  if (d.monthly_rent_idr !== 0 || d.payback_months !== 12 || d.owner_income_idr !== 5e6 || plain.break_even_defaults.monthly_rent_idr === 0) {
+  if (d.monthly_rent_idr !== 0 || d.payback_months !== 12 || d.owner_income_idr !== 5e6 || plain.break_even_defaults.monthly_rent_idr !== 0 || renting.break_even_defaults.monthly_rent_idr === 0) {
     failures++;
     console.log("FAIL  own premises / payback / income not applied", JSON.stringify(d));
   } else console.log("ok    own premises → rent 0, payback 12, income 5M");
