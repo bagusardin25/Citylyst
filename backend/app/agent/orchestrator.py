@@ -132,7 +132,8 @@ def _cache_key(region: RegionData, req: AgentRunRequest, llm: LLM) -> str:
 # ---------------------------------------------------------------------------------- narrative parsing
 _MARKDOWN = re.compile(r"(\*\*|__|`|^#+\s*|^\s*[-*•]\s+)", re.MULTILINE)
 # Some models cite the context block as "[context]"; it is not a step, so the marker is dropped.
-_OTHER_MARKERS = re.compile(r"\[\s*(?:context|data|ctx)[^\]]{0,20}\]", re.IGNORECASE)
+# Field paths a model copies from the context, however long: "[data.validation.spatial_cv]".
+_OTHER_MARKERS = re.compile(r"\[\s*(?:context|data|ctx)[^\]\n]{0,120}\]", re.IGNORECASE)
 
 
 def parse_narrative(text: str, run: Run, extra_sources: list) -> dict:
@@ -298,6 +299,7 @@ async def _narrate(run: Run, result: dict, llm: LLM, key: str) -> AsyncIterator[
         and synthesis["citations"]
         and len(synthesis["flagged_numbers"]) <= MAX_FLAGGED_AFTER_RETRY
         and len(synthesis["text"]) >= 40
+        and re.search(r"[.!?…][\"'”)\]]*$", synthesis["text"])  # a paragraph that just stops is not shown
         and not off_language(text)
         and not missing_demo(text)
         and not leaked_mock(text)

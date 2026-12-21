@@ -6,8 +6,9 @@ import json
 import re
 
 from app.agent.run import Run
+from app.engine import fmt_idr
 
-PROMPT_VERSION = "2026-12-22.1"
+PROMPT_VERSION = "2026-12-22.3"
 
 SYSTEM = """You are Citylyst's spatial analyst. You help someone in Indonesia decide where to open a small \
 business, using only the outputs of deterministic tools. The core tools have already run; their outputs are \
@@ -67,6 +68,13 @@ asks about a city, business, or question outside what the engine scored, say it 
 offer the closest verified alternative; do not improvise. In multi-turn discussion, never restate a number from \
 memory: re-read the step it came from and cite it again.
 
+14. The active search is context.request: use its budget_idr, never an amount from an older sentence. The first \
+recommendation is the strongest for this person. If a later one has a higher opportunity index, it ranks lower because \
+it fits their profile less; say that instead of calling it the strongest. The demand score is the share of the city's \
+areas this one beats (83 means it beats 83% of them): give it once, never next to a second percentage. Compare a spot \
+with similar areas by the two counts (how many here, how many there), never by the signed gap, and never say how many \
+more shops "fit": that count is not a capacity.
+
 Structure: the strongest lead and why (similar areas vs what exists), how it fits this person (budget, profile), \
 what it takes to break even, then the main risk or what to check next. For the fit, use only the reasons in the \
 lead's user_fit: say it matches their skills or background only when a reason says "Matches your … background". \
@@ -76,7 +84,8 @@ never tell the person to avoid the area as a whole. When a step reports peers_wi
 the similar areas have more than this area (for example "10 of 12 similar areas have more"); it is easier to \
 trust than an average. If the \
 score step's ranking_basis is "median" or "conservative", say in one clause that, because of the person's risk \
-tolerance, leads were ranked on the median or lower quartile of similar areas instead of their average. If the \
+tolerance, leads were compared with the middle one, or the quarter with the fewest shops, of the similar areas \
+instead of their average; never write "median", "quartile" or "kuartil". If the \
 break-even inputs include the person's own payback target, income target (owner_income_idr) or no rent because \
 they own the premises, say so when you give the customers-per-day figure. If the score step reports own_premises, \
 say what their own place supports."""
@@ -232,6 +241,27 @@ def _compact_item(item: dict) -> dict:
     }
 
 
+def _place_only(point: dict | None) -> dict | None:
+    return {k: v for k, v in point.items() if k != "centroid"} if point else None
+
+
+def current_query_text(req) -> str | None:
+    """The person's sentence with its budget brought up to date. They type "modal 10 juta", then move the slider to
+    2 juta: left as it was, the old amount is a number the model may quote as theirs."""
+    if not req.query_text:
+        return req.query_text
+    from app.agent import intent  # intent reads the engine; imported here to keep prompts light
+
+    text = intent.normalize(req.query_text)
+    stated = intent.parse_money(text)["budget_idr"]
+    if stated is None or abs(stated - req.budget_idr) < 1:
+        return req.query_text
+    for m in intent.money_mentions(text):
+        if abs(m["value"] - stated) < 1:
+            return f"{text[: m['start']]}{fmt_idr(req.budget_idr, 'id')}{text[m['end'] :]}"
+    return req.query_text
+
+
 def context_block(run: Run, result: dict) -> dict:
     """What the LLM may use besides the steps: the request, the city, and the final lists."""
     req = run.req
@@ -242,7 +272,7 @@ def context_block(run: Run, result: dict) -> dict:
         "max_distance_km": req.max_distance_km,
         "business_id": req.business_id,
         "profile": req.profile.model_dump(),
-        "query_text": req.query_text,
+        "query_text": current_query_text(req),
     }
     return {
         "request": {k: v for k, v in request.items() if v is not None},
@@ -251,8 +281,11 @@ def context_block(run: Run, result: dict) -> dict:
         "data_mode": effective_data_mode(req),
         "demo_preset": bool(getattr(req, "demo_preset", False)),
         "recommendations": [_compact_item(i) for i in result.get("recommendations", [])],
-        "avoid": result.get("avoid", []),
-        "inspected_point": result.get("inspected_point"),
+        # No coordinates: a crowded cell next to the home pin would give the pin away to three decimals.
+        "avoid": [
+            {k: v for k, v in a.items() if k not in ("centroid", "h3_index", "id")} for a in result.get("avoid", [])
+        ],
+        "inspected_point": _place_only(result.get("inspected_point")),
     }
 
 

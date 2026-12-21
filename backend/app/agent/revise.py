@@ -25,6 +25,7 @@ log = logging.getLogger("citylyst.revise")
 PLAN_KEYS = (
     "initial_capital_idr",
     "monthly_rent_idr",
+    "staff_monthly_idr",
     "other_monthly_costs_idr",
     "avg_ticket_idr",
     "gross_margin_pct",
@@ -64,7 +65,6 @@ REMOVE_WORDS = re.compile(r"(hapus|hilangkan|sembunyikan|buang|tanpa|tidak perlu
                           r"remove|hide|drop|delete|without|exclude)")
 STRATEGY_ASK = re.compile(r"(strategi|strategy|pendekatan|approach|rencana pemasaran|marketing|promosi|promotion)")
 CAPITAL_WORDS = re.compile(r"(modal|capital|investasi|investment|biaya awal|start ?up)")
-PRICE_RE = re.compile(r"(?:harga|tiket|ticket|price)\D{0,15}?(\d+(?:[.,]\d+)?)\s*(ribu|rb|k)(?![a-z])")
 MARGIN_RE = re.compile(r"margin\D{0,10}?(\d{1,2}(?:[.,]\d)?)\s*%")
 PAYBACK_RE = re.compile(r"(?:balik modal|payback|bep|kembali modal)\D{0,20}?(\d{1,2})\s*(bulan|tahun|month|year)")
 OTHER_COST_RE = re.compile(r"(?:biaya (?:operasional|lain|lainnya|bulanan)|operating cost|other cost)\D{0,15}?"
@@ -80,14 +80,17 @@ def read_instruction(text: str) -> dict:
     norm = intent.normalize(text)
     overrides: dict[str, float] = {}
     money = intent.parse_money(norm)
-    if money["rent_idr"]:
+    if money["rent_idr"] is not None:
         overrides["monthly_rent_idr"] = money["rent_idr"]
     if money["budget_idr"] and CAPITAL_WORDS.search(norm) and 1e6 <= money["budget_idr"] <= 5e10:
         overrides["initial_capital_idr"] = money["budget_idr"]
-    if money["income_idr"] and re.search(r"gaji|penghasilan pemilik|owner income|salary", norm):
+    if money["staff_idr"] is not None:
+        overrides["staff_monthly_idr"] = money["staff_idr"]
+    # Turnover is not income: "omzet 30 juta" says nothing about what the owner takes home.
+    if money["income_idr"] and not re.search(r"omzet|omset|revenue|turnover", norm):
         overrides["owner_income_idr"] = money["income_idr"]
-    if m := PRICE_RE.search(norm):
-        overrides["avg_ticket_idr"] = float(m.group(1).replace(",", ".")) * 1000
+    if price := intent.price_idr(norm):
+        overrides["avg_ticket_idr"] = price
     if m := MARGIN_RE.search(norm):
         overrides["gross_margin_pct"] = max(1.0, min(100.0, float(m.group(1).replace(",", "."))))
     if m := PAYBACK_RE.search(norm):
@@ -134,7 +137,7 @@ def rule_strategy(p: dict, profile, instruction: str, is_id: bool) -> str:
     growth = re.search(r"jangka panjang|ekspansi|cabang|scale|growth|berkembang", norm)
     online = re.search(r"online|digital|media sosial|sosmed|instagram|tiktok|ojol|gofood|grabfood|shopee", norm)
     rivals = mk["existing_count"]
-    f = engine.fmt_idr
+    f = engine.idr_formatter(is_id)
     radius = mk["catchment_radius_m"]
     if is_id:
         lines = [
@@ -251,10 +254,11 @@ async def llm_strategy(p: dict, instruction: str, language: str, current: str | 
 
 
 def _fmt_change(key: str, before: float | None, after: float, is_id: bool) -> str:
-    f = engine.fmt_idr
+    f = engine.idr_formatter(is_id)
     names = {
         "initial_capital_idr": ("start-up capital", "modal awal"),
         "monthly_rent_idr": ("monthly rent", "sewa bulanan"),
+        "staff_monthly_idr": ("staff wages", "gaji karyawan"),
         "other_monthly_costs_idr": ("other monthly costs", "biaya operasional lain"),
         "avg_ticket_idr": ("average ticket", "harga rata-rata"),
         "gross_margin_pct": ("gross margin", "margin kotor"),
@@ -313,6 +317,7 @@ async def revise(region: RegionData, req, client_key: str | None = None) -> dict
     before_values = {
         "initial_capital_idr": before_plan["capital"]["total_idr"],
         "monthly_rent_idr": before_plan["monthly_costs"]["rent_idr"],
+        "staff_monthly_idr": before_plan["monthly_costs"]["staff_idr"],
         "other_monthly_costs_idr": before_plan["monthly_costs"]["other_idr"],
         "owner_income_idr": before_plan["monthly_costs"]["owner_income_idr"],
         "avg_ticket_idr": before_plan["unit_economics"]["avg_ticket_idr"],
@@ -344,11 +349,11 @@ async def revise(region: RegionData, req, client_key: str | None = None) -> dict
         )
     else:
         tail = (
-            f" Skenario moderat sekarang: {base['customers_per_day']} pelanggan/hari, laba operasi "
-            f"{engine.fmt_idr(base['monthly_operating_profit_idr'])}/bulan."
+            f" Targetnya sekarang {base['customers_per_day']} pelanggan/hari, dengan laba operasi "
+            f"{engine.fmt_idr(base['monthly_operating_profit_idr'], 'id')}/bulan kalau tercapai."
             if is_id
-            else f" Base scenario now: {base['customers_per_day']} customers/day, operating profit "
-            f"{engine.fmt_idr(base['monthly_operating_profit_idr'])}/month."
+            else f" The target is now {base['customers_per_day']} customers/day, with an operating profit of "
+            f"{engine.fmt_idr(base['monthly_operating_profit_idr'])}/month if you reach it."
         )
         reply = ("Sudah diperbarui: " if is_id else "Updated: ") + "; ".join(changes) + "." + (
             tail if asked["overrides"] else ""

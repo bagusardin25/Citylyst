@@ -13,6 +13,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import re
 import time
 from collections.abc import AsyncIterator
@@ -75,7 +76,16 @@ trade-offs, or field checks. For a plan, group bullets under short bold labels s
 bulanan**, **Skenario**, **Pasar & pesaing**, **Langkah berikutnya** (English: **Start-up capital**, **Monthly \
 costs**, **Scenarios**, **Market & competitors**, **Next steps**); the app shows the full plan table under your \
 reply, so pick the figures that matter instead of listing every one. No # headings, no code blocks, no H3 cell IDs.
-10. Conversation: keep the thread. Build on what was already discussed (the business, spot and budget in earlier \
+10. The person's own figures: "selected" and "recommendations" already hold every cost they changed and every rival \
+they counted. Use those (current_costs, required_customers_per_day, opportunity_index, scores); numbers under \
+field_calibration that start with raw_ are from before the survey, so call them that or leave them out. Monthly costs \
+have separate lines for rent, staff wages (staff_monthly_idr), utilities and the owner's own income: say which are \
+included and never claim a line is missing when it is there. Compare a spot with similar areas by the two counts (how \
+many here, how many there), never by the signed gap, and never say how many more shops "fit".
+11. Accuracy questions: <data>.validation holds the published tests of the demand score. Quote them, including when \
+nearby business density alone does as well or better, and say what was not validated. Say "our test", never a \
+field name: names like data.validation mean nothing to the reader.
+12. Conversation: keep the thread. Build on what was already discussed (the business, spot and budget in earlier \
 messages) unless the user switches; when they change an assumption ("sewa 3 juta saja"), recompute with the tool \
 instead of reusing old figures, and say what changed."""
 
@@ -92,6 +102,12 @@ class DiscussRun:
         self.index = 0
         self.steps: list[dict] = []
         self.last: dict | None = None
+        self.scenarios = _scenarios(req)
+
+    def adjusted(self, item: dict) -> dict:
+        """The spot with the person's own costs and survey counts in it, exactly as the app shows it."""
+        ref = self.scenarios.get((item["business_id"], item["h3_index"]))
+        return _with_scenario(item, *ref) if ref else item
 
     async def step(self, spec: tools.Step) -> AsyncIterator[dict]:
         self.index += 1
@@ -111,7 +127,7 @@ class DiscussRun:
             **base,
             "status": "done",
             "summary": output["summary"],
-            "duration_ms": round((time.perf_counter() - started) * 1000),
+            "duration_ms": max(1, round(elapsed * 1000)),
             "raw_output": output["raw_output"],
         }
         if output.get("map_action"):
@@ -122,13 +138,76 @@ class DiscussRun:
 
 
 # ------------------------------------------------------------------ Context & helpers
+def _scenarios(req: AgentDiscussRequest) -> dict[tuple[str, str], tuple]:
+    """(business, cell) → (cost overrides, field findings) for every spot the person changed something at."""
+    refs = [*req.recommendations, *([req.selected] if req.selected else [])]
+    return {
+        (r.business_id, r.h3_index): (r.break_even_overrides, r.field_findings)
+        for r in refs
+        if r.break_even_overrides is not None or r.field_findings is not None
+    }
+
+
+def _with_scenario(item: dict, overrides, findings) -> dict:
+    """A copy of the item whose costs and rival counts are the person's own. Everything downstream (break-even,
+    plan, similar areas) then reads one set of figures instead of the defaults next to the corrections."""
+    rent = findings.actual_monthly_rent_idr if findings else None
+    out = {**item, "break_even_defaults": engine.apply_break_even_overrides(item["break_even_defaults"], overrides, rent)}
+    if findings is None:
+        return out
+    s = item["scores"]
+    raw = int(s["existing_count"])
+    now = max(0, raw - min(raw, len(set(findings.closed_competitor_ids))) + int(findings.extra_unmapped_competitors))
+    if now == raw:
+        return out
+    moved = now - raw
+    scores = {**s, "existing_count": now, "gap": round(s["gap"] - moved, 2), "counted_by": "the person's own field survey"}
+    if spread := s.get("peer_spread"):
+        scores["peer_spread"] = {
+            **spread,
+            "gap_q25": round(spread["gap_q25"] - moved, 2),
+            "gap_median": round(spread["gap_median"] - moved, 2),
+            "peers_with_more": sum(1 for p in item["comparable_areas"]["peer_cells"] if p["existing"] > now),
+        }
+    return {**out, "scores": scores}
+
+
+def _risk_words(item: dict, is_id: bool) -> str:
+    level = item["permit"]["risk_level"]
+    if is_id:
+        return {
+            "low": "risiko rendah",
+            "medium_low": "risiko menengah rendah",
+            "medium_high": "risiko menengah tinggi",
+            "high": "risiko tinggi",
+        }[level]
+    return f"{level.replace('_', '-')} risk"
+
+
+def _validation(region: RegionData) -> dict:
+    """How the demand score was tested, so a question about accuracy is answered with the published numbers."""
+    m = region.methodology
+    out: dict = {}
+    for key, what in (
+        ("spatial_cv", "whole city blocks hidden (the strict test)"),
+        ("holdout", "20% of real shops hidden at random (the easier test)"),
+    ):
+        head = (m.get(key) or {}).get("headline")
+        if head:
+            out[key] = {"test": what, **head}
+    out["not_validated"] = "the comparison with similar areas (expected minus existing) and the break-even assumptions"
+    return out
+
+
 def _selected_context(region: RegionData, req: AgentDiscussRequest, lang_code: str) -> dict | None:
     sel = req.selected
     if sel is None:
         return None
-    item = engine.build_item(region, sel.business_id, sel.h3_index, req.budget_idr, req.profile, home=req.home)
-    if item is None:
+    raw = engine.build_item(region, sel.business_id, sel.h3_index, req.budget_idr, req.profile, home=req.home)
+    if raw is None:
         return None
+    item = _with_scenario(raw, sel.break_even_overrides, sel.field_findings)
+    costs = item["break_even_defaults"]
     out: dict = {
         "business_id": item["business_id"],
         "business_name": item["business_name"],
@@ -138,12 +217,19 @@ def _selected_context(region: RegionData, req: AgentDiscussRequest, lang_code: s
         "user_fit": item["user_fit"],
         "permit_risk": item["permit"]["risk_level"],
         "kbli_code": item["permit"]["kbli_code"],
-        "break_even_defaults": item["break_even_defaults"],
+        # The figures on the person's screen: sliders, survey and document changes are already in them.
+        "current_costs": costs,
+        "required_customers_per_day": math.ceil(engine.required_customers_per_day(costs)),
+        "opportunity_index": engine.opportunity_for_item(
+            region,
+            raw,
+            req.budget_idr,
+            req.profile,
+            engine.ranking_basis(req.profile),
+            break_even=costs,
+            existing=int(item["scores"]["existing_count"]),
+        )["score"],
     }
-    if sel.break_even_overrides is not None:
-        ov = sel.break_even_overrides.model_dump(exclude_none=True)
-        if ov:
-            out["break_even_overrides"] = ov
     if sel.field_findings is not None:
         cal = engine.calibrate_spot(
             region,
@@ -168,6 +254,10 @@ def _build_context(region: RegionData, req: AgentDiscussRequest, lang_code: str)
             region, ref.business_id, ref.h3_index, req.budget_idr, req.profile, rank=ref.rank, home=req.home
         )
         if item:
+            raw = item
+            if ref.break_even_overrides is not None or ref.field_findings is not None:
+                item = _with_scenario(raw, ref.break_even_overrides, ref.field_findings)
+            costs = item["break_even_defaults"]
             recs.append(
                 {
                     "rank": ref.rank,
@@ -180,6 +270,17 @@ def _build_context(region: RegionData, req: AgentDiscussRequest, lang_code: str)
                     "existing_count": item["scores"]["existing_count"],
                     "gap": item["scores"]["gap"],
                     "user_fit": item["user_fit"]["level"],
+                    "monthly_rent_idr": costs["monthly_rent_idr"],
+                    "required_customers_per_day": math.ceil(engine.required_customers_per_day(costs)),
+                    "opportunity_index": engine.opportunity_for_item(
+                        region,
+                        raw,
+                        req.budget_idr,
+                        req.profile,
+                        engine.ranking_basis(req.profile),
+                        break_even=costs,
+                        existing=int(item["scores"]["existing_count"]),
+                    )["score"],
                 }
             )
     return {
@@ -195,6 +296,7 @@ def _build_context(region: RegionData, req: AgentDiscussRequest, lang_code: str)
         },
         "recommendations": recs,
         "selected": _selected_context(region, req, lang_code),
+        "validation": _validation(region),
     }
 
 
@@ -207,20 +309,26 @@ def _suggested_prompts(region: RegionData, req: AgentDiscussRequest, lang: str) 
         (a["kelurahan"] or a["name"]) if a["name"].lower() == city_word else a["name"]
         for a in engine.featured_areas(region)
     ] or [a["name"] for a in region.city.get("area_names", [])]
+    cells = region.cells
+    shown = [r.h3_index for r in req.recommendations if r.h3_index in cells.index]
     active_areas = {r.area_name.lower() for r in req.recommendations} | {
-        str(getattr(r, "kecamatan", "") or "").lower() for r in req.recommendations
+        str(name).lower() for name in (cells.loc[shown, "kecamatan"] if "kecamatan" in cells.columns else [])
     }
     other_area = next((a for a in sample_areas if a.lower() not in active_areas), None)
 
     out: list[str] = []
+    # Someone opening in their own place has no rent to raise: ask about the money that can really move.
+    rent_free = "owns_space" in req.profile.assets and not req.profile.monthly_rent_idr
     asks_plan = bool(_PLAN_RE.search((req.message or "").lower()))
     if asks_plan and (req.selected or req.recommendations):
         # Mid-plan: the natural next questions are changed assumptions, other places, other budgets, the document.
-        out.append("Bagaimana kalau sewanya naik 30%?" if is_id else "What if rent is 30% higher?")
+        if rent_free:
+            out.append("Bagaimana kalau ada 2 pesaing lagi?" if is_id else "What if 2 more rivals open?")
+        else:
+            out.append("Bagaimana kalau sewanya naik 30%?" if is_id else "What if rent is 30% higher?")
         out.append("Lokasi lain yang cocok untuk usaha ini?" if is_id else "Other good spots for this business?")
         out.append(
-            f"Bandingkan modal {engine.fmt_idr(req.budget_idr * 0.5).replace('IDR ', 'Rp')} vs "
-            f"{engine.fmt_idr(req.budget_idr).replace('IDR ', 'Rp')}"
+            f"Bandingkan modal {engine.fmt_idr(req.budget_idr * 0.5, 'id')} vs {engine.fmt_idr(req.budget_idr, 'id')}"
             if is_id
             else f"Compare budgets {engine.fmt_idr(req.budget_idr * 0.5)} vs {engine.fmt_idr(req.budget_idr)}"
         )
@@ -236,18 +344,21 @@ def _suggested_prompts(region: RegionData, req: AgentDiscussRequest, lang: str) 
                 "Evaluasi ulang berdasarkan temuan lapanganku" if is_id else "Re-evaluate with my field findings"
             )
         else:
-            out.append(
-                "Uji skenario: +2 pesaing rumahan & sewa naik 30%"
-                if is_id
-                else "Stress-test: +2 unmapped rivals & rent +30%"
-            )
+            if rent_free:
+                out.append("Uji skenario: +2 pesaing rumahan" if is_id else "Stress-test: +2 unmapped rivals")
+            else:
+                out.append(
+                    "Uji skenario: +2 pesaing rumahan & sewa naik 30%"
+                    if is_id
+                    else "Stress-test: +2 unmapped rivals & rent +30%"
+                )
         out.append("Usaha lain apa yang cocok di titik ini?" if is_id else "What other businesses fit this spot?")
     elif len(req.recommendations) >= 2:
         out.append("Buatkan rencana bisnis untuk #1" if is_id else "Make a business plan for #1")
         out.append("Bandingkan risiko #1 vs #2 untuk pemula" if is_id else "Compare risks of #1 vs #2")
     if other_area:
         out.append(
-            f"Kenapa daerah {other_area} nggak masuk top 5?" if is_id else f"Why wasn't {other_area} in the top 5?"
+            f"Kenapa {other_area} tidak muncul di hasil?" if is_id else f"Why is {other_area} not in the results?"
         )
     other_cities = [
         r.city["name"].replace("Kota ", "").replace("Kabupaten ", "")
@@ -346,6 +457,7 @@ _BUDGET_SCENARIO_RE = re.compile(
     r"simulasi modal|skenario modal|budget scenario|bandingkan modal|compare budget|modal (?:yang )?berbeda|"
     r"different budget|(?:kalau|jika|seandainya|what if|bagaimana kalau|gimana kalau)[^?]{0,40}(?:modal|budget|dana)"
 )
+_COMPARE_RE = re.compile(r"banding|compare|\bvs\b|versus|simulasi modal|skenario modal|berbeda|different")
 _TOP_SPOTS_RE = re.compile(
     r"lokasi (?:lain|terbaik|yang lebih spesifik|lebih spesifik|alternatif)|di ?mana lagi|tempat lain|titik lain|"
     r"where else|other (?:spots|locations)|best (?:spots|locations)|lokasi yang cocok|kelurahan (?:mana|lain)"
@@ -357,7 +469,6 @@ _COMPETITOR_RE = re.compile(
 )
 
 
-_PRICE_RE = re.compile(r"(?:harga|tiket|ticket|price)\D{0,15}?(\d+(?:[.,]\d+)?)\s*(ribu|rb|k)\b")
 _MARGIN_RE = re.compile(r"margin\D{0,10}?(\d{1,2}(?:[.,]\d)?)\s*%")
 
 
@@ -368,15 +479,16 @@ def _plan_overrides(req: AgentDiscussRequest) -> dict | None:
     out = {k: v for k, v in (ov.model_dump(exclude_none=True) if ov else {}).items() if k in tools.PLAN_OVERRIDE_KEYS}
     norm = intent.normalize(req.message or "")
     money = intent.parse_money(norm)
-    if money["rent_idr"]:
+    if money["rent_idr"] is not None:
         out["monthly_rent_idr"] = money["rent_idr"]
     if money["budget_idr"] and 1e6 <= money["budget_idr"] <= 5e10:
         out["initial_capital_idr"] = money["budget_idr"]
+    if money["staff_idr"] is not None:
+        out["staff_monthly_idr"] = money["staff_idr"]
     if money["income_idr"] and re.search(r"gaji|penghasilan|income|salary", norm):
         out["owner_income_idr"] = money["income_idr"]
-    price = _PRICE_RE.search(norm)
-    if price:
-        out["avg_ticket_idr"] = float(price.group(1).replace(",", ".")) * 1000
+    if price := intent.price_idr(norm):
+        out["avg_ticket_idr"] = price
     margin = _MARGIN_RE.search(norm)
     if margin:
         out["gross_margin_pct"] = float(margin.group(1).replace(",", "."))
@@ -385,7 +497,7 @@ def _plan_overrides(req: AgentDiscussRequest) -> dict | None:
 
 def _plan_text(out: dict, is_id: bool) -> str:
     """Deterministic plan summary, every figure straight from the business_plan step."""
-    f = engine.fmt_idr
+    f = engine.idr_formatter(is_id)
     cap, costs, be, unit, mk = out["capital"], out["monthly_costs"], out["break_even"], out["unit_economics"], out["market"]
     lines = {line["id"]: line["idr"] for line in cap["lines"]}
     sc = {row["id"]: row for row in out["scenarios"]}
@@ -395,27 +507,30 @@ def _plan_text(out: dict, is_id: bool) -> str:
     def payback(row: dict) -> str:
         if row["payback_months"] is None:
             return "belum balik modal" if is_id else "no payback"
-        return f"±{row['payback_months']} bulan" if is_id else f"~{row['payback_months']} months"
+        return f"±{row['payback_months']:g} bulan" if is_id else f"~{row['payback_months']} months"
 
     if is_id:
         head = (
-            f"Rencana awal **{out['business_name']}** di **{where}**: modal {f(cap['total_idr'])}, impas operasional "
+            f"Rencana awal **{engine.business_label(out['business_id'], out['business_name'], True)}** di **{where}**: modal {f(cap['total_idr'])}, impas operasional "
             f"di {be['operating_customers_per_day']} pelanggan/hari, dan balik modal {be['payback_months_target']} bulan "
             f"butuh {be['payback_customers_per_day']} pelanggan/hari."
         )
         body = [
             f"- **Modal awal**: deposit sewa {f(lines['lease_deposit'])}, peralatan & renovasi {f(lines['equipment_fitout'])}, "
             f"stok awal {f(lines['initial_stock'])}, modal kerja {f(lines['working_capital'])}.",
-            f"- **Biaya bulanan**: {f(costs['total_idr'])} (sewa {f(costs['rent_idr'])}, operasional lain {f(costs['other_idr'])}). "
+            f"- **Biaya bulanan**: {f(costs['total_idr'])} (sewa {f(costs['rent_idr'])}, gaji karyawan "
+            f"{f(costs['staff_idr'])}, listrik & operasional lain {f(costs['other_idr'])}"
+            f"{'' if costs['owner_income_idr'] else '; penghasilanmu belum dihitung'}). "
             f"Harga rata-rata {f(unit['avg_ticket_idr'])}, margin {unit['gross_margin_pct']}%.",
             f"- **Skenario** (simulasi, bukan ramalan): kalau dapat {sc['conservative']['customers_per_day']} pelanggan/hari, "
             f"laba operasi {f(sc['conservative']['monthly_operating_profit_idr'])}/bulan; kalau {sc['base']['customers_per_day']}/hari "
             f"(sesuai target), {f(sc['base']['monthly_operating_profit_idr'])}/bulan, {payback(sc['base'])}; "
             f"kalau {sc['optimistic']['customers_per_day']}/hari, {f(sc['optimistic']['monthly_operating_profit_idr'])}/bulan.",
-            f"- **Pasar & pesaing**: {mk['existing_count']} usaha sejenis tercatat, area mirip menampung "
+            f"- **Pasar & pesaing**: {mk['existing_count']} usaha sejenis di sini, area mirip punya sekitar "
             f"{mk['expected_count']:.1f}; {mk['catchment_residents']:,} warga dalam {mk['catchment_radius_m']} m"
             + (f"; terdekat {nearest['name']} ({nearest['distance_m']} m)." if nearest else "."),
-            "- **Langkah berikutnya**: cek harga sewa dan pesaing rumahan di lapangan, lalu ubah angka asumsi di tab "
+            f"- **Langkah berikutnya**: cek {'harga sewa dan ' if costs['rent_idr'] else ''}pesaing rumahan di lapangan, "
+            "lalu ubah angka asumsi di tab "
             "Keuangan atau minta saya menghitung ulang dengan angkamu.",
         ]
     else:
@@ -427,16 +542,19 @@ def _plan_text(out: dict, is_id: bool) -> str:
         body = [
             f"- **Start-up capital**: lease deposit {f(lines['lease_deposit'])}, equipment & fit-out "
             f"{f(lines['equipment_fitout'])}, opening stock {f(lines['initial_stock'])}, working capital {f(lines['working_capital'])}.",
-            f"- **Monthly costs**: {f(costs['total_idr'])} (rent {f(costs['rent_idr'])}, other {f(costs['other_idr'])}). "
+            f"- **Monthly costs**: {f(costs['total_idr'])} (rent {f(costs['rent_idr'])}, staff wages "
+            f"{f(costs['staff_idr'])}, utilities & other {f(costs['other_idr'])}"
+            f"{'' if costs['owner_income_idr'] else '; your own income is not included yet'}). "
             f"Average ticket {f(unit['avg_ticket_idr'])}, margin {unit['gross_margin_pct']}%.",
             f"- **Scenarios** (a simulation, not a forecast): with {sc['conservative']['customers_per_day']} customers/day, "
             f"operating profit {f(sc['conservative']['monthly_operating_profit_idr'])}/month; with {sc['base']['customers_per_day']}/day "
             f"(on target), {f(sc['base']['monthly_operating_profit_idr'])}/month, {payback(sc['base'])}; "
             f"with {sc['optimistic']['customers_per_day']}/day, {f(sc['optimistic']['monthly_operating_profit_idr'])}/month.",
-            f"- **Market & competitors**: {mk['existing_count']} mapped here against {mk['expected_count']:.1f} in similar "
+            f"- **Market & competitors**: {mk['existing_count']} shops here against {mk['expected_count']:.1f} in similar "
             f"areas; {mk['catchment_residents']:,} residents within {mk['catchment_radius_m']} m"
             + (f"; nearest {nearest['name']} ({nearest['distance_m']} m)." if nearest else "."),
-            "- **Next steps**: check rent and home-based rivals on the ground, then change the assumptions in the "
+            f"- **Next steps**: check {'rent and ' if costs['rent_idr'] else ''}home-based rivals on the ground, "
+            "then change the assumptions in the "
             "Finance tab or ask me to recompute with your figures.",
         ]
     return head + "\n\n" + "\n".join(body)
@@ -484,23 +602,24 @@ async def _deterministic_reply(run: DiscussRun, lang: str) -> AsyncIterator[dict
             )
             if lead:
                 parts.append(
-                    f"{row['city_name']}{tag}: {row['open_cells']} sel terbuka, terkuat {lead['business_name']} "
-                    f"di {lead['area_name']} (celah {engine.fmt_signed(lead['ranked_gap'])}, "
+                    f"{row['city_name']}{tag}: {row['open_cells']} area lolos, terkuat "
+                    f"{engine.business_label(lead['business_id'], lead['business_name'], True)} "
+                    f"di {lead['area_name']} ({lead['existing_count']} di sini, area mirip {lead['expected_count']:.1f}, "
                     f"{lead['required_customers_per_day']}/hari)"
                     if is_id
                     else f"{row['city_name']}{tag}: {row['open_cells']} open cells, top lead {lead['business_name']} "
-                    f"in {lead['area_name']} (gap {engine.fmt_signed(lead['ranked_gap'])}, "
+                    f"in {lead['area_name']} ({lead['existing_count']} here, {lead['expected_count']:.1f} in similar areas, "
                     f"{lead['required_customers_per_day']}/day)"
                 )
             else:
                 parts.append(f"{row['city_name']}{tag}: 0 open cells")
         joined = "; ".join(parts)
         text = (
-            f"Perbandingan lintas kota untuk modal {engine.fmt_idr(req.budget_idr)}: {joined}. "
-            "Angka wajar dihitung per kota, jadi celah menunjukkan ruang relatif di masing-masing pasar."
+            f"Perbandingan lintas kota untuk modal {engine.fmt_idr(req.budget_idr, 'id')}: {joined}. "
+            "Area mirip dicari di dalam kota yang sama, jadi bandingkan angkanya per kota, bukan antar kota."
             if is_id
             else f"Cross-city comparison for {engine.fmt_idr(req.budget_idr)}: {joined}. "
-            "Expected supply is learned inside each city, so gaps show relative headroom per market."
+            "Similar areas are looked up inside each city, so read each pair of counts within its own city."
         )
         yield {"type": "_done", "data": {"text": text, "citations": cite}}
         return
@@ -510,10 +629,43 @@ async def _deterministic_reply(run: DiscussRun, lang: str) -> AsyncIterator[dict
         bid, cell_id = target
         item = engine.build_item(region, bid, cell_id, req.budget_idr, req.profile, home=req.home)
         if item:
-            async for ev in run.step(tools.business_plan(region, item, req.budget_idr, req.profile, _plan_overrides(req))):
+            async for ev in run.step(
+                tools.business_plan(region, run.adjusted(item), req.budget_idr, req.profile, _plan_overrides(req))
+            ):
                 yield ev
             cite = [{"step_id": run.last["step_id"], "label": run.last["tool"]}]
             yield {"type": "_done", "data": {"text": _plan_text(run.last["raw_output"], is_id), "citations": cite}}
+            return
+
+    # 0b'. "Kalau modal cuma 75 juta, #1 masih aman?" is about that spot, not about the whole city.
+    stated = [m["value"] for m in intent.money_mentions(intent.normalize(msg)) if m["value"] >= 1e6]
+    about_a_spot = bool(_RANK_REF.search(low) or req.selected)
+    if target and about_a_spot and len(stated) == 1 and _BUDGET_SCENARIO_RE.search(low) and not _COMPARE_RE.search(low):
+        bid, cell_id = target
+        money = intent.parse_money(intent.normalize(msg))
+        item = engine.build_item(region, bid, cell_id, stated[0], req.profile, home=req.home) if money["budget_idr"] else None
+        if item:
+            async for ev in run.step(
+                tools.business_plan(region, run.adjusted(item), stated[0], req.profile, _plan_overrides(req))
+            ):
+                yield ev
+            cite = [{"step_id": run.last["step_id"], "label": run.last["tool"]}]
+            need = region.business_types[bid]["capital_idr"]
+            f = engine.idr_formatter(is_id)
+            name = engine.business_label(bid, item["business_name"], is_id)
+            enough = stated[0] >= need["min"]
+            if is_id:
+                verdict = (
+                    f"**{'Cukup untuk mulai' if enough else 'Belum cukup'}**: {name} biasanya butuh modal "
+                    f"{f(need['min'])}–{f(need['max'])}, dan kamu menyebut {f(stated[0])}."
+                )
+            else:
+                verdict = (
+                    f"**{'Enough to start' if enough else 'Not enough'}**: a {name} usually needs "
+                    f"{f(need['min'])}–{f(need['max'])}, and you named {f(stated[0])}."
+                )
+            text = verdict + ("\n\n" + _plan_text(run.last["raw_output"], is_id) if enough else "")
+            yield {"type": "_done", "data": {"text": text, "citations": cite}}
             return
 
     # 0c. Budget scenarios: what other starting capitals open up
@@ -522,22 +674,27 @@ async def _deterministic_reply(run: DiscussRun, lang: str) -> AsyncIterator[dict
         budgets = amounts or [req.budget_idr * 0.5, req.budget_idr, req.budget_idr * 2]
         if req.budget_idr not in budgets:
             budgets = [req.budget_idr, *budgets]
-        async for ev in run.step(tools.budget_scenarios(region, budgets, req.profile)):
+        async for ev in run.step(
+            tools.budget_scenarios(region, budgets, req.profile, req.home, req.max_distance_km or 3)
+        ):
             yield ev
         out = run.last["raw_output"]
         cite = [{"step_id": run.last["step_id"], "label": run.last["tool"]}]
         rows = []
         for row in out["scenarios"]:
             ideas = ", ".join(
-                f"{i['business_name']} ({i['area_name']}, {'indeks' if is_id else 'index'} "
+                f"{engine.business_label(i['business_id'], i['business_name'], is_id)} ({i['area_name']}, "
+                f"{'indeks' if is_id else 'index'} "
                 f"{engine.display_index(i['opportunity_score'])})"
                 for i in row["ideas"]
             ) or ("belum ada yang terjangkau" if is_id else "nothing affordable yet")
-            rows.append(f"- **{engine.fmt_idr(row['budget_idr'])}**: {ideas}")
+            rows.append(f"- **{engine.fmt_idr(row['budget_idr'], lang_code)}**: {ideas}")
         head = (
-            "Perbandingan modal (peringkat dengan indeks peluang yang sama seperti daftar utama):"
+            f"Perbandingan modal{', di area pencarianmu' if req.home else ''} (diurutkan dengan indeks peluang, "
+            "sama seperti daftar utama):"
             if is_id
-            else "Budget comparison (ranked with the same opportunity index as the main list):"
+            else f"Budget comparison{', inside your search area' if req.home else ''} (ranked with the same "
+            "opportunity index as the main list):"
         )
         yield {"type": "_done", "data": {"text": head + "\n" + "\n".join(rows), "citations": cite}}
         return
@@ -556,7 +713,7 @@ async def _deterministic_reply(run: DiscussRun, lang: str) -> AsyncIterator[dict
                 + (f" (Kec. {s['kecamatan']})" if s.get("kecamatan") else "")
                 + (
                     f": indeks {engine.display_index(s['opportunity_score'])}, "
-                    f"{s['existing_count']} usaha sejenis vs wajar "
+                    f"{s['existing_count']} usaha sejenis, area mirip punya sekitar "
                     f"{s['expected_count']:.1f}, butuh {s['required_customers_per_day']} pelanggan/hari"
                     if is_id
                     else f": index {engine.display_index(s['opportunity_score'])}, "
@@ -566,12 +723,12 @@ async def _deterministic_reply(run: DiscussRun, lang: str) -> AsyncIterator[dict
                 for s in out["spots"]
             )
             head = (
-                f"Lokasi paling menjanjikan untuk {out['business_name']} di {region.city['name']} (sudah ditandai di peta):"
+                f"Lokasi paling menjanjikan untuk {engine.business_label(bid, out['business_name'], True)} di {region.city['name']} (sudah ditandai di peta):"
                 if is_id
                 else f"The most promising spots for {out['business_name']} in {region.city['name']} (highlighted on the map):"
             )
             text = head + "\n" + spots if out["spots"] else (
-                f"Belum ada lokasi terbuka untuk {out['business_name']} di {region.city['name']}."
+                f"Belum ada lokasi terbuka untuk {engine.business_label(bid, out['business_name'], True)} di {region.city['name']}."
                 if is_id
                 else f"No open spot for {out['business_name']} in {region.city['name']} right now."
             )
@@ -595,8 +752,8 @@ async def _deterministic_reply(run: DiscussRun, lang: str) -> AsyncIterator[dict
             listing = "; ".join(f"{n['name']} ({n['distance_m']} m)" for n in nearest)
             ca = item["comparable_areas"]
             text = (
-                f"Di sekitar {item['area_name']} tercatat {item['scores']['existing_count']} {item['business_name']} dalam "
-                f"{item['catchment_radius_m']} m, sementara {ca['peer_count']} area mirip rata-rata menampung "
+                f"Di sekitar {item['area_name']} tercatat {item['scores']['existing_count']} {engine.business_label(bid, item['business_name'], True)} dalam "
+                f"{item['catchment_radius_m']} m, sementara {ca['peer_count']} area mirip rata-rata punya "
                 f"{ca['peer_avg_existing']:.1f}. "
                 + (f"Pesaing terdekat: {listing}. " if listing else "Belum ada pesaing yang tercatat di peta. ")
                 + "Data terbuka belum mencatat usaha rumahan, jadi cek langsung di lapangan."
@@ -620,7 +777,11 @@ async def _deterministic_reply(run: DiscussRun, lang: str) -> AsyncIterator[dict
         )
     )
     if asks_why_area and area_match:
-        bid = req.selected.business_id if req.selected else req.business_id
+        listed = {r.business_id for r in req.recommendations}
+        # A list of one business ("toko kelontong") is what the person is asking about, also for another area.
+        bid = (
+            req.selected.business_id if req.selected else req.business_id or (listed.pop() if len(listed) == 1 else None)
+        )
         spec = tools.inspect_area_by_name(
             region, area_match, bid, req.budget_idr, req.profile, home=req.home, max_distance_km=req.max_distance_km
         )
@@ -635,15 +796,14 @@ async def _deterministic_reply(run: DiscussRun, lang: str) -> AsyncIterator[dict
                 else f"I could not find a scored area matching '{area_match}' in {region.city['name']}."
             )
         else:
-            why = " ".join(out["why_status"])
+            why = " ".join(out["why_status_id"] if is_id else out["why_status"])
             text = (
-                f"Di {out['area_name']} untuk {out['business_name']}, skor kelayakannya {out['feasibility']}/100 "
-                f"dengan {out['existing_count']} usaha sejenis dibanding perkiraan wajar {out['expected_count']:.1f} "
-                f"(celah {engine.fmt_signed(out['ranked_gap'])}). {why}"
+                f"Di {out['area_name']} untuk {engine.business_label(out['business_id'], out['business_name'], True)}, skor permintaannya {out['feasibility']}/100 "
+                f"dengan {out['existing_count']} usaha sejenis, sedangkan area mirip punya sekitar "
+                f"{out['expected_count']:.1f}. {why}"
                 if is_id
-                else f"In {out['area_name']} for {out['business_name']}, feasibility is {out['feasibility']}/100 with "
-                f"{out['existing_count']} existing shops versus {out['expected_count']:.1f} expected "
-                f"(gap {engine.fmt_signed(out['ranked_gap'])}). {why}"
+                else f"In {out['area_name']} for {out['business_name']}, the demand score is {out['feasibility']}/100 with "
+                f"{out['existing_count']} existing shops against about {out['expected_count']:.1f} in similar areas. {why}"
             )
         yield {"type": "_done", "data": {"text": text, "citations": cite}}
         return
@@ -663,12 +823,17 @@ async def _deterministic_reply(run: DiscussRun, lang: str) -> AsyncIterator[dict
         others = [a for a in alts if a["business_id"] != current_bid and a["ranked_gap"] > 0][:3]
         if others:
             summary = ", ".join(
-                f"{a['business_name']} (gap {engine.fmt_signed(a['ranked_gap'])}, "
-                f"~{a['required_customers_per_day']}/day)"
+                (
+                    f"{engine.business_label(a['business_id'], a['business_name'], True)} ({a['existing_count']} di sini, "
+                    f"area mirip {a['expected_count']:.1f}, butuh ~{a['required_customers_per_day']} pelanggan/hari)"
+                    if is_id
+                    else f"{a['business_name']} ({a['existing_count']} here, {a['expected_count']:.1f} in similar areas, "
+                    f"~{a['required_customers_per_day']} customers/day)"
+                )
                 for a in others
             )
             text = (
-                f"Di {out['area_name']}, opsi usaha lain yang masih punya celah terbuka adalah: {summary}. "
+                f"Di {out['area_name']}, usaha lain yang pesaingnya masih lebih sedikit dari area mirip: {summary}. "
                 "Peta sudah diarahkan ke opsi teratas agar kamu bisa langsung cek persebaran kompetitornya."
                 if is_id
                 else f"At this spot in {out['area_name']}, the strongest alternative openings are: {summary}. "
@@ -705,15 +870,16 @@ async def _deterministic_reply(run: DiscussRun, lang: str) -> AsyncIterator[dict
             a, b = out["a"], out["b"]
             cite = [{"step_id": run.last["step_id"], "label": run.last["tool"]}]
             text = (
-                f"Perbandingan {r1.business_name}: #{r1.rank} {a['area_name']} celah "
-                f"{engine.fmt_signed(a['gap'])} dan butuh {a['required_customers_per_day']} pelanggan/hari, "
-                f"sedangkan #{r2.rank} {b['area_name']} celah {engine.fmt_signed(b['gap'])} "
-                f"dengan {b['required_customers_per_day']} pelanggan/hari."
+                f"Perbandingan {engine.business_label(r1.business_id, r1.business_name, True)}: #{r1.rank} {a['area_name']} "
+                f"punya {a['existing_count']} pesaing (area mirip {a['expected_count']:.1f}) dan butuh "
+                f"{a['required_customers_per_day']} pelanggan/hari; #{r2.rank} {b['area_name']} punya "
+                f"{b['existing_count']} pesaing (area mirip {b['expected_count']:.1f}) dan butuh "
+                f"{b['required_customers_per_day']} pelanggan/hari."
                 if is_id
-                else f"Comparing {r1.business_name}: #{r1.rank} {a['area_name']} has gap "
-                f"{engine.fmt_signed(a['gap'])} needing {a['required_customers_per_day']} customers/day, "
-                f"while #{r2.rank} {b['area_name']} has gap {engine.fmt_signed(b['gap'])} "
-                f"needing {b['required_customers_per_day']} customers/day."
+                else f"Comparing {r1.business_name}: #{r1.rank} {a['area_name']} has {a['existing_count']} rivals "
+                f"({a['expected_count']:.1f} in similar areas) and needs {a['required_customers_per_day']} customers/day, "
+                f"while #{r2.rank} {b['area_name']} has {b['existing_count']} ({b['expected_count']:.1f}) "
+                f"and needs {b['required_customers_per_day']} customers/day."
             )
             yield {"type": "_done", "data": {"text": text, "citations": cite}}
             return
@@ -721,6 +887,7 @@ async def _deterministic_reply(run: DiscussRun, lang: str) -> AsyncIterator[dict
         it1 = engine.build_item(region, r1.business_id, r1.h3_index, req.budget_idr, req.profile, home=req.home)
         it2 = engine.build_item(region, r2.business_id, r2.h3_index, req.budget_idr, req.profile, home=req.home)
         if it1 and it2:
+            it1, it2 = run.adjusted(it1), run.adjusted(it2)
             async for ev in run.step(tools.break_even(it1)):
                 yield ev
             s1 = run.last
@@ -734,16 +901,19 @@ async def _deterministic_reply(run: DiscussRun, lang: str) -> AsyncIterator[dict
             ]
             c1 = d1["required_customers_per_day_rounded_up"]
             c2 = d2["required_customers_per_day_rounded_up"]
-            g1, g2 = engine.fmt_signed(it1["scores"]["gap"]), engine.fmt_signed(it2["scores"]["gap"])
-            p1, p2 = it1["permit"]["risk_level"], it2["permit"]["risk_level"]
+            n1, n2 = it1["scores"]["existing_count"], it2["scores"]["existing_count"]
+            e1, e2 = f"{it1['scores']['expected_count']:.1f}", f"{it2['scores']['expected_count']:.1f}"
+            p1, p2 = _risk_words(it1, is_id), _risk_words(it2, is_id)
+            b1 = engine.business_label(r1.business_id, r1.business_name, True)
+            b2 = engine.business_label(r2.business_id, r2.business_name, True)
             text = (
-                f"#{r1.rank} {r1.business_name} di {r1.area_name} punya celah {g1}, izin risiko {p1}, "
-                f"dan butuh {c1} pelanggan/hari. Sementara #{r2.rank} {r2.business_name} di {r2.area_name} "
-                f"punya celah {g2}, izin risiko {p2}, dan butuh {c2} pelanggan/hari."
+                f"#{r1.rank} {b1} di {r1.area_name}: {n1} pesaing (area mirip {e1}), izin {p1}, butuh {c1} "
+                f"pelanggan/hari. #{r2.rank} {b2} di {r2.area_name}: {n2} pesaing (area mirip {e2}), izin {p2}, "
+                f"butuh {c2} pelanggan/hari."
                 if is_id
-                else f"#{r1.rank} {r1.business_name} in {r1.area_name} has gap {g1}, {p1} permit risk, "
-                f"and needs {c1} customers/day. #{r2.rank} {r2.business_name} in {r2.area_name} "
-                f"has gap {g2}, {p2} permit risk, and needs {c2} customers/day."
+                else f"#{r1.rank} {r1.business_name} in {r1.area_name}: {n1} rivals ({e1} in similar areas), {p1} "
+                f"permit, {c1} customers/day needed. #{r2.rank} {r2.business_name} in {r2.area_name}: {n2} rivals "
+                f"({e2} in similar areas), {p2} permit, {c2} customers/day needed."
             )
             yield {"type": "_done", "data": {"text": text, "citations": cite}}
             return
@@ -818,23 +988,24 @@ async def _deterministic_reply(run: DiscussRun, lang: str) -> AsyncIterator[dict
                     yield ev
                 p = run.last["raw_output"]
                 cite = [{"step_id": run.last["step_id"], "label": run.last["tool"]}]
-                req_note = (
-                    f" Syarat khusus: {p['special_requirements'][0]['text']}" if p["special_requirements"] else ""
-                )
+                tags = [r["tag"] for r in p["special_requirements"] if r.get("tag")]
+                req_note = ""
+                if tags:
+                    req_note = f" Selain NIB: {', '.join(tags)}." if is_id else f" Besides the NIB: {', '.join(tags)}."
                 text = (
-                    f"Untuk {item['business_name']} (KBLI {p['kbli_code']} — {p['kbli_title']}), risiko OSS-RBA "
-                    f"adalah {p['risk_level']}: {p['license_summary']}{req_note} "
-                    "Zonasi RDTR tetap wajib diverifikasi di GISTARU."
+                    f"Untuk {engine.business_label(bid, item['business_name'], True)} (KBLI {p['kbli_code']}, "
+                    f"{p['kbli_title']}), tingkat izinnya {_risk_words(item, True)}.{req_note} "
+                    "Tingkat ini masih draf kami, OSS menampilkan yang final. Zonasi RDTR wajib dicek di GISTARU."
                     if is_id
-                    else f"For {item['business_name']} (KBLI {p['kbli_code']} — {p['kbli_title']}), OSS-RBA risk is "
-                    f"{p['risk_level']}: {p['license_summary']}{req_note} "
+                    else f"For {item['business_name']} (KBLI {p['kbli_code']}, {p['kbli_title']}): "
+                    f"{p['license_summary']}{req_note} "
                     "Verify RDTR zoning on GISTARU before leasing."
                 )
                 yield {"type": "_done", "data": {"text": text, "citations": cite}}
                 return
 
             if re.search(r"anchor|kampus|campus|ramai|keramaian|penduduk|resident|traffic|demand", low):
-                async for ev in run.step(tools.demand(region, cell_id)):
+                async for ev in run.step(tools.demand(region, cell_id, item["catchment_radius_m"], bid)):
                     yield ev
                 s1 = run.last
                 async for ev in run.step(tools.anchors(region, cell_id)):
@@ -844,12 +1015,13 @@ async def _deterministic_reply(run: DiscussRun, lang: str) -> AsyncIterator[dict
                     {"step_id": s1["step_id"], "label": s1["tool"]},
                     {"step_id": s2["step_id"], "label": s2["tool"]},
                 ]
-                pop500 = s1["raw_output"]["people"]["residents_500m"]
+                pop500 = int(item["break_even_defaults"]["catchment_population"])
+                reach = item["catchment_radius_m"]
                 text = (
-                    f"Di sekitar {item['area_name']} tercatat sekitar {pop500:,} penduduk dalam radius 500 m. "
+                    f"Di sekitar {item['area_name']} tercatat sekitar {pop500:,} penduduk dalam radius {reach} m. "
                     f"Penarik keramaian dalam 1 km: {s2['summary']}."
                     if is_id
-                    else f"Around {item['area_name']}, roughly {pop500:,} residents live within 500 m. "
+                    else f"Around {item['area_name']}, roughly {pop500:,} residents live within {reach} m. "
                     f"Crowd pullers within 1 km: {s2['summary']}."
                 )
                 yield {"type": "_done", "data": {"text": text, "citations": cite}}
@@ -883,13 +1055,18 @@ async def _deterministic_reply(run: DiscussRun, lang: str) -> AsyncIterator[dict
             peers = item["comparable_areas"]["peer_count"]
             avg_p = item["comparable_areas"]["peer_avg_existing"]
             ex_cnt = item["scores"]["existing_count"]
-            gap_s = engine.fmt_signed(item["scores"]["gap"])
+            if not re.search(r"pesaing|kompetitor|saingan|rival|competitor|area mirip|similar|celah|gap|ringkas|summary", low):
+                near_txt += (
+                    " Ini data titiknya saja: pertanyaanmu belum bisa dijawab tanpa AI, coba kirim lagi sebentar lagi."
+                    if is_id
+                    else " This is only the data for the spot: your question needs the AI, so please send it again shortly."
+                )
             text = (
-                f"Untuk {item['business_name']} di {item['area_name']}, {peers} area mirip rata-rata menampung "
-                f"{avg_p:.1f} usaha, sedangkan di sini tercatat {ex_cnt} (celah {gap_s}). {near_txt}"
+                f"Untuk {engine.business_label(bid, item['business_name'], True)} di {item['area_name']}, {peers} area "
+                f"mirip rata-rata punya {avg_p:.1f} usaha, sedangkan di sini tercatat {ex_cnt}. {near_txt}"
                 if is_id
                 else f"For {item['business_name']} in {item['area_name']}, {peers} similar areas average "
-                f"{avg_p:.1f} shops against {ex_cnt} mapped here (gap {gap_s}). {near_txt}"
+                f"{avg_p:.1f} shops against {ex_cnt} mapped here. {near_txt}"
             )
             yield {"type": "_done", "data": {"text": text, "citations": cite}}
             return
@@ -969,7 +1146,7 @@ async def stream_discussion(
         else:
             yield ev
     assert done_payload is not None
-    fallback_text = done_payload["text"]
+    fallback_text = engine.id_numbers(done_payload["text"]) if is_id else done_payload["text"]
     if prompts.is_mock_demo(req):
         fallback_text = f"{prompts.demo_prefix(is_id)} {fallback_text}"
     yield {
@@ -988,6 +1165,51 @@ async def stream_discussion(
     }
 
 
+def _what_if_from_scenario(run: DiscussRun, args: dict) -> dict:
+    """A what-if starts from what the person already changed: costs and survey counts they did not mention again."""
+    ref = run.scenarios.get((args.get("business_id"), args.get("h3_index")))
+    if ref is None:
+        return args
+    overrides, findings = ref
+    out = dict(args)
+    known = overrides.model_dump(exclude_none=True) if overrides else {}
+    if findings is not None:
+        if findings.actual_monthly_rent_idr is not None:
+            known["monthly_rent_idr"] = findings.actual_monthly_rent_idr
+        known["extra_competitors"] = findings.extra_unmapped_competitors
+        known["closed_competitors"] = len(set(findings.closed_competitor_ids))
+        known["zoning_check"] = findings.zoning_check
+    for key, value in known.items():
+        if out.get(key) is None:
+            out[key] = value
+    return out
+
+
+def _stale_survey_figures(text: str, context: dict) -> list[str]:
+    """Figures from before the person's survey written as if they still held. They are in the data as the "before"
+    column, so the plain number check lets them through."""
+    cal = (context.get("selected") or {}).get("field_calibration")
+    if not cal:
+        return []
+    pairs = (
+        (cal["raw_ranked_gap"], cal["adjusted_ranked_gap"], r"celah|gap|ruang|room"),
+        (cal["raw_gap"], cal["adjusted_gap"], r"celah|gap|ruang|room"),
+        (cal["raw_customers_per_day"], cal["adjusted_customers_per_day"], r"pelanggan|customers"),
+        (cal["raw_existing"], cal["adjusted_existing"], r"pesaing|kompetitor|rival|competitor"),
+    )
+    stale: list[str] = []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
+        if re.search(r"awal|sebelum|semula|tadinya|dari|di peta|before|was|from|originally|mapped", sentence, re.IGNORECASE):
+            continue  # it says which one is the old figure
+        written = verifier.extract(verifier.CITATION.sub(" ", sentence))
+        for old, new, words in pairs:
+            if old == new or not re.search(words, sentence, re.IGNORECASE):
+                continue
+            hits = [w["raw"] for w in written if verifier._matches(w, [abs(old)]) and not verifier._matches(w, [abs(new)])]
+            stale += [h for h in hits if h not in stale]
+    return stale
+
+
 async def _run_discuss_tool(run: DiscussRun, name: str, args: dict, lang_code: str) -> tuple[str, list[dict]]:
     note = ""
     bt = run.region.business_types.get(str(args.get("business_id")))
@@ -995,8 +1217,10 @@ async def _run_discuss_tool(run: DiscussRun, name: str, args: dict, lang_code: s
         sel = run.req.selected.break_even_overrides if run.req.selected else None
         sliders = sel.model_dump(exclude_none=True) if sel else {}
         said = [run.req.message, *(t.content for t in run.req.history if t.role == "user")]
-        base = {**engine._default_break_even(bt, run.req.budget_idr, run.req.profile), **sliders}
+        base = {**engine._default_break_even(run.region, bt, run.req.budget_idr, run.req.profile), **sliders}
         args, dropped = tools.stated_overrides(args, said, base, sliders)
+        if name == "simulate_what_if":
+            args = _what_if_from_scenario(run, args)
         if dropped:
             note = (
                 f"The user did not state {', '.join(dropped)}, so the default assumption was used instead of your "
@@ -1012,6 +1236,7 @@ async def _run_discuss_tool(run: DiscussRun, name: str, args: dict, lang_code: s
             home=run.req.home,
             max_distance_km=run.req.max_distance_km,
             language=lang_code,
+            adjust=run.adjusted,
         )
     except tools.ToolError as exc:
         return f"Error: {exc}", []
@@ -1179,6 +1404,8 @@ def _parse_discuss_reply(text: str, run: DiscussRun, extra_sources: list) -> dic
         + extra_sources
     )
     flagged = verifier.check(text, allowed) + verifier.forecast_claims(text)
+    for source in extra_sources:
+        flagged += _stale_survey_figures(text, source)
     clean = _clean_discuss_markdown(text)
     return {"text": clean, "citations": citations, "flagged_numbers": flagged}
 

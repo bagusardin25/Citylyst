@@ -15,7 +15,7 @@ from typing import NamedTuple
 from app import engine, plan
 from app.agent import intent, verifier
 from app.engine import fmt_idr, fmt_signed, required_customers_per_day
-from app.schemas import BreakEvenOverrides, FieldFindings, UserProfile
+from app.schemas import BreakEvenOverrides, FieldFindings, LngLat, UserProfile
 from app.store import RegionData, get_regions
 
 
@@ -171,16 +171,40 @@ def nearest_competitors(region: RegionData, item: dict) -> Step:
     return Step("get_competitors", f"get_competitors({item['business_id']}, cell={short(item['h3_index'])})", compute)
 
 
-def demand(region: RegionData, cell: str) -> Step:
+# Which demand drivers (configs/business_types.yaml) make an age or gender share worth telling. "7% toddlers" is
+# true around a café and says nothing about its customers, but a narrator given the number will quote it.
+_SEGMENT_DRIVERS = {
+    "children_0_4": ("age_0_4", "households_with_children"),
+    "women": ("female_",),
+    "elderly_60_plus": ("age_60_plus",),
+    "youth_15_24": ("students_", "age_10", "age_15", "age_18", "male_10", "male_15"),
+}
+
+
+def _relevant_people(people: dict, drivers: list[str]) -> dict:
+    hidden = [seg for seg, keys in _SEGMENT_DRIVERS.items() if not any(d.startswith(keys) for d in drivers)]
+    return {k: v for k, v in people.items() if not k.startswith(tuple(hidden))}
+
+
+def demand(region: RegionData, cell: str, radius_m: float = 500, business_id: str | None = None) -> Step:
+    """People around a cell. `radius_m` is the business's own catchment, so residents and rivals are counted over
+    the same distance; the data holds 500 m and 800 m. With `business_id`, only the age groups that matter to it."""
+    reach = 800 if radius_m >= 800 else 500
+    drivers = region.business_types[business_id].get("drivers") if business_id in region.business_types else None
+
     def compute() -> dict:
         ctx = engine.demand_context(region, cell)
         frame = next(iter(region.scores.values()))
         row = frame.loc[cell]
         people = ctx["people"]
         youth = people["youth_15_24_share_pct"]
+        if drivers:
+            ctx["people"] = _relevant_people(people, drivers)
+        tail = " · non-residential area" if youth is None else f" · {youth:.0f}% aged 15–24"
+        if youth is not None and "youth_15_24_share_pct" not in ctx["people"]:
+            tail = ""
         return {
-            "summary": f"{people['residents_500m']:,} residents within 500 m"
-            + (f" · {youth:.0f}% aged 15–24" if youth is not None else " · non-residential area"),
+            "summary": f"{people[f'residents_{reach}m']:,} residents within {reach} m{tail}",
             "raw_output": {"h3_index": cell, "area_name": row["area_name"], **ctx},
             "map_action": {"type": "fly_to", "target": (round(row["lon"], 6), round(row["lat"], 6)), "zoom": 14.2},
         }
@@ -299,7 +323,7 @@ def follow_up_schemas(region: RegionData) -> list[dict]:
         fn(
             "get_demand",
             "Residents, age segments, buildings, roads and growth around a cell.",
-            {"h3_index": _CELL},
+            {"h3_index": _CELL, "business_id": business},
         ),
         fn(
             "get_anchors",
@@ -324,7 +348,15 @@ def follow_up_schemas(region: RegionData) -> list[dict]:
     ]
 
 
-def follow_up(region: RegionData, name: str, args: dict, budget_idr: float, profile: UserProfile, home=None) -> Step:
+def follow_up(
+    region: RegionData,
+    name: str,
+    args: dict,
+    budget_idr: float,
+    profile: UserProfile,
+    home=None,
+    adjust: Callable[[dict], dict] | None = None,
+) -> Step:
     """Validate LLM arguments and return the step to run. Raises ToolError with a message for the LLM."""
     types = region.business_types
     frame_any = next(iter(region.scores.values()))
@@ -347,14 +379,16 @@ def follow_up(region: RegionData, name: str, args: dict, budget_idr: float, prof
         built = engine.build_item(region, bid, c, budget_idr, profile, home=home)
         if built is None:
             raise ToolError(f"{bid} is not scored at {c}.")
-        return built
+        return adjust(built) if adjust else built
 
     if name == "get_similar_areas":
         return similar_areas(item(business(), cell()))
     if name == "get_competitors":
         return nearest_competitors(region, item(business(), cell()))
     if name == "get_demand":
-        return demand(region, cell())
+        bid = args.get("business_id")
+        radius = item(bid, cell())["catchment_radius_m"] if bid in types else 500
+        return demand(region, cell(), radius, bid)
     if name == "get_anchors":
         return anchors(region, cell())
     if name == "check_permit":
@@ -523,15 +557,7 @@ def compare_cities(
     return Step("compare_cities", f"compare_cities({scope})", compute)
 
 
-PLAN_OVERRIDE_KEYS = (
-    "initial_capital_idr",
-    "monthly_rent_idr",
-    "other_monthly_costs_idr",
-    "avg_ticket_idr",
-    "gross_margin_pct",
-    "payback_months",
-    "owner_income_idr",
-)
+PLAN_OVERRIDE_KEYS = engine.OVERRIDE_KEYS
 _TIMES = (
     (re.compile(r"\b(?:dua kali|2x|doubled?|twice)\b"), 2.0),
     (re.compile(r"\b(?:setengah|separuh|half)\b"), 0.5),
@@ -606,12 +632,15 @@ def business_plan(
     return Step("business_plan", f"business_plan({item['business_id']} @ {item['area_name']})", compute)
 
 
-def budget_scenarios(region: RegionData, budgets: list[float], profile: UserProfile) -> Step:
+def budget_scenarios(
+    region: RegionData, budgets: list[float], profile: UserProfile, home: LngLat | None = None, max_km: float = 3
+) -> Step:
     """The top ideas each budget opens, ranked like the main list, to compare starting capitals."""
     picked = sorted({int(b) for b in budgets if b and b >= 1e6})[:4]
+    within = engine.near_any([home], max_km) if home else None
 
     def compute() -> dict:
-        rows = [{"budget_idr": b, "ideas": plan.ideas_for_budget(region, b, profile)} for b in picked]
+        rows = [{"budget_idr": b, "ideas": plan.ideas_for_budget(region, b, profile, within=within)} for b in picked]
         parts = [
             f"{fmt_idr(r['budget_idr'])}: "
             + (", ".join(f"{i['business_name']} @ {i['area_name']}" for i in r["ideas"][:2]) or "nothing affordable")
@@ -772,7 +801,8 @@ def discuss_tool_schemas(region: RegionData) -> list[dict]:
                         "h3_index": _CELL,
                         "initial_capital_idr": {"type": "number", "minimum": 1000000},
                         "monthly_rent_idr": {"type": "number", "minimum": 0},
-                        "other_monthly_costs_idr": {"type": "number", "minimum": 0},
+                        "staff_monthly_idr": {"type": "number", "minimum": 0, "description": "Total monthly wages of hired staff (for example a pharmacist)."},
+                        "other_monthly_costs_idr": {"type": "number", "minimum": 0, "description": "Utilities and supplies, wages not included."},
                         "avg_ticket_idr": {"type": "number", "minimum": 1000},
                         "gross_margin_pct": {"type": "number", "minimum": 1, "maximum": 100},
                         "payback_months": {"type": "number", "minimum": 6, "maximum": 60},
@@ -838,8 +868,10 @@ def discuss_tool(
     home=None,
     max_distance_km: float | None = None,
     language: str = "en",
+    adjust: Callable[[dict], dict] | None = None,
 ) -> Step:
-    """Resolve any discussion tool call into a deterministic Step."""
+    """Resolve any discussion tool call into a deterministic Step. `adjust` puts the person's own costs and survey
+    findings into a spot before any tool reads it."""
     if name == "inspect_area_by_name":
         area = str(args.get("area_name") or "").strip()
         if not area:
@@ -898,17 +930,19 @@ def discuss_tool(
         item = engine.build_item(region, bid, c, budget_idr, profile, home=home)
         if item is None:
             raise ToolError(f"{bid} is not scored at {c}.")
+        if adjust:
+            item = adjust(item)
         overrides = {k: args[k] for k in PLAN_OVERRIDE_KEYS if isinstance(args.get(k), (int, float))}
         return business_plan(region, item, budget_idr, profile, overrides or None)
     if name == "budget_scenarios":
         budgets = args.get("budgets_idr")
         if not isinstance(budgets, list) or not budgets or not all(isinstance(b, (int, float)) for b in budgets):
             raise ToolError("budgets_idr must be a non-empty array of rupiah amounts.")
-        return budget_scenarios(region, [float(b) for b in budgets], profile)
+        return budget_scenarios(region, [float(b) for b in budgets], profile, home, max_distance_km or 3)
     if name == "top_spots":
         bid = args.get("business_id")
         if bid not in region.business_types:
             raise ToolError(f"business_id={bid!r} is unknown.")
         limit = args.get("limit") or 5
         return top_spots(region, bid, budget_idr, profile, limit=max(3, min(8, int(limit))))
-    return follow_up(region, name, args, budget_idr, profile, home=home)
+    return follow_up(region, name, args, budget_idr, profile, home=home, adjust=adjust)

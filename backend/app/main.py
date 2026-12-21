@@ -131,7 +131,11 @@ def health() -> dict:
     return {
         "status": "ok",
         "regions": {rid: r.manifest["artifact_version"] for rid, r in regions.items()},
-        "agent": {"narration": "llm" if llm else "template", "providers": llm.label if llm else None},
+        "agent": {
+            "narration": "llm" if llm else "template",
+            "providers": llm.label if llm else None,
+            "status": llm.status() if llm else [],
+        },
     }
 
 
@@ -225,7 +229,7 @@ def cells(city_id: str, business: str = Query(...)) -> dict:
             {
                 "h3_index": cell,
                 "area_name": r.area_name,
-                "feasibility": round(float(r.feasibility)),
+                "feasibility": engine.demand_score(r.feasibility_percentile),
                 "expected_count": round(float(r.expected_count), 2),
                 "existing_count": int(round(r.existing_count)),
                 "gap": round(float(r.gap), 2),
@@ -258,7 +262,12 @@ def competitors(city_id: str, business: str = Query(...)) -> list[dict]:
 def dossier(city_id: str, body: DossierRequest) -> dict | None:
     region = _region(city_id)
     _business(region, body.business_id)
-    return engine.build_item(region, body.business_id, body.h3_index, body.budget_idr, body.profile, home=body.home)
+    item = engine.build_item(region, body.business_id, body.h3_index, body.budget_idr, body.profile, home=body.home)
+    if item is not None:  # a spot opened from the map or a shared link explains its index like a ranked one
+        item["scores"]["opportunity"] = engine.opportunity_for_item(
+            region, item, body.budget_idr, body.profile, engine.ranking_basis(body.profile)
+        )
+    return item
 
 
 @app.post("/cities/{city_id}/compare")
