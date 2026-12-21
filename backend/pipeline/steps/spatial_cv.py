@@ -39,6 +39,7 @@ from pipeline.steps.model import (
     _recall_curve,
     demand_score,
     nearby_activity,
+    peer_areas,
 )
 
 N_FOLDS = 5
@@ -117,6 +118,7 @@ def run(region: Region) -> None:
     fold[universe] = fold_u
     w = neighbour_weights([cells[i] for i in universe])
 
+    areas = peer_areas(f)
     scope = [bt for bt in load_business_types() if bt.get("in_hackathon_scope")]
     matrices: dict[int, tuple] = {}
     rows = []
@@ -159,7 +161,7 @@ def run(region: Region) -> None:
                 pred = np.where(built, glm.predict(z), 0.0)
                 return np.asarray(disk @ pred).ravel()[test_idx]
             pool = np.intersect1d(train_idx, universe)
-            peers = _peers(z[:, demand_cols], xy, test_idx, pool, exclude_m)
+            peers = _peers(z[:, demand_cols], xy, test_idx, pool, exclude_m, areas)
             existing_seen = np.asarray(disk @ y_seen).ravel()
             vals = np.where(peers >= 0, existing_seen[np.maximum(peers, 0)], np.nan)
             with np.errstate(all="ignore"):

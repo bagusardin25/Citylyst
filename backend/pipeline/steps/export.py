@@ -106,7 +106,7 @@ CELL_COLUMNS = {
 # mapped businesses, and most cells are not low-confidence. Otherwise the API and the agent flag it as
 # "limited_data" (Lumajang).
 READINESS_RULES = {"min_lift_vs_population": 1.05, "min_ready_type_share": 0.75, "max_low_confidence_share": 0.40}
-RECOMMENDATION_SOURCES = ["overture_places", "osm", "hrsl", "cod_ps", "overture_buildings", "cod_ab"]
+RECOMMENDATION_SOURCES = ["overture_places", "osm", "hrsl", "bps_projection", "overture_buildings", "cod_ab"]
 
 
 def _vintage(source_id: str) -> str:
@@ -118,7 +118,7 @@ def _vintage(source_id: str) -> str:
         return version[:7]
     if source_id == "hrsl":
         return "2020"
-    if source_id in {"cod_ps", "cod_ab"}:
+    if source_id in {"cod_ps", "cod_ab", "bps_projection"}:
         return version[:4]
     return max(dates) if dates else version
 
@@ -139,8 +139,8 @@ DENSITY_HIGH = 4.3
 
 # A busy, well-mapped street says nothing about how many barbershops the map misses, so confidence also needs
 # evidence per business type: the capture–recapture completeness from the audit (Overture vs OSM). "High"
-# asks for a measured completeness of at least this much; an unmeasurable type can be "medium" at best.
-COMPLETENESS_HIGH_PCT = 40.0
+# asks for a measured completeness of at least half; an unmeasurable type can be "medium" at best.
+COMPLETENESS_HIGH_PCT = 50.0
 LEVELS = ("low", "medium", "high")
 
 
@@ -176,12 +176,21 @@ def peer_spread(s: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def type_confidence(coverage: dict | None, short_name: str) -> tuple[str, str]:
-    """How far one business type's counts can be trusted in this region, from its audit coverage row."""
+def type_confidence(coverage: dict | None, short_name: str, official: dict | None = None) -> tuple[str, str]:
+    """How far one business type's counts can be trusted in this region, from its audit coverage row, or from a
+    public register's count when the region config has one."""
     kind = short_name.lower()
     n = int((coverage or {}).get("merged_core") or 0)
     if (coverage or {}).get("status") != "ready":
         return "low", f"Only {n} {kind} businesses are mapped in the whole region, too few to trust a gap."
+    if official and official.get("count"):
+        total, year = int(official["count"]), official["year"]
+        share = min(100.0, 100 * n / total)
+        level = "high" if share >= 80 else "medium"
+        return level, (
+            f"{n:,} of the {total:,} {kind} businesses in the official {year} register are mapped ({share:.0f}%). "
+            "Count rivals on foot."
+        )
     pct = coverage.get("est_completeness_pct")
     if pct is None:
         return "medium", (
@@ -312,8 +321,8 @@ def _data_limitations(f: pd.DataFrame, universe, poi_sources: pd.Series) -> list
     items.append(
         {
             "id": "classification_noise",
-            "text": "About half of the mapped 'grocery' places and many 'print & copy' places are misclassified in "
-            "the sources; their counts are rough until the LLM reclassification step.",
+            "text": "Open maps file some places under the wrong trade. Machine sellers, distributors and bare "
+            "street names are removed and weak labels are rechecked by name, but some errors remain.",
         }
     )
     items.append(
@@ -358,7 +367,7 @@ def run(region: Region) -> None:
         s = scores[scores["business_id"] == bid].copy()
         s = s.join(peer_spread(s))
         s["mapping_density"] = s["h3_index"].map(density)
-        by_type = type_confidence(coverage_by_type.get(bid), bt["short_name"])
+        by_type = type_confidence(coverage_by_type.get(bid), bt["short_name"], region.official_counts.get(bid))
         conf = s.apply(lambda r, b=bt, t=by_type: _confidence(r, b["pattern"]["initial"], b["short_name"], t), axis=1)
         s["confidence"] = [c[0] for c in conf]
         s["confidence_reason"] = [c[1] for c in conf]
@@ -491,8 +500,10 @@ def run(region: Region) -> None:
     ).to_parquet(api / "anchors.parquet", index=False)
 
     # Area names for "jump to area": kelurahan centroids inside the core.
+    # Grouped with the kecamatan: eight desa names in Lumajang occur twice, and merging them put one marker between
+    # two villages and made the region look eight desa short.
     core_cells = f.loc[universe]
-    areas = core_cells.groupby("adm4_name")[["lat", "lng"]].mean().reset_index()
+    areas = core_cells.groupby(["adm3_name", "adm4_name"])[["lat", "lng"]].mean().reset_index()
     city = {
         "id": region.id,
         "name": region.name,
@@ -500,9 +511,10 @@ def run(region: Region) -> None:
         "zoom": region.map.get("zoom"),
         "cell_count": int(len(universe)),
         "population": int(round(f.loc[f["in_core"], "pop_total"].sum())),
+        "population_year": int(region.population.get("year") or 2020),
         "h3_resolution": region.h3_resolution,
         "data_layers": [
-            "Population grid (Meta HRSL, BPS-calibrated)",
+            f"Population grid (Meta HRSL, scaled to BPS {int(region.population.get('year') or 2020)})",
             "Existing businesses (Overture + OSM)",
             "Buildings (Overture)",
             "Demand anchors",
@@ -536,7 +548,8 @@ def run(region: Region) -> None:
                     "overture": r["overture"],
                     "foursquare": r["fsq"],
                     "osm": r["osm"],
-                    "merged": r["merged"],
+                    # Inside the city line: the same count the confidence notes and the chat give.
+                    "merged": r["merged_core"],
                 }
                 for r in coverage
                 if r["in_hackathon_scope"]
