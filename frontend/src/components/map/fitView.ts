@@ -20,6 +20,8 @@ export interface FitViewOptions {
   padding: number;
   /** Pixels covered at the bottom (the phone's results sheet). */
   coveredBottom?: number;
+  /** Pixels covered at the top (search box and toolbar on a phone). */
+  coveredTop?: number;
   /** Closest zoom: a single place, or places a street apart, still show their surroundings. */
   maxZoom: number;
   /** Farthest zoom. */
@@ -38,8 +40,8 @@ function unprojectLat(y: number): number {
 
 /**
  * Centre and zoom that fit every point inside the map, less the padding and the covered strip.
- * The centre is that of the visible part, which is what the map shows when the covered strip is
- * passed to it as bottom padding.
+ * The centre is that of the visible part, which is what the map shows when the covered strips are
+ * passed to it as top and bottom padding.
  */
 export function fitView(points: LngLat[], opts: FitViewOptions): { center: LngLat; zoom: number } {
   if (points.length === 0) throw new Error("fitView needs at least one point");
@@ -49,7 +51,7 @@ export function fitView(points: LngLat[], opts: FitViewOptions): { center: LngLa
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
 
   const availW = Math.max(1, opts.width - 2 * opts.padding);
-  const availH = Math.max(1, opts.height - (opts.coveredBottom ?? 0) - 2 * opts.padding);
+  const availH = Math.max(1, opts.height - (opts.coveredTop ?? 0) - (opts.coveredBottom ?? 0) - 2 * opts.padding);
   // Zoom at which the span fills the room on each axis; a zero span puts no limit on that axis.
   const zoomFor = (span: number, room: number) => (span > 0 ? Math.log2(room / (WORLD_PX * span)) : Infinity);
   const zoom = Math.min(opts.maxZoom, Math.max(opts.minZoom, Math.min(zoomFor(x1 - x0, availW), zoomFor(y1 - y0, availH))));

@@ -2,7 +2,7 @@ import { DataFilterExtension, type DataFilterExtensionProps } from "@deck.gl/ext
 import { H3HexagonLayer } from "@deck.gl/geo-layers";
 import { ArcLayer, PathLayer, PolygonLayer, ScatterplotLayer } from "@deck.gl/layers";
 import type { Layer } from "@deck.gl/core";
-import { cellToBoundary } from "h3-js";
+import { cellToBoundary, cellsToMultiPolygon, gridDisk } from "h3-js";
 import type { AnchorPoint, HexCell, LngLat, PoiPoint } from "@/types/citylyst";
 import { BLUEPRINT, INK, PAPER, SIGNAL, cellEdgeColor, cellElevation, cellFillColor, type RGB } from "./gapScale";
 import {
@@ -14,6 +14,7 @@ import {
   timed,
   type LayerMotion,
 } from "./layerMotion";
+import { ringForRadius } from "./mapMath";
 
 // The colour scale and the motion settings live in modules of their own: they import
 // nothing from deck.gl, so they can be unit-tested. Existing importers still find them here.
@@ -259,7 +260,7 @@ export function columnFrameLayer(opts: {
   });
 }
 
-/** Ring polygon in metres around a point — catchments and the home radius. */
+/** Ring polygon in metres around a point: the home radius. */
 export function circlePolygon(center: LngLat, radiusM: number, steps = 72): LngLat[] {
   const [lng, lat] = center;
   const dLat = radiusM / 110_570;
@@ -290,6 +291,26 @@ export function ringLayer(opts: {
     getLineColor: [...opts.color, 255],
     lineWidthUnits: "pixels",
     getLineWidth: opts.width ?? 1.5,
+    parameters: { depthCompare: "always" },
+  });
+}
+
+/**
+ * The hexagons whose shops the "N here" figure counts, as one outline. A circle would enclose shops the
+ * count leaves out (and the other way round), so the map would contradict the card.
+ */
+export function catchmentLayer(opts: { id: string; h3Index: string; radiusM: number; color: RGB }): Layer {
+  const outline = cellsToMultiPolygon(gridDisk(opts.h3Index, ringForRadius(opts.radiusM)), true);
+  return new PolygonLayer<{ polygon: LngLat[] }>({
+    id: opts.id,
+    data: outline.map((polygon) => ({ polygon: polygon[0] as LngLat[] })),
+    getPolygon: (d) => d.polygon,
+    filled: true,
+    stroked: true,
+    getFillColor: [...opts.color, 10],
+    getLineColor: [...opts.color, 255],
+    lineWidthUnits: "pixels",
+    getLineWidth: 2,
     parameters: { depthCompare: "always" },
   });
 }

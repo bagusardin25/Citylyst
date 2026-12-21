@@ -10,6 +10,7 @@ import {
   elevationScaleFor,
   fillOpacityFor,
   flightDurationMs,
+  ringForRadius,
   sweepGeometry,
   sweepState,
 } from "./mapMath.ts";
@@ -211,5 +212,13 @@ describe("entrance sweep: state", () => {
     const state = sweepState({ ...layer, hasLayer: false, layerReady: false, wipe: { nonce: null, t: 0 } });
     assert.equal(state.awaiting, false);
     assert.equal(state.frontKm, SWEEP_OPEN_KM);
+  });
+});
+
+describe("the counted area drawn on the map", () => {
+  test("uses the rings the backend sums for every catchment in the catalogue", () => {
+    for (const [radius, ring] of [[500, 1], [800, 2], [1000, 3], [1200, 4], [1500, 4]] as const) {
+      assert.equal(ringForRadius(radius), ring, `${radius} m`);
+    }
   });
 });

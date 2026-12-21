@@ -152,3 +152,13 @@ export function sweepState(input: {
     awaiting: input.hasLayer && !input.layerReady && !done,
   };
 }
+
+/**
+ * H3 rings the backend sums for a catchment radius (pipeline/spatial.py `ring_for_radius`):
+ * 500 m → 1, 800 m → 2, 1 km → 3, 1.5 km → 4. Python rounds halves to the even number, so this does too.
+ */
+export function ringForRadius(radiusM: number): number {
+  const rings = (radiusM - 150) / 300;
+  const floor = Math.floor(rings);
+  return Math.max(1, rings - floor === 0.5 ? floor + (floor % 2) : Math.round(rings));
+}
