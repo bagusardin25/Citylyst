@@ -5,8 +5,8 @@ import { ArrowRight, Globe2, MessageSquare, ShieldAlert, X } from "lucide-react"
 import { Button, FixtureBadge, MonoLabel, cx } from "@/components/blueprint/primitives";
 import { IS_FIXTURE, api } from "@/lib/api/client";
 import { cityMeta, currentCity, switchCity } from "@/lib/city";
-import { formatIdr, formatInt, formatSigned } from "@/lib/format";
-import { localizeCompareCitiesNote, localizeRankingBasisName } from "@/lib/i18nData";
+import { formatIdr, formatInt, formatTypical } from "@/lib/format";
+import { localizeCompareCitiesNote } from "@/lib/i18nData";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { BusinessType, CompareCitiesResponse } from "@/types/citylyst";
@@ -147,7 +147,7 @@ export function CityBenchmarkModal({ businessTypes }: { businessTypes: BusinessT
 
             {loading && !data && (
               <p className="mono-label bp-pulse text-ink-3">
-                {bi("Scoring every built city…", "Menghitung skor semua kota pilot…")}
+                {bi("Scoring every built city…", "Menghitung skor semua kota…")}
               </p>
             )}
             {error && <p className="text-[13px] text-avoid">{error}</p>}
@@ -211,9 +211,11 @@ export function CityBenchmarkModal({ businessTypes }: { businessTypes: BusinessT
                               <dl className="mt-2 space-y-0.5 font-mono text-[11.5px]">
                                 <div className="flex justify-between">
                                   <dt className="text-ink-3">
-                                    {bi("Gap", "Celah")} ({localizeRankingBasisName(data.ranking_basis, locale)})
+                                    {bi("Here / similar areas", "Di sini / area mirip")}
                                   </dt>
-                                  <dd className="font-semibold text-ink">{formatSigned(lead.ranked_gap)}</dd>
+                                  <dd className="font-semibold text-ink">
+                                    {formatInt(lead.existing_count)} / {formatTypical(lead.expected_count)}
+                                  </dd>
                                 </div>
                                 <div className="flex justify-between">
                                   <dt className="text-ink-3">{t("results.demand")}</dt>

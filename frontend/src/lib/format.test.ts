@@ -7,6 +7,7 @@ import {
   formatInt,
   formatPct,
   formatSigned,
+  formatTypical,
   setFormatLocale,
 } from "./format.ts";
 
@@ -37,6 +38,15 @@ test("Indonesian writes Rupiah in words and swaps the separators", () => {
     assert.equal(formatPct(12.5), "12,5%");
     assert.equal(formatDistance(1500), "1,5 km");
     assert.equal(formatDistance(2000), "2 km");
+  } finally {
+    setFormatLocale("en");
+  }
+});
+
+test("the similar-area figure is rounded the same way on every screen", () => {
+  setFormatLocale("id");
+  try {
+    assert.deepEqual([12.7, 9.96, 5.1, 0.8].map(formatTypical), ["13", "10", "5,1", "0,8"]);
   } finally {
     setFormatLocale("en");
   }

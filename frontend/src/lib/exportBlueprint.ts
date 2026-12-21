@@ -62,7 +62,8 @@ export async function prepareBlueprintUrl(
   const msgs = store.discussionMessages;
   for (let i = 0; i < msgs.length; i++) {
     const m = msgs[i];
-    if (m.role === "assistant" && (!m.spotKey || m.spotKey === spotKey)) {
+    // Only answers the AI wrote and the number check passed. A no-AI reply may not answer the question at all.
+    if (m.role === "assistant" && m.origin === "llm" && !m.flagged_numbers?.length && (!m.spotKey || m.spotKey === spotKey)) {
       const prev =
         i > 0 && msgs[i - 1].role === "user"
           ? msgs[i - 1].text

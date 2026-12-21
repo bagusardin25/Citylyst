@@ -5,13 +5,14 @@ import { motion } from "motion/react";
 import { Ban, Bookmark, ChevronRight, GitCompareArrows, Play, SearchX } from "lucide-react";
 import { BadgeConfidence, BadgeFit, Button, cx } from "@/components/blueprint/primitives";
 import { gapCss } from "@/components/map/layers";
-import { requiredCustomers } from "@/lib/breakEven";
-import { computeCalibration, hasFieldChanges, mergeBreakEvenInputs, spotStorageKey } from "@/lib/calibration";
+import { spotStorageKey } from "@/lib/calibration";
 import { currentCity } from "@/lib/city";
-import { formatDecimal, formatIdr, formatInt, formatSigned } from "@/lib/format";
-import { localizeGapLabel, localizePattern } from "@/lib/i18n";
+import { formatIdr, formatInt, formatTypical } from "@/lib/format";
+import { localizePattern } from "@/lib/i18n";
 import { localizeAvoidNote, localizeEmptyText, localizeRankingNote } from "@/lib/i18nData";
-import { effectiveBasis, rankedGap } from "@/lib/ranking";
+import { rankedGap, roomLabel } from "@/lib/ranking";
+import { sameNamePlaces } from "@/lib/sameName";
+import { spotFigures } from "@/lib/spotFigures";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { RankingBasis, RecommendationItem, SaturatedItem } from "@/types/citylyst";
@@ -24,12 +25,15 @@ function RecommendationCard({
   pointMode,
   desertMode,
   basis,
+  whereabouts,
 }: {
   item: RecommendationItem;
   index: number;
   pointMode: boolean;
   desertMode: boolean;
   basis: RankingBasis | undefined;
+  /** Tells two spots of one name apart: "north side". */
+  whereabouts?: string;
 }) {
   const selected = useWorkspaceStore((s) => s.selected?.id === item.id);
   const selectRecommendation = useWorkspaceStore((s) => s.selectRecommendation);
@@ -41,20 +45,18 @@ function RecommendationCard({
   const overrides = useWorkspaceStore((s) => s.breakEvenOverrides[spotKey]);
   const { locale, t, bi, bizName } = useI18n();
   const lead = item.rank === 1;
-  const shownBasis = effectiveBasis(item, basis);
-  const gap = rankedGap(item, shownBasis);
-  const verified = hasFieldChanges(findings);
-  const cal = verified && findings ? computeCalibration(item, findings, overrides, basis, locale) : null;
+  const figures = spotFigures(item, { overrides, findings, basis, locale });
+  const cal = figures.calibration;
   const displayName = bizName(item.business_id, item.business_name);
   const patternCopy = localizePattern(item.competition_pattern, locale);
-  const activeGap = cal ? cal.adjusted_ranked_gap : gap;
-  const existingCount = cal ? cal.adjusted_existing : item.scores.existing_count;
-  const expected = item.scores.expected_count;
-  const typical = expected >= 3 ? formatInt(Math.round(expected)) : formatDecimal(expected);
-  const breakEven = mergeBreakEvenInputs(item.break_even_defaults, overrides, findings?.actual_monthly_rent_idr);
-  const perDay = Math.ceil(requiredCustomers(breakEven).perDay);
-  const capital = formatIdr(breakEven.initial_capital_idr);
-  const months = breakEven.payback_months;
+  const activeGap = cal ? cal.adjusted_ranked_gap : rankedGap(item, figures.basis);
+  const existingCount = figures.existing;
+  const expected = figures.expected;
+  const typical = formatTypical(expected);
+  const { perDay } = figures;
+  const capital = formatIdr(figures.capitalIdr);
+  const months = figures.inputs.payback_months;
+  const permitTags = item.permit.special_requirements.flatMap((r) => (r.tag ? [r.tag] : []));
 
   return (
     <motion.li
@@ -96,6 +98,7 @@ function RecommendationCard({
               {!pointMode && item.kecamatan && item.kecamatan !== item.area_name && (
                 <span className="text-ink-3"> · Kec. {item.kecamatan}</span>
               )}
+              {whereabouts && <span className="text-ink-3"> · {whereabouts}</span>}
             </span>
           </span>
           <ChevronRight
@@ -136,29 +139,30 @@ function RecommendationCard({
         {/* The scores behind it, kept small: the details panel explains each one */}
         <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-[30px] pr-7 font-mono text-[11px] text-ink-3">
           <span>
-            {t("results.demand")} <span className="text-ink-2">{item.scores.feasibility}/100</span>
+            {t("results.demand")} <span className="text-ink-2">{figures.demand}/100</span>
           </span>
           <span
             className="inline-flex items-center gap-1"
-            title={bi(
-              "Estimated extra shops this neighborhood could support compared with similar areas",
-              "Perkiraan tambahan usaha yang masih bisa ditampung dibanding area mirip",
-            )}
+            title={roomLabel(figures.room, locale)}
           >
             <span
               aria-hidden
               className="size-2 shrink-0 border border-strong/25"
               style={{ background: gapCss(activeGap) }}
             />
-            {cal ? t("results.fieldGap") : localizeGapLabel(shownBasis, locale)}{" "}
-            <span className="text-ink-2">{formatSigned(activeGap)}</span>
+            <span className="text-ink-2">{roomLabel(figures.room, locale, true)}</span>
           </span>
-          {item.scores.opportunity && (
+          {figures.index !== null && (
             <span>
-              {bi("index", "indeks")} <span className="text-ink-2">{Math.round(item.scores.opportunity.score)}</span>
+              {bi("index", "indeks")} <span className="text-ink-2">{figures.index}</span>
             </span>
           )}
         </span>
+        {permitTags.length > 0 && (
+          <span className="mt-1 block pl-[30px] pr-7 text-[11.5px] leading-snug text-ink-3">
+            {bi("Permits besides NIB:", "Izin selain NIB:")} <span className="text-ink-2">{permitTags.join(" · ")}</span>
+          </span>
+        )}
 
         {/* Badges */}
         <span className="mt-2 flex flex-wrap items-center gap-1.5 pl-[30px] pr-7">
@@ -231,7 +235,7 @@ function AvoidRow({ item }: { item: SaturatedItem }) {
             {bizName(item.business_id, item.business_name)}{" "}
             <span className="font-normal text-ink-2">· {item.area_name}</span>
           </span>
-          <span className="shrink-0 font-mono text-[13px] font-semibold text-ink">{formatSigned(item.gap)}</span>
+          <span className="mono-label shrink-0 text-[9.5px] text-avoid">{roomLabel("crowded", locale, true)}</span>
         </span>
         <span className="block text-[12px] leading-snug text-ink-2">{localizeAvoidNote(item.note, locale)}</span>
       </button>
@@ -265,11 +269,15 @@ export function RecommendationList() {
   const applyMrAPreset = useWorkspaceStore((s) => s.applyMrAPreset);
   const setBudget = useWorkspaceStore((s) => s.setBudget);
   const run = useWorkspaceStore((s) => s.run);
-  const { locale, t, bi } = useI18n();
+  const { locale, t, bi, bizName } = useI18n();
 
   // Nothing to show before the first run, or when a run failed before producing a result.
   if (!result && runStatus !== "running") return null;
 
+  const places = sameNamePlaces(result?.recommendations ?? [], locale);
+  const outOfIndexOrder = (result?.recommendations ?? []).some(
+    (r, i, all) => i > 0 && (r.scores.opportunity?.score ?? 0) > (all[i - 1].scores.opportunity?.score ?? 0) + 0.5,
+  );
   const pointMode = mode === "inspect_point";
   const desertMode = mode === "service_desert";
   const basis = result?.ranking?.basis;
@@ -309,6 +317,14 @@ export function RecommendationList() {
               "Pilih salah satu kartu untuk melihat hitungan modal, izin, dan risiko.",
             )}
           </p>
+          {outOfIndexOrder && !desertMode && (
+            <p className="mt-0.5 text-[11.5px] leading-snug text-ink-3">
+              {bi(
+                "Order: what fits your profile best comes first, then the opportunity index. So a higher index can sit lower.",
+                "Urutan: yang paling cocok dengan profilmu dulu, baru indeks peluang. Jadi indeks lebih tinggi bisa ada di bawah.",
+              )}
+            </p>
+          )}
           {basis && basis !== "mean" && result.ranking?.note && (
             <p className="mt-0.5 text-[11.5px] leading-snug text-ink-3">
               {localizeRankingNote(result.ranking.note, basis, locale)}
@@ -316,6 +332,29 @@ export function RecommendationList() {
           )}
         </div>
       )}
+
+      {result?.notes?.map((note) => (
+        <p
+          key={note.business_id}
+          role="status"
+          className="mb-2 border-l-2 border-l-signal bg-canvas px-2.5 py-1.5 text-[12.5px] leading-snug text-ink"
+        >
+          {bi(
+            `${bizName(note.business_id, note.business_name)} is not in this list: it usually needs at least ${formatIdr(note.capital_min_idr)} to start.`,
+            `${bizName(note.business_id, note.business_name)} belum masuk daftar ini: biasanya butuh modal minimal ${formatIdr(note.capital_min_idr)}.`,
+          )}{" "}
+          <button
+            type="button"
+            onClick={() => {
+              setBudget(note.capital_min_idr);
+              void run();
+            }}
+            className="font-medium text-blueprint underline underline-offset-2"
+          >
+            {bi(`Compare both with ${formatIdr(note.capital_min_idr)}`, `Bandingkan dengan modal ${formatIdr(note.capital_min_idr)}`)}
+          </button>
+        </p>
+      ))}
 
       {runStatus === "running" && !result && <Skeleton />}
 
@@ -338,6 +377,21 @@ export function RecommendationList() {
               </li>
             ))}
           </ul>
+          {result.empty.closest_options && result.empty.closest_options.length > 0 && (
+            <div className="mt-2.5">
+              <p className="text-[12.5px] font-medium text-ink">{bi("Closest to your budget", "Paling dekat dengan modalmu")}</p>
+              <ul className="mt-1 space-y-0.5">
+                {result.empty.closest_options.map((option) => (
+                  <li key={option.business_id} className="flex justify-between gap-2 text-[12.5px] text-ink-2">
+                    <span>{bizName(option.business_id, option.business_name)}</span>
+                    <span className="shrink-0 font-mono text-[12px]">
+                      {bi("from", "mulai")} {formatIdr(option.capital_min_idr)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {result.empty.retry_budget_idr !== undefined && (
             <div className="mt-3">
               <Button
@@ -390,6 +444,7 @@ export function RecommendationList() {
               pointMode={pointMode}
               desertMode={desertMode}
               basis={basis}
+              whereabouts={places.get(item.id)}
             />
           ))}
         </ol>

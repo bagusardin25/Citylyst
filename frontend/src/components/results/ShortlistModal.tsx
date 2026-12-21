@@ -5,18 +5,12 @@ import { useRouter } from "next/navigation";
 import { Bookmark, ClipboardCheck, FileText, GitCompareArrows, MapPin, Trash2, X } from "lucide-react";
 import { Button, FixtureBadge, MonoLabel, cx } from "@/components/blueprint/primitives";
 import { IS_FIXTURE } from "@/lib/api/client";
-import { requiredCustomers } from "@/lib/breakEven";
-import {
-  EMPTY_FIELD_FINDINGS,
-  computeCalibration,
-  hasFieldChanges,
-  mergeBreakEvenInputs,
-} from "@/lib/calibration";
 import { currentCity } from "@/lib/city";
 import { prepareBlueprintUrl } from "@/lib/exportBlueprint";
-import { formatIdr, formatSigned } from "@/lib/format";
+import { formatIdr } from "@/lib/format";
 import { localizePermitRisk } from "@/lib/i18n";
-import { effectiveBasis, rankedGap } from "@/lib/ranking";
+import { roomLabel } from "@/lib/ranking";
+import { spotFigures } from "@/lib/spotFigures";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { ShortlistEntry } from "@/types/citylyst";
@@ -124,7 +118,8 @@ export function ShortlistModal() {
                     <tr className="border-b border-strong">
                       <th className="pb-2 pr-3"><MonoLabel>{bi("Spot & business", "Lokasi & usaha")}</MonoLabel></th>
                       <th className="pb-2 px-2"><MonoLabel>{t("results.demand")}</MonoLabel></th>
-                      <th className="pb-2 px-2"><MonoLabel>{bi("Room to open", "Ruang buka")}</MonoLabel></th>
+                      <th className="pb-2 px-2"><MonoLabel>{bi("Index", "Indeks")}</MonoLabel></th>
+                      <th className="pb-2 px-2"><MonoLabel>{bi("Rivals", "Pesaing")}</MonoLabel></th>
                       <th className="pb-2 px-2"><MonoLabel>{bi("Field check", "Status survei")}</MonoLabel></th>
                       <th className="pb-2 px-2"><MonoLabel>{bi("Target / day", "Target / hari")}</MonoLabel></th>
                       <th className="pb-2 px-2"><MonoLabel>{bi("Permit", "Izin")}</MonoLabel></th>
@@ -135,25 +130,8 @@ export function ShortlistModal() {
                     {shortlist.map((entry) => {
                       const findings = fieldFindings[entry.spotKey];
                       const overrides = breakEvenOverrides[entry.spotKey];
-                      const verified = hasFieldChanges(findings);
-                      const cal = verified
-                        ? calibrationResults[entry.spotKey] ??
-                          computeCalibration(
-                            entry.item,
-                            findings ?? EMPTY_FIELD_FINDINGS,
-                            overrides,
-                            entry.rankingBasis,
-                            locale,
-                          )
-                        : null;
-                      const basis = effectiveBasis(entry.item, entry.rankingBasis);
-                      const rawGap = rankedGap(entry.item, basis);
-                      const effectiveBe = mergeBreakEvenInputs(
-                        entry.item.break_even_defaults,
-                        overrides,
-                        findings?.actual_monthly_rent_idr,
-                      );
-                      const perDay = Math.ceil(requiredCustomers(effectiveBe).perDay);
+                      const figures = spotFigures(entry.item, { overrides, findings, basis: entry.rankingBasis, locale });
+                      const cal = figures.calibration && (calibrationResults[entry.spotKey] ?? figures.calibration);
                       const inActiveCity = entry.city === activeCity;
                       const displayName = bizName(entry.item.business_id, entry.item.business_name);
 
@@ -166,30 +144,16 @@ export function ShortlistModal() {
                             </p>
                           </td>
                           <td className="py-3 px-2 font-mono text-[13px] font-medium text-ink">
-                            {entry.item.scores.feasibility}/100
+                            {figures.demand}/100
                           </td>
-                          <td className="py-3 px-2 font-mono text-[13px]">
-                            {cal ? (
-                              <>
-                                <span
-                                  className={cx(
-                                    "font-semibold",
-                                    cal.adjusted_ranked_gap <= 0
-                                      ? "text-avoid"
-                                      : cal.adjusted_ranked_gap < 0.75
-                                        ? "text-warn-text"
-                                        : "text-fit",
-                                  )}
-                                >
-                                  {formatSigned(cal.adjusted_ranked_gap)}
-                                </span>
-                                <span className="block text-[10.5px] text-ink-3">
-                                  {bi("initial", "awal")} {formatSigned(rawGap)}
-                                </span>
-                              </>
-                            ) : (
-                              <span className="font-semibold text-ink">{formatSigned(rawGap)}</span>
-                            )}
+                          <td className="py-3 px-2 font-mono text-[13px] font-medium text-ink">{figures.index ?? "—"}</td>
+                          <td className="py-3 px-2 text-[12.5px]">
+                            <span className={cx("font-medium", figures.room === "crowded" ? "text-avoid" : "text-ink")}>
+                              {roomLabel(figures.room, locale, true)}
+                            </span>
+                            <span className="block font-mono text-[10.5px] text-ink-3">
+                              {figures.existing} {bi("here", "di sini")}
+                            </span>
                           </td>
                           <td className="py-3 px-2">
                             {cal ? (
@@ -217,10 +181,10 @@ export function ShortlistModal() {
                           </td>
                           <td className="py-3 px-2 font-mono text-[12.5px] text-ink">
                             <span className="font-semibold">
-                              {perDay}/{bi("day", "hari")}
+                              {figures.perDay}/{bi("day", "hari")}
                             </span>
                             <span className="block text-[10.5px] text-ink-3">
-                              {bi("rent", "sewa")} {formatIdr(effectiveBe.monthly_rent_idr)}
+                              {bi("rent", "sewa")} {formatIdr(figures.inputs.monthly_rent_idr)}
                             </span>
                           </td>
                           <td className="py-3 px-2">

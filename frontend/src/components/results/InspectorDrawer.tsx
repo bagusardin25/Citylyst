@@ -24,11 +24,11 @@ import {
 import { DualScoreMeters } from "@/components/charts/DualScoreMeters";
 import { PeerComparisonChart } from "@/components/charts/PeerComparisonChart";
 import { IS_FIXTURE } from "@/lib/api/client";
-import { computeCalibration, hasFieldChanges, spotStorageKey } from "@/lib/calibration";
+import { spotStorageKey } from "@/lib/calibration";
 import { cityMeta, currentCity } from "@/lib/city";
 import { prepareBlueprintUrl } from "@/lib/exportBlueprint";
-import { formatDecimal, formatDistance, formatSigned } from "@/lib/format";
-import { localizeGapLabel, localizePattern } from "@/lib/i18n";
+import { formatDecimal, formatDistance } from "@/lib/format";
+import { localizePattern } from "@/lib/i18n";
 import {
   BUSY_AREA_FACTOR,
   localizeConfidenceReason,
@@ -37,7 +37,8 @@ import {
   localizeRiskText,
   localizeSourceLicense,
 } from "@/lib/i18nData";
-import { effectiveBasis, rankedGap } from "@/lib/ranking";
+import type { RoomLevel } from "@/lib/ranking";
+import { spotFigures } from "@/lib/spotFigures";
 import { useI18n } from "@/lib/useI18n";
 import { type InspectorTab, useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { RecommendationItem } from "@/types/citylyst";
@@ -47,14 +48,14 @@ import { OpportunityBreakdown } from "./OpportunityBreakdown";
 import { PermitCard } from "./PermitCard";
 import { ShareSpotButton } from "./ShareSpotButton";
 
-function hereSentence(existing: number, gap: number, locale: "en" | "id"): string {
+function hereSentence(existing: number, room: RoomLevel, locale: "en" | "id"): string {
   if (locale === "id") {
     if (existing === 0) return "Belum ada yang tercatat di sini.";
-    if (gap <= 0) return `Sudah ada ${existing} usaha di sini.`;
+    if (room !== "roomier") return `Sudah ada ${existing} usaha di sini.`;
     return `Baru ada ${existing} usaha di sini.`;
   }
   if (existing === 0) return "None operate here.";
-  if (gap <= 0) return `${existing} already operate${existing === 1 ? "s" : ""} here.`;
+  if (room !== "roomier") return `${existing} already operate${existing === 1 ? "s" : ""} here.`;
   return existing === 1 ? "Only 1 operates here." : `Only ${existing} operate here.`;
 }
 
@@ -83,20 +84,22 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
   const findings = useWorkspaceStore((s) => s.fieldFindings[spotKey]);
   const overrides = useWorkspaceStore((s) => s.breakEvenOverrides[spotKey]);
   const serverCal = useWorkspaceStore((s) => s.calibrationResults[spotKey]);
+  const allocation = useWorkspaceStore((s) => s.capitalAllocations[spotKey]);
+  const budgetIdr = useWorkspaceStore((s) => s.budgetIdr);
 
   const [exporting, setExporting] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const { locale, t, bi, bizName } = useI18n();
 
   const isSaved = shortlist.some((e) => e.spotKey === spotKey);
-  const calibrated = hasFieldChanges(findings);
-  const liveCalibration = useMemo(
-    () => (calibrated && findings ? serverCal ?? computeCalibration(item, findings, overrides, runBasis, locale) : null),
-    [calibrated, findings, serverCal, item, overrides, runBasis, locale],
+  const figures = useMemo(
+    () => spotFigures(item, { overrides, findings, allocation, basis: runBasis, locale }),
+    [item, overrides, findings, allocation, runBasis, locale],
   );
+  const liveCalibration = figures.calibration && (serverCal ?? figures.calibration);
 
   const spread = item.scores.peer_spread;
-  const rankBasis = effectiveBasis(item, runBasis);
+  const rankBasis = figures.basis;
   const compareId = useId();
   const articleRef = useRef<HTMLElement>(null);
   const scrollBodyRef = useRef<HTMLDivElement>(null);
@@ -266,7 +269,7 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
           <>
             {/* Dual scores + fit & confidence */}
             <section aria-label={bi("Scores", "Skor utama")}>
-              <DualScoreMeters scores={item.scores} locale={locale} />
+              <DualScoreMeters figures={figures} density={item.scores.density} businessLabel={noun} locale={locale} />
               <div className="mt-3 space-y-2 border border-hairline bg-canvas/60 p-2.5">
                 <div>
                   <BadgeFit level={item.user_fit.level} basis={item.user_fit.basis} locale={locale} />
@@ -287,25 +290,23 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
               </div>
             </section>
 
-            {item.scores.opportunity && (
-              <OpportunityBreakdown opportunity={item.scores.opportunity} businessLabel={noun} />
-            )}
+            <OpportunityBreakdown item={item} figures={figures} businessLabel={noun} />
 
             {/* Why here: similar neighborhoods */}
             <section aria-label={bi("Why this area?", "Kenapa area ini?")}>
-              <SectionHeading title={bi("Why this area stands out", "Kenapa area ini potensial")} />
+              <SectionHeading title={bi("Compared with similar areas", "Dibanding area yang mirip")} />
               <p className="mt-2 text-[13px] leading-relaxed text-ink">
                 {bi("This neighborhood resembles ", "Area ini mirip dengan ")}
                 <span className="font-mono font-medium">{item.comparable_areas.peer_count}</span>{" "}
-                {bi("other areas that average ", "lingkungan lain yang rata-rata menampung ")}
+                {bi("other areas that average ", "lingkungan lain yang rata-rata punya ")}
                 <span className="font-mono font-medium">{formatDecimal(item.comparable_areas.peer_avg_existing)}</span>{" "}
                 {bi(`${noun} shops. `, `usaha ${noun}. `)}
-                {hereSentence(item.scores.existing_count, item.scores.gap, locale)}
+                {hereSentence(figures.existing, figures.room, locale)}
               </p>
               <div className="mt-2 border border-hairline bg-surface px-2 pb-1.5 pt-2">
                 <PeerComparisonChart
                   comparable={item.comparable_areas}
-                  existing={item.scores.existing_count}
+                  existing={figures.existing}
                   businessLabel={noun}
                   spread={spread}
                   locale={locale}
@@ -314,14 +315,11 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
               {spread && rankBasis !== "mean" && (
                 <p className="mt-1.5 text-[11.5px] text-ink-2">
                   {rankBasis === "conservative"
-                    ? bi("Cautious benchmark:", "Patokan aman:")
-                    : bi("Typical benchmark (median):", "Patokan umum (median):")}{" "}
+                    ? bi("Because you prefer low risk, the comparison uses the quieter quarter of these areas:", "Karena kamu pilih risiko rendah, pembandingnya seperempat area yang paling sepi:")
+                    : bi("With balanced risk, the comparison uses the middle one of these areas:", "Dengan risiko seimbang, pembandingnya area yang di tengah:")}{" "}
                   <span className="font-mono text-ink">
                     {formatDecimal(rankBasis === "conservative" ? spread.q25 : spread.median)}
-                  </span>{" "}
-                  − <span className="font-mono text-ink">{item.scores.existing_count}</span> {bi("here =", "di sini =")}{" "}
-                  <span className="font-mono font-medium text-ink">{formatSigned(rankedGap(item, rankBasis))}</span>{" "}
-                  <span className="text-ink-3">({localizeGapLabel(rankBasis, locale)})</span>
+                  </span>
                 </p>
               )}
 
@@ -423,6 +421,7 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
               catchmentRadiusM={item.catchment_radius_m}
               spotKey={spotKey}
               businessId={item.business_id}
+              budgetIdr={budgetIdr}
             />
 
             <Button
@@ -516,7 +515,7 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
                     ))}
                   </ul>
                   <p className="mt-2 font-mono text-[10.5px] text-ink-3">
-                    {bi("Map cell ID (H3):", "ID sel peta (H3):")} {item.h3_index}
+                    {bi("Map cell ID (H3, the hexagon grid of the map):", "ID sel peta (H3, kisi segi enam di peta):")} {item.h3_index}
                   </p>
                   {IS_FIXTURE && (
                     <p className="mt-1.5 text-[11.5px] leading-snug text-warn-text">

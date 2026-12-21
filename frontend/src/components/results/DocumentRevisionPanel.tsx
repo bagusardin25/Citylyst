@@ -88,7 +88,9 @@ export function DocumentRevisionPanel({
     hasStrategy
       ? bi("Focus the strategy on online marketing", "Fokuskan strategi ke pemasaran online")
       : bi("Adjust the strategy for a side business", "Sesuaikan strategi untuk usaha sampingan"),
-    bi("Rent Rp3M a month", "Sewa 3 juta per bulan"),
+    snapshot.item.break_even_defaults.assumptions_meta.monthly_rent_idr === "your own premises"
+      ? bi("I want to earn Rp3M a month", "Mau penghasilan 3 juta per bulan")
+      : bi("Rent Rp3M a month", "Sewa 3 juta per bulan"),
   ];
 
   async function revise(instruction: string) {

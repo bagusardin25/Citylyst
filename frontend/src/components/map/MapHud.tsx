@@ -104,15 +104,15 @@ function LegendScale({ view }: { view: LegendView }) {
             "Saat diperbesar, area tampil sebagai garis tepi agar nama jalan tetap terbaca.",
           )
         : bi(
-            "Orange areas have high demand with room for new shops. Faded areas have lower demand.",
-            "Warna oranye menandakan permintaan tinggi dan masih banyak ruang buka. Area pudar = permintaan lebih rendah.",
+            "Orange areas have high demand and fewer shops than similar areas. Faded areas have lower demand.",
+            "Oranye: permintaan tinggi dan pesaing lebih sedikit dari area mirip. Pudar: permintaan lebih rendah.",
           );
 
   return (
     <>
       <div className="flex items-baseline justify-between">
         <span className="mono-label text-ink">{bi("Opportunity color", "Warna peluang")}</span>
-        <span className="text-[10.5px] text-ink-3">{bi("Room to open", "Ruang buka")}</span>
+        <span className="text-[10.5px] text-ink-3">{bi("Rivals vs similar areas", "Pesaing vs area mirip")}</span>
       </div>
       <div
         aria-hidden
@@ -121,8 +121,8 @@ function LegendScale({ view }: { view: LegendView }) {
       />
       <div className="mt-1 flex justify-between text-[11px] font-medium text-ink-2">
         <span>{bi("Crowded", "Padat")}</span>
-        <span>{bi("Balanced", "Seimbang")}</span>
-        <span>{bi("More room", "Peluang besar")}</span>
+        <span>{bi("Similar", "Setara")}</span>
+        <span>{bi("Roomier", "Lebih longgar")}</span>
       </div>
       <p className="mt-1.5 border-t border-hairline pt-1.5 text-[11px] leading-snug text-ink-3">{note}</p>
     </>
@@ -250,7 +250,7 @@ export function MapHud({
             <LayerToggle
               label={bi("Opportunity colors", "Warna peluang area")}
               title={bi(
-                "Colored zones showing demand and room to open. Turn off to read street names clearly.",
+                "Colored zones showing demand and how crowded an area is. Turn off to read street names clearly.",
                 "Zona berwarna yang menunjukkan peluang usaha. Matikan jika ingin melihat peta jalan saja.",
               )}
               checked={showCells}

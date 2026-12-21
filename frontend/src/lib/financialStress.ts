@@ -1,10 +1,11 @@
-import { requiredCustomers, type BreakEvenInputs } from "./breakEven.ts";
+import { monthlyCosts, requiredCustomers, type BreakEvenInputs } from "./breakEven.ts";
 import type { CapitalAllocationOverrides } from "@/types/citylyst";
 
 export type RunwayStatus = "healthy" | "tight" | "underfunded";
 
 export interface StressScenarioRow {
-  id: "base" | "rent_shock" | "slow_ramp";
+  /** `cost_shock` stands in for `rent_shock` when the person pays no rent. */
+  id: "base" | "rent_shock" | "cost_shock" | "slow_ramp";
   label: string;
   detail: string;
   customersPerDay: number;
@@ -20,8 +21,8 @@ export interface CapitalAllocationReport {
   initialStockIdr: number;
   upfrontTotalIdr: number;
   workingCapitalIdr: number;
+  /** RESERVE_MONTHS of fixed costs: what the label "3-month reserve" says it is. */
   recommendedBufferIdr: number;
-  full3MoBurnIdr: number;
   runwayMonths: number;
   status: RunwayStatus;
   statusHeadline: string;
@@ -35,7 +36,10 @@ export interface FinancialStressReport {
   allocation: CapitalAllocationReport;
 }
 
-const STEP_IDR = 250_000;
+// Half a million: the lines are printed with one decimal in millions, and finer steps made them add up to 0.1 too much.
+const STEP_IDR = 500_000;
+/** Months of fixed costs a new business is advised to keep in cash. */
+export const RESERVE_MONTHS = 3;
 
 function snap(value: number): number {
   return Math.max(0, Math.round(value / STEP_IDR) * STEP_IDR);
@@ -89,22 +93,24 @@ export function computeFinancialStress(
   businessId: string,
   allocationOverrides?: CapitalAllocationOverrides | null,
 ): FinancialStressReport {
-  const ownerIncome = inputs.owner_income_idr ?? 0;
-  const baseBurn = inputs.monthly_rent_idr + inputs.other_monthly_costs_idr + ownerIncome;
+  const baseBurn = monthlyCosts(inputs);
   const baseRes = requiredCustomers(inputs);
   const basePerDay = Math.ceil(baseRes.perDay);
 
-  // Scenario 2: +25% monthly rent shock
-  const shockedRent = Math.round(inputs.monthly_rent_idr * 1.25);
-  const rentShockBurn = shockedRent + inputs.other_monthly_costs_idr + ownerIncome;
-  const rentShockRes = requiredCustomers({ ...inputs, monthly_rent_idr: shockedRent });
-  const rentShockPerDay = Math.ceil(rentShockRes.perDay);
+  // Scenario 2: +25% on the rent. In their own premises there is no rent to raise, so utilities and
+  // supplies go up instead: a test that can only answer "nothing changes" tells nobody anything.
+  const paysRent = inputs.monthly_rent_idr > 0;
+  const shocked: BreakEvenInputs = paysRent
+    ? { ...inputs, monthly_rent_idr: Math.round(inputs.monthly_rent_idr * 1.25) }
+    : { ...inputs, other_monthly_costs_idr: Math.round(inputs.other_monthly_costs_idr * 1.25) };
+  const shockBurn = monthlyCosts(shocked);
+  const shockRes = requiredCustomers(shocked);
+  const shockPerDay = Math.ceil(shockRes.perDay);
 
   // Scenario 3: First 3 months at 50% of operating break-even volume
   // Shortfall over 3 months = 3 * 0.5 * baseBurn = 1.5 months of operating burn.
   // To still pay back initial capital + cover that shortfall over the remaining months:
   const rampShortfall3Mo = Math.round(baseBurn * 1.5);
-  const full3MoBurn = Math.round(baseBurn * 3);
   const remainingMonths = Math.max(3, inputs.payback_months - 3);
   const catchUpRes = requiredCustomers({
     ...inputs,
@@ -124,16 +130,15 @@ export function computeFinancialStress(
       monthlyBurnIdr: baseBurn,
     },
     {
-      id: "rent_shock",
-      label: "Rent +25% shock",
-      detail:
-        inputs.monthly_rent_idr > 0
-          ? "Tests a higher lease quote on the main street"
-          : "Rent is IDR 0 (own premises) — shielded from lease hikes",
-      customersPerDay: rentShockPerDay,
-      deltaPerDay: rentShockPerDay - basePerDay,
-      sharePct: rentShockRes.sharePct,
-      monthlyBurnIdr: rentShockBurn,
+      id: paysRent ? "rent_shock" : "cost_shock",
+      label: paysRent ? "Rent +25% shock" : "Running costs +25%",
+      detail: paysRent
+        ? "Tests a higher lease quote on the main street"
+        : "No rent in your own place, so this tests dearer power, water and supplies",
+      customersPerDay: shockPerDay,
+      deltaPerDay: shockPerDay - basePerDay,
+      sharePct: shockRes.sharePct,
+      monthlyBurnIdr: shockBurn,
     },
     {
       id: "slow_ramp",
@@ -152,7 +157,7 @@ export function computeFinancialStress(
   const initialStockIdr = allocationOverrides?.initial_stock_idr ?? defaults.initial_stock_idr;
   const upfrontTotalIdr = leaseDepositIdr + equipmentFitoutIdr + initialStockIdr;
   const workingCapitalIdr = inputs.initial_capital_idr - upfrontTotalIdr;
-  const recommendedBufferIdr = rampShortfall3Mo;
+  const recommendedBufferIdr = Math.round(baseBurn * RESERVE_MONTHS);
   const runwayMonths =
     baseBurn > 0 ? Number((Math.max(0, workingCapitalIdr) / baseBurn).toFixed(1)) : 12;
 
@@ -170,12 +175,12 @@ export function computeFinancialStress(
     statusDetail = "A slow first month could drain your working capital before repeat customers build up.";
   } else if (workingCapitalIdr < recommendedBufferIdr) {
     status = "tight";
-    statusHeadline = "Tight launch buffer — under 3-month slow-start reserve";
-    statusDetail = "Covers upfront setup, but keep extra personal savings or reduce CapEx to survive a quiet opening.";
+    statusHeadline = "Tight launch buffer: under 3 months of fixed costs";
+    statusDetail = "Covers the setup, but keep extra savings or spend less on equipment to survive a quiet opening.";
   } else {
     status = "healthy";
-    statusHeadline = "Healthy cash buffer for a 3-month ramp-up";
-    statusDetail = "Remaining working capital covers a 50%-traffic slow start across your first 3 months.";
+    statusHeadline = "Healthy cash buffer: 3 months of fixed costs or more";
+    statusDetail = "The cash left after setup pays every fixed cost for at least 3 months without a single sale.";
   }
 
   return {
@@ -190,7 +195,6 @@ export function computeFinancialStress(
       upfrontTotalIdr,
       workingCapitalIdr,
       recommendedBufferIdr,
-      full3MoBurnIdr: full3MoBurn,
       runwayMonths,
       status,
       statusHeadline,

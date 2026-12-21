@@ -132,7 +132,7 @@ export interface RecommendationItem {
   catchment_radius_m: number;
   competition_pattern: CompetitionPattern;
   scores: {
-    /** 0–100, scaled per city. */
+    /** The demand score: how many of the city's areas this one beats, 0–100. */
     feasibility: number;
     feasibility_percentile: number;
     /** Wajar(h, b) */
@@ -148,6 +148,8 @@ export interface RecommendationItem {
     peer_spread?: PeerSpread;
     /** Opportunity index that orders city-wide idea lists. Absent in find-a-spot mode and older results. */
     opportunity?: Opportunity | null;
+    /** Residents per mapped shop of this type, here (absent when there is none) and across the city. */
+    density?: { residents_per_business?: number | null; city_residents_per_business: number } | null;
   };
   confidence: {
     level: ConfidenceLevel;
@@ -174,7 +176,8 @@ export interface RecommendationItem {
     kbli_2020_code?: string | null;
     risk_level: PermitRiskLevel;
     license_summary: string;
-    special_requirements: { text: string; source_url?: string }[];
+    /** `tag` is the short name for the result card ("SPP-IRT"). */
+    special_requirements: { text: string; tag?: string | null; source_url?: string }[];
     zoning_status: ZoningStatus;
     gistaru_url: string;
   };
@@ -182,6 +185,11 @@ export interface RecommendationItem {
     catchment_population: number;
     initial_capital_idr: number;
     monthly_rent_idr: number;
+    /** Wages of paid staff besides the owner, at the city's minimum wage. Absent or 0 = the owner runs it alone. */
+    staff_monthly_idr?: number;
+    staff_count?: number;
+    staff_role?: string | null;
+    /** Utilities, supplies and the rest; never wages. */
     other_monthly_costs_idr: number;
     avg_ticket_idr: number;
     gross_margin_pct: number;
@@ -211,7 +219,7 @@ export interface SaturatedItem {
 export type TimeAvailability = "full_time" | "part_time" | "passive";
 export type RiskTolerance = "low" | "medium" | "high";
 
-/** What the person already has. `owns_space` = premises at their home pin (rent is 0 there). */
+/** What the person already has. `owns_space` = they open in their own premises, so rent is 0 in every figure. */
 export type Asset = "owns_space" | "owns_motorbike" | "owns_car";
 
 export interface UserProfile {
@@ -223,6 +231,8 @@ export interface UserProfile {
   payback_months?: number | null;
   /** Monthly income the person needs from the business, on top of its costs. */
   income_target_idr?: number | null;
+  /** Monthly rent they stated; replaces the assumption at every spot (own premises win). */
+  monthly_rent_idr?: number | null;
 }
 
 /** "dekat kampus": a kind of place the spot must be near (within 1 km of one of the city's main ones). */
@@ -235,6 +245,8 @@ export interface AgentRunRequest {
   budget_idr: number;
   /** M1: optional home pin. */
   home?: LngLat;
+  /** More places to search around ("Gubeng atau Ngagel"), each with the same maximum distance. */
+  also_near?: LngLat[];
   max_distance_km?: number;
   /** M1/M2: null means no such condition; leave it out to let the backend read it from query_text. */
   near_anchor_type?: NearAnchorType | null;
@@ -264,10 +276,19 @@ export type IntentGoal =
   | "high_risk";
 
 /** What one free-text sentence says (POST /agent/parse-intent). Empty fields were not in the text. */
+export interface IntentArea {
+  name: string;
+  kind: "kecamatan" | "kelurahan" | "landmark";
+  kecamatan?: string | null;
+  position: LngLat;
+}
+
 export interface IntentResult {
   city_id: string | null;
   /** "default": the text named no supported city, so the current one is used. */
   city_source: "text" | "default";
+  /** The other cities the text offers as an alternative ("di Malang atau Surabaya"). */
+  other_city_ids?: string[];
   /** A city the text names that has no data yet (e.g. "Jakarta"). */
   unsupported_city?: string | null;
   /** A business the text names that has no scores; `covered_by` is the scored type its shops count under. */
@@ -277,7 +298,9 @@ export interface IntentResult {
   budget_idr?: number | null;
   budget_range?: number[] | null;
   rent_idr?: number | null;
-  area?: { name: string; kind: "kecamatan" | "kelurahan" | "landmark"; kecamatan?: string | null; position: LngLat } | null;
+  area?: IntentArea | null;
+  /** "Gubeng atau Ngagel": every area after the first. */
+  other_areas?: IntentArea[];
   max_distance_km?: number | null;
   near_anchor_type?: NearAnchorType | null;
   business_ids: string[];
@@ -334,7 +357,17 @@ export interface AgentRunResult {
     code?: "mock_gate";
     /** Set when the budget alone left nothing: the cheapest entry point, offered as a one-click rerun. */
     retry_budget_idr?: number;
+    /** The businesses that need the least capital, when the budget covers none. */
+    closest_options?: BusinessCapital[];
   };
+  /** Asked for by name but not in the list, e.g. a bakery that needs more than the budget. */
+  notes?: (BusinessCapital & { code: "over_budget" })[];
+}
+
+export interface BusinessCapital {
+  business_id: string;
+  business_name: string;
+  capital_min_idr: number;
 }
 
 export type AgentStreamEvent =
@@ -550,8 +583,15 @@ export interface FieldFindings {
   notes: string;
 }
 
+/**
+ * Every cost input the person may change, wherever they change it (sliders, survey, document revision). One
+ * shape, so a change made in one place reaches all of them.
+ */
 export interface BreakEvenOverrides {
+  initial_capital_idr?: number | null;
   monthly_rent_idr?: number | null;
+  staff_monthly_idr?: number | null;
+  other_monthly_costs_idr?: number | null;
   avg_ticket_idr?: number | null;
   gross_margin_pct?: number | null;
   payback_months?: number | null;
@@ -594,6 +634,8 @@ export interface CalibrationResult {
   effective_rent_idr: number;
   raw_customers_per_day: number;
   adjusted_customers_per_day: number;
+  raw_opportunity_score?: number | null;
+  adjusted_opportunity_score?: number | null;
   catchment_population: number;
   adjusted_share_pct?: number | null;
   zoning_check: ZoningCheck;
@@ -616,6 +658,8 @@ export interface DiscussionRecommendationRef {
   business_name: string;
   area_name: string;
   h3_index: string;
+  break_even_overrides?: BreakEvenOverrides;
+  field_findings?: FieldFindings;
 }
 
 export interface DiscussionSelectedSpot {
@@ -662,7 +706,8 @@ export type AgentDiscussStreamEvent =
 
 export interface DiscussionMessage {
   id: string;
-  role: "user" | "assistant";
+  /** "divider" marks where a new search replaced the results the chat above was about. */
+  role: "user" | "assistant" | "divider";
   text: string;
   steps?: AgentStepEvent[];
   citations?: { step_id: string; label: string }[];
@@ -741,7 +786,15 @@ export interface BusinessPlan {
     type_range_idr: number[];
     lines: { id: CapitalLineId; idr: number }[];
   };
-  monthly_costs: { rent_idr: number; other_idr: number; owner_income_idr: number; total_idr: number };
+  monthly_costs: {
+    rent_idr: number;
+    staff_idr?: number;
+    staff_count?: number;
+    staff_role?: string | null;
+    other_idr: number;
+    owner_income_idr: number;
+    total_idr: number;
+  };
   unit_economics: {
     avg_ticket_idr: number;
     gross_margin_pct: number;
@@ -771,10 +824,7 @@ export interface BusinessPlan {
   assumptions_meta: Record<string, string>;
 }
 
-export interface PlanOverrides extends BreakEvenOverrides {
-  initial_capital_idr?: number | null;
-  other_monthly_costs_idr?: number | null;
-}
+export type PlanOverrides = BreakEvenOverrides;
 
 export type DocumentSectionId =
   | "opportunity"

@@ -3,18 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, Share2 } from "lucide-react";
 import { cx } from "@/components/blueprint/primitives";
-import { requiredCustomers } from "@/lib/breakEven";
-import {
-  computeCalibration,
-  hasFieldChanges,
-  mergeBreakEvenInputs,
-  spotStorageKey,
-} from "@/lib/calibration";
+import { spotStorageKey } from "@/lib/calibration";
 import { cityMeta, currentCity } from "@/lib/city";
-import { buildShareUrl, buildWhatsAppShareUrl, compactFieldFindings } from "@/lib/shareSpot";
+import { buildShareUrl, buildWhatsAppShareUrl, compactFieldFindings, compactProfile } from "@/lib/shareSpot";
+import { spotFigures } from "@/lib/spotFigures";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
-import type { RecommendationItem } from "@/types/citylyst";
+import type { RankingBasis, RecommendationItem } from "@/types/citylyst";
 
 /**
  * Zero-login share menu: encodes the current spot, slider assumptions, CapEx split,
@@ -23,10 +18,15 @@ import type { RecommendationItem } from "@/types/citylyst";
 export function ShareSpotButton({
   item,
   cityId,
+  budget,
+  basis,
   className,
 }: {
   item: RecommendationItem;
   cityId?: string;
+  /** The document passes its own budget and benchmark; on the map they come from the current search. */
+  budget?: number;
+  basis?: RankingBasis;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -36,19 +36,29 @@ export function ShareSpotButton({
 
   const city = cityId ?? currentCity();
   const spotKey = spotStorageKey(city, item.id);
-  const budgetIdr = useWorkspaceStore((s) => s.budgetIdr);
+  const searchBudget = useWorkspaceStore((s) => s.budgetIdr);
+  const budgetIdr = budget ?? searchBudget;
   const overrides = useWorkspaceStore((s) => s.breakEvenOverrides[spotKey]);
   const alloc = useWorkspaceStore((s) => s.capitalAllocations[spotKey]);
   const findings = useWorkspaceStore((s) => s.fieldFindings[spotKey]);
-  const runBasis = useWorkspaceStore((s) => s.result?.ranking?.basis);
+  const searchBasis = useWorkspaceStore((s) => s.result?.ranking?.basis);
+  const runBasis = basis ?? searchBasis;
+  const profile = useWorkspaceStore((s) => s.profile);
 
   useEffect(() => {
     if (!open) return;
     function onOutside(e: MouseEvent) {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
     }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
     document.addEventListener("mousedown", onOutside);
-    return () => document.removeEventListener("mousedown", onOutside);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onOutside);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [open]);
 
   function getUrls() {
@@ -62,14 +72,10 @@ export function ShareSpotButton({
       ov: overrides && Object.keys(overrides).length > 0 ? overrides : undefined,
       ff: compactFieldFindings(findings),
       alloc: alloc && Object.keys(alloc).length > 0 ? alloc : undefined,
+      p: compactProfile(profile),
+      rb: runBasis,
     });
-    const effectiveBe = mergeBreakEvenInputs(
-      item.break_even_defaults,
-      overrides,
-      findings?.actual_monthly_rent_idr,
-    );
-    const perDay = Math.ceil(requiredCustomers(effectiveBe).perDay);
-    const cal = hasFieldChanges(findings) && findings ? computeCalibration(item, findings, overrides, runBasis, locale) : null;
+    const { perDay, calibration: cal } = spotFigures(item, { overrides, findings, basis: runBasis, locale });
     const verdictLabel = cal
       ? cal.verdict === "go"
         ? bi("GO AHEAD", "LAYAK LANJUT")

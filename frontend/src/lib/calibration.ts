@@ -1,8 +1,8 @@
 import { requiredCustomers, type BreakEvenInputs } from "./breakEven.ts";
-import { formatIdr, formatInt, formatSigned } from "./format.ts";
+import { formatDecimal, formatIdr, formatInt, formatTypical } from "./format.ts";
 import { localizeBusinessName, localizeFitLabel, type Locale } from "./i18n.ts";
 import { localizeSpecialRequirement } from "./i18nData.ts";
-import { effectiveBasis, rankedGap } from "./ranking.ts";
+import { effectiveBasis, rankedExpected, rankedGap } from "./ranking.ts";
 import type {
   BlueprintSnapshot,
   BreakEvenOverrides,
@@ -40,6 +40,18 @@ export function hasFieldChanges(findings: FieldFindings | undefined | null): boo
   );
 }
 
+/** Every cost input a person can change, in the order the plan lists them. */
+export const OVERRIDE_KEYS = [
+  "initial_capital_idr",
+  "monthly_rent_idr",
+  "staff_monthly_idr",
+  "other_monthly_costs_idr",
+  "avg_ticket_idr",
+  "gross_margin_pct",
+  "payback_months",
+  "owner_income_idr",
+] as const satisfies readonly (keyof BreakEvenOverrides)[];
+
 /** Merge default break-even assumptions with user slider edits and field-verified rent. */
 export function mergeBreakEvenInputs(
   defaults: BreakEvenInputs,
@@ -48,17 +60,10 @@ export function mergeBreakEvenInputs(
 ): BreakEvenInputs {
   const meta: Record<string, string> = { ...defaults.assumptions_meta };
   const merged: BreakEvenInputs = { ...defaults, assumptions_meta: meta };
-  const keys: (keyof BreakEvenOverrides)[] = [
-    "monthly_rent_idr",
-    "avg_ticket_idr",
-    "gross_margin_pct",
-    "payback_months",
-    "owner_income_idr",
-  ];
   if (overrides) {
-    for (const k of keys) {
+    for (const k of OVERRIDE_KEYS) {
       const val = overrides[k];
-      if (val !== undefined && val !== null) {
+      if (val !== undefined && val !== null && val !== (merged as Record<string, unknown>)[k]) {
         (merged as Record<string, unknown>)[k] = val;
         meta[k] = "user adjusted";
       }
@@ -123,8 +128,12 @@ export function computeCalibration(
   const rawPerDay = Math.ceil(rawBe.perDay);
   const adjPerDay = Math.ceil(adjBe.perDay);
   const pop = Math.round(effectiveBe.catchment_population);
-  const adjShare = pop > 0 ? Number(((adjPerDay / pop) * 100).toFixed(2)) : null;
+  // Same basis as the finance tab and the plan (before rounding up), so one spot has one share everywhere.
+  const adjShare = pop > 0 ? Number(adjBe.sharePct.toFixed(2)) : null;
 
+  // What similar areas have, on the benchmark this run ranks with. Said as a count next to the person's own count;
+  // a signed "gap" needs explaining and used to differ from the one on the card.
+  const typical = formatTypical(rankedExpected(item, basis));
   const reasons: string[] = [];
   let blockers = 0;
   let cautions = 0;
@@ -156,46 +165,49 @@ export function computeCalibration(
       blockers += 1;
       reasons.push(
         isId
-          ? `Setelah temuan lapangan (${adjustedExisting} pesaing aktif vs ${rawExisting} di peta), celah turun dari ${formatSigned(rawRanked)} menjadi ${formatSigned(adjustedRanked)} — pasar sudah terpenuhi.`
-          : `With field count (${adjustedExisting} active rivals vs ${rawExisting} mapped), the gap shifts from ${formatSigned(rawRanked)} to ${formatSigned(adjustedRanked)} — supply now meets or exceeds peer areas.`,
+          ? `Kamu menghitung ${adjustedExisting} pesaing aktif (di peta ${rawExisting}), sedangkan area mirip punya sekitar ${typical}. Di sini pasarnya sudah terisi.`
+          : `You counted ${adjustedExisting} active rivals (${rawExisting} on the map); similar areas have about ${typical}. The market here is already served.`,
       );
     } else if (adjustedRanked < 0.75) {
       cautions += 1;
       reasons.push(
         isId
-          ? `Setelah koreksi lapangan (${adjustedExisting} pesaing aktif), celah menyempit dari ${formatSigned(rawRanked)} menjadi ${formatSigned(adjustedRanked)} (margin tipis).`
-          : `After field adjustments (${adjustedExisting} active rivals), the gap narrows from ${formatSigned(rawRanked)} to ${formatSigned(adjustedRanked)} (thin margin).`,
+          ? `Kamu menghitung ${adjustedExisting} pesaing aktif (di peta ${rawExisting}), hampir sama dengan area mirip (sekitar ${typical}). Bedanya tipis.`
+          : `You counted ${adjustedExisting} active rivals (${rawExisting} on the map), close to what similar areas have (about ${typical}). The margin is thin.`,
       );
     } else {
       reasons.push(
         isId
-          ? `Dengan ${adjustedExisting} pesaing aktif di lapangan, celah masih terbuka sebesar ${formatSigned(adjustedRanked)} dibanding area pembanding.`
-          : `With ${adjustedExisting} active rivals on the ground, an open gap of ${formatSigned(adjustedRanked)} still holds against similar areas.`,
+          ? `Dengan ${adjustedExisting} pesaing aktif, tempat ini masih lebih longgar daripada area mirip (sekitar ${typical}).`
+          : `With ${adjustedExisting} active rivals, this spot still has fewer than similar areas (about ${typical}).`,
       );
     }
   } else if (adjustedRanked <= 0) {
     blockers += 1;
     reasons.push(
       isId
-        ? `Celah pasokan saat ini ${formatSigned(adjustedRanked)} (sudah di atas atau sama dengan rata-rata area mirip).`
-        : `Current supply gap is ${formatSigned(adjustedRanked)} (at or above similar areas).`,
+        ? `Sudah ada ${adjustedExisting} pesaing, sama atau lebih banyak daripada area mirip (sekitar ${typical}).`
+        : `${adjustedExisting} rivals are already here, as many as similar areas or more (about ${typical}).`,
     );
   } else if (adjustedRanked < 0.75) {
     cautions += 1;
     reasons.push(
       isId
-        ? `Celah awal ${formatSigned(adjustedRanked)} cukup tipis — 1 pesaing rumahan tak terdata bisa langsung menutupnya.`
-        : `Initial gap of ${formatSigned(adjustedRanked)} is thin — even 1 unmapped local rival could close it.`,
+        ? `Bedanya dengan area mirip tipis (${adjustedExisting} di sini, sekitar ${typical} di sana): satu pesaing rumahan yang belum tercatat sudah menutupnya.`
+        : `The difference with similar areas is thin (${adjustedExisting} here, about ${typical} there): one unmapped rival would close it.`,
     );
   }
 
-  if (effectiveBe.monthly_rent_idr !== item.break_even_defaults.monthly_rent_idr || adjPerDay !== rawPerDay) {
+  const rentChanged = effectiveBe.monthly_rent_idr !== item.break_even_defaults.monthly_rent_idr;
+  if (rentChanged || adjPerDay !== rawPerDay) {
+    // Only the rent gets the blame for a change the rent made.
+    const moved = adjPerDay !== rawPerDay;
     reasons.push(
       isId
-        ? `Dengan sewa ${formatIdr(effectiveBe.monthly_rent_idr)}/bln, target balik modal berubah dari ${rawPerDay} menjadi ${adjPerDay} pelanggan/hari` +
-            (adjShare !== null ? ` (${adjShare.toFixed(2)}% dari ${formatInt(pop)} penduduk sekitar).` : ".")
-        : `At ${formatIdr(effectiveBe.monthly_rent_idr)}/mo rent, break-even shifts from ${rawPerDay} to ${adjPerDay} customers/day` +
-            (adjShare !== null ? ` (${adjShare.toFixed(2)}% of ${formatInt(pop)} nearby residents).` : "."),
+        ? `${rentChanged ? `Dengan sewa ${formatIdr(effectiveBe.monthly_rent_idr)}/bln` : "Dengan angka yang kamu ubah"}, target balik modal ${moved ? `berubah dari ${rawPerDay} menjadi` : "tetap"} ${adjPerDay} pelanggan/hari` +
+            (adjShare !== null ? ` (${formatDecimal(adjShare, 2)}% dari ${formatInt(pop)} penduduk sekitar).` : ".")
+        : `${rentChanged ? `At ${formatIdr(effectiveBe.monthly_rent_idr)}/mo rent` : "With the figures you changed"}, break-even ${moved ? `shifts from ${rawPerDay} to` : "stays at"} ${adjPerDay} customers/day` +
+            (adjShare !== null ? ` (${formatDecimal(adjShare, 2)}% of ${formatInt(pop)} nearby residents).` : "."),
     );
   }
 
@@ -203,15 +215,15 @@ export function computeCalibration(
     blockers += 1;
     reasons.push(
       isId
-        ? `Target ${adjPerDay} pelanggan/hari (${adjShare.toFixed(2)}% penduduk radius ${Math.round(item.catchment_radius_m)} m) terlalu berat untuk UMKM baru.`
-        : `Needing ${adjPerDay} customers/day (${adjShare.toFixed(2)}% of residents within ${Math.round(item.catchment_radius_m)} m) is steep for a new MSME.`,
+        ? `Target ${adjPerDay} pelanggan/hari (${formatDecimal(adjShare, 2)}% penduduk radius ${Math.round(item.catchment_radius_m)} m) terlalu berat untuk UMKM baru.`
+        : `Needing ${adjPerDay} customers/day (${formatDecimal(adjShare, 2)}% of residents within ${Math.round(item.catchment_radius_m)} m) is steep for a new MSME.`,
     );
   } else if (adjShare !== null && adjShare > 2.0) {
     cautions += 1;
     reasons.push(
       isId
-        ? `Target ${adjPerDay} pelanggan/hari (${adjShare.toFixed(2)}% penduduk sekitar) butuh lokasi pinggir jalan utama atau harga/margin lebih sehat.`
-        : `Target of ${adjPerDay} customers/day (${adjShare.toFixed(2)}% of nearby residents) needs strong street visibility or tighter costs.`,
+        ? `Target ${adjPerDay} pelanggan/hari (${formatDecimal(adjShare, 2)}% penduduk sekitar) butuh lokasi pinggir jalan utama atau harga/margin lebih sehat.`
+        : `Target of ${adjPerDay} customers/day (${formatDecimal(adjShare, 2)}% of nearby residents) needs strong street visibility or tighter costs.`,
     );
   }
 
@@ -230,14 +242,14 @@ export function computeCalibration(
   const synthText = isId
     ? `Hasil kalibrasi lapangan untuk ${displayName} di ${item.area_name}: ${label}. ` +
       `Dengan ${adjustedExisting} pesaing aktif (awal ${rawExisting} di peta, +${extra} rumahan, −${closedCount} tutup) ` +
-      `dibanding angka wajar ${expected.toFixed(1)}, celah terkoreksi menjadi ${formatSigned(adjustedRanked)}. ` +
+      `sedangkan area mirip punya sekitar ${typical}. ` +
       `Dengan sewa ${formatIdr(effectiveBe.monthly_rent_idr)}/bulan, usaha ini butuh sekitar ${adjPerDay} pelanggan/hari` +
-      (adjShare !== null ? ` (${adjShare.toFixed(2)}% dari ${formatInt(pop)} penduduk sekitar).` : ".")
+      (adjShare !== null ? ` (${formatDecimal(adjShare, 2)}% dari ${formatInt(pop)} penduduk sekitar).` : ".")
     : `Field calibration for ${displayName} in ${item.area_name}: ${label}. ` +
       `With ${adjustedExisting} active competitors (${rawExisting} mapped, +${extra} unmapped, −${closedCount} closed) ` +
-      `against ${expected.toFixed(1)} expected in similar areas, the adjusted gap is ${formatSigned(adjustedRanked)}. ` +
+      `where similar areas have about ${typical}. ` +
       `At ${formatIdr(effectiveBe.monthly_rent_idr)}/month rent, this requires about ${adjPerDay} customers per day` +
-      (adjShare !== null ? ` (${adjShare.toFixed(2)}% of ${formatInt(pop)} nearby residents).` : ".");
+      (adjShare !== null ? ` (${formatDecimal(adjShare, 2)}% of ${formatInt(pop)} nearby residents).` : ".");
 
   return {
     h3_index: item.h3_index,
@@ -304,6 +316,8 @@ export function buildLaunchRoadmap(
   customersPerDay: number,
   calibration?: CalibrationResult | null,
   locale: Locale = "en",
+  /** They open in their own place: no lease to compare, sign or put a deposit on. */
+  ownPremises = false,
 ): LaunchPhase[] {
   const isId = locale === "id";
   const radius = Math.round(item.catchment_radius_m);
@@ -326,13 +340,15 @@ export function buildLaunchRoadmap(
     return [
       {
         window: "Hari 1–7",
-        title: "Survei lapangan & cek lokasi sewa",
+        title: ownPremises ? "Survei lapangan & cek tempatmu" : "Survei lapangan & cek lokasi sewa",
         steps: [
           `Susuri radius ${radius} m di sekitar ${item.area_name} pada jam sibuk hari kerja dan akhir pekan untuk menghitung pesaing rumahan yang belum ada di peta.`,
           zoningDone
-            ? "Zonasi RDTR sudah dikonfirmasi diizinkan — simpan tangkapan layar cek GISTARU bersama dokumen sewa."
-            : `Periksa kesesuaian zonasi lahan di GISTARU (${item.permit.gistaru_url}) sebelum membayar uang muka sewa.`,
-          "Bandingkan penawaran dari 2–3 kios/ruko sekitar, cek pasokan air, daya listrik, saluran pembuangan, dan parkir motor.",
+            ? `Zonasi RDTR sudah dikonfirmasi diizinkan — simpan tangkapan layar cek GISTARU bersama dokumen ${ownPremises ? "tempatmu" : "sewa"}.`
+            : `Periksa kesesuaian zonasi lahan di GISTARU (${item.permit.gistaru_url}) sebelum ${ownPremises ? "mulai renovasi" : "membayar uang muka sewa"}.`,
+          ownPremises
+            ? "Cek kesiapan tempatmu: pasokan air, daya listrik, saluran pembuangan, dan parkir motor."
+            : "Bandingkan penawaran dari 2–3 kios/ruko sekitar, cek pasokan air, daya listrik, saluran pembuangan, dan parkir motor.",
         ],
       },
       {
@@ -344,7 +360,7 @@ export function buildLaunchRoadmap(
         window: "Hari 17–30",
         title: "Persiapan tempat, dana cadangan & soft launch",
         steps: [
-          "Sisihkan minimal 2–3 bulan biaya sewa dan operasional sebagai dana cadangan sebelum membelanjakan anggaran renovasi.",
+          "Sisihkan minimal 3 bulan biaya bulanan sebagai dana cadangan sebelum membelanjakan anggaran renovasi.",
           `Pantau jumlah pelanggan harian terhadap target balik modal sebesar ${customersPerDay} pelanggan/hari (ini target impas, bukan ramalan omzet).`,
           "Buka secara bertahap dengan papan nama yang jelas, daftarkan Google Business Profile, dan buat promo pembukaan menyasar titik ramai terdekat.",
         ],
@@ -355,13 +371,15 @@ export function buildLaunchRoadmap(
   return [
     {
       window: "Days 1–7",
-      title: "Ground-truth survey & lease check",
+      title: ownPremises ? "Ground-truth survey & premises check" : "Ground-truth survey & lease check",
       steps: [
         `Walk the ${radius} m radius around ${item.area_name} during both weekday peak and weekend hours to count unmapped home-based rivals.`,
         zoningDone
-          ? "RDTR zoning already confirmed as allowed — keep a screenshot of your GISTARU check with the lease file."
-          : `Check parcel zoning compatibility on GISTARU (${item.permit.gistaru_url}) before paying any deposit.`,
-        "Compare quotes from 2–3 nearby kiosks/ruko, verifying water, electricity capacity, drainage, and motorbike parking.",
+          ? `RDTR zoning already confirmed as allowed — keep a screenshot of your GISTARU check with the ${ownPremises ? "property papers" : "lease file"}.`
+          : `Check parcel zoning compatibility on GISTARU (${item.permit.gistaru_url}) before ${ownPremises ? "you start the fit-out" : "paying any deposit"}.`,
+        ownPremises
+          ? "Check that your place is ready: water, electricity capacity, drainage, and motorbike parking."
+          : "Compare quotes from 2–3 nearby kiosks/ruko, verifying water, electricity capacity, drainage, and motorbike parking.",
       ],
     },
     {
@@ -373,7 +391,7 @@ export function buildLaunchRoadmap(
       window: "Days 17–30",
       title: "Setup, cash buffer & soft launch",
       steps: [
-        "Reserve at least 2–3 months of rent and operating costs as working-capital buffer before spending on fit-out.",
+        "Reserve at least 3 months of monthly costs as working-capital buffer before spending on fit-out.",
         `Track daily customer count against your reverse break-even benchmark of ${customersPerDay} customers/day (this is a target, not a forecast).`,
         "Launch locally with neighborhood signage, Google Business Profile listing, and intro promos targeting nearby demand anchors.",
       ],
