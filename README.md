@@ -11,7 +11,7 @@
 [![SLAY HACKS 2026](https://img.shields.io/badge/SLAY_HACKS_2026-Global_AI_Hackathon-111827?style=for-the-badge)](https://slayy-hacks.devpost.com/)
 [![Spatial Unit](https://img.shields.io/badge/Uber_H3_Res--9-13%2C518_Hexagons-2563EB?style=for-the-badge)](#spatial-statistics--measured-validation)
 [![Bilingual](https://img.shields.io/badge/Bilingual-EN_%7C_ID-0F766E?style=for-the-badge)](#end-to-end-product-capabilities)
-[![Tests](https://img.shields.io/badge/Automated_Tests-470_Passed_%28297_BE_%2B_173_FE%29-15803D?style=for-the-badge)](#testing--contract-verification)
+[![Tests](https://img.shields.io/badge/Automated_Tests-548_Passed_%28358_BE_%2B_190_FE%29-15803D?style=for-the-badge)](#testing--contract-verification)
 [![Open Data](https://img.shields.io/badge/Data-100%25_Open_Licensed-4B5563?style=for-the-badge)](#open-data-sources--licenses)
 [![License: MIT](https://img.shields.io/badge/License-MIT-6B7280?style=for-the-badge)](LICENSE)
 
@@ -46,10 +46,10 @@
 | **Live Regions** | **3 East Java regions built & live-served:** **Kota Surabaya** (`ready`), **Kota Malang** (`ready`), and **Kabupaten Lumajang** (`limited_data` — auto-flagged by the readiness gate), inside a regional switcher scaffolding all **38 regencies/cities of East Java**. |
 | **Geospatial Scale** | **13,518** built H3 res-9 hexagons (~175 m each) · **4.83M** BPS-calibrated residents · **407** *kelurahan/desa* · **35,336** deduplicated open-data POIs · **11,038** demand anchors · **216,288** precomputed cell × business scores. |
 | **MSME Scope** | **16 live-scored Indonesian MSME categories** (expanded from 9), backed by a normalized controlled-vocabulary catalog of **310 business types** (`GET /catalog/business-types`) with KBLI 2025 codes checked on OSS and draft OSS-RBA risk levels. |
-| **Measured Model Lift** | Strict **5-Fold Spatial Block CV** (whole ~36 km² blocks hidden), Recall@25% vs population density alone: **Surabaya 60.2%** (**1.12×**) · **Malang 59.8%** (**1.12×**) · Lumajang 89.7% (1.02×, flagged `limited_data`). Counting nearby businesses alone scores 60.3% / 61.4% / 88.2%, and we publish that baseline too. |
+| **Measured Model Lift** | Strict **5-Fold Spatial Block CV** (whole ~36 km² blocks hidden), Recall@25% vs population density alone: **Surabaya 60.3%** (**1.12×**) · **Malang 59.7%** (**1.11×**) · Lumajang 90.0% (1.02×, flagged `limited_data`). Counting nearby businesses alone scores 60.2% / 61.3% / 88.5%, and we publish that baseline too. |
 | **Auditable AI Agent** | Multi-provider tool-calling chain (**OpenAI ↔ DeepSeek** load-sharing + **OpenRouter** fallback + circuit breaker + bilingual template fallback), **Free-Text Intent Engine** (`POST /agent/parse-intent`), **16 deterministic tools** (**14 live tools** in `POST /agent/discuss`, including `business_plan`, `budget_scenarios`, and `top_spots`), inline `[S#]` step citations, every figure matched against tool output (text with an unmatched figure or an income promise is replaced), and home-pin privacy redaction. |
 | **Decision-to-Launch UX** | **4 workspace modes** + **free-text natural-language intent entry**, **7-Factor Opportunity Index** with transparent breakdown, 2D/3D WebGL MapLibre + deck.gl H3 map, **Side-by-Side Advisor with interactive Plan Cards**, **Ground-Truth Field Calibration Studio**, **3-Scenario Financial Stress Test & CapEx Runway**, **Cross-City Benchmark**, **Zero-Login WhatsApp Share**, **Printable 30-Day Launch Blueprint PDF with AI Document Revision Studio** (`POST /agent/revise-document`), and **full EN/ID localization**. |
-| **Verification & Deploy** | **297** backend `pytest` cases + **173** frontend unit tests across 33 suites (**470 passing**) + live **Zod v4** contract validator (`validate_contract.mjs`); runtime-slim multi-stage **Docker/Railway** backend (~14 MB precomputed API artifacts) + **Vercel**-ready Next.js 15 frontend. |
+| **Verification & Deploy** | **358** backend `pytest` cases + **190** frontend unit tests across 36 suites (**548 passing**) + live **Zod v4** contract validator (`validate_contract.mjs`); runtime-slim multi-stage **Docker/Railway** backend (~14 MB precomputed API artifacts) + **Vercel**-ready Next.js 15 frontend. |
 
 ---
 
@@ -64,10 +64,10 @@ Aspiring micro-business owners with modest capital (**Rp15M–Rp150M / ~USD 930�
 ### What Makes Citylyst Different
 | Pillar | How Citylyst Solves It |
 |---|---|
-| **Two Scores, Always Shown Apart** | **Feasibility (`0–100`)** measures whether an area has the demand traits where a business survives; **Opportunity Gap (`Expected − Existing`)** measures whether local supply is still short. The ranking index publishes the weight of each (30% room, 20% demand, 50% five other factors). Empty streets with no buyers are never pitched as opportunities, and saturated districts are explicitly listed in a separate **Avoid** panel. |
+| **Two Scores, Always Shown Apart** | The **demand score** (`93` = beats 93% of the city's areas) says whether an area has the traits where a business survives; the **rival count next to that of similar areas** (`Existing` vs `Expected`, said as *roomier / similar / more crowded*) says whether local supply is still short. The ranking index publishes the weight of each (30% room, 20% demand, 50% five other factors). Empty streets with no buyers are never pitched as opportunities, and saturated districts are explicitly listed in a separate **Avoid** panel. |
 | **Risk-Aware Peer Quantiles** | Rather than hiding uncertainty behind a single mean, every recommendation surfaces the empirical distribution across **12 non-adjacent comparable neighborhoods** (`q25`, `median`, `q75`, and *“N of 12 peers have more”*). User risk tolerance shifts the ranking basis (`Low` → `q25` + drops low-confidence cells, `Medium` → `median`, `High` → `mean`). |
 | **Closes the Open-Data Blind Spot** | Public maps inevitably miss informal home-based shops. Instead of pretending open data is complete, Citylyst exposes **Data Confidence**, audits completeness via **Chapman capture–recapture**, and provides a **Ground-Truth Field Calibration Studio** (*walk the block → log unmapped rivals, real rent, and GISTARU zoning → instant recalculated `GO` / `CAUTION` / `RECONSIDER` verdict*). |
-| **Reverse Break-Even, Not Fake Revenue Forecasts** | Citylyst refuses to invent revenue projections. It computes **required customers/day** (factoring in the owner's desired monthly income, payback horizon, and zero rent on own premises), then stress-tests **+25% rent shock**, **3-month 50% slow ramp-up**, and **CapEx runway** with every editable input explicitly tagged `ASSUMPTION` or `YOU`. |
+| **Reverse Break-Even, Not Fake Revenue Forecasts** | Citylyst refuses to invent revenue projections. It computes **required customers/day** (factoring in staff wages at the city's 2026 minimum wage, the owner's desired monthly income, payback horizon, and zero rent on own premises), then stress-tests **+25% rent shock** (running costs instead for people without rent), **3-month 50% slow ramp-up**, and **CapEx runway** with every editable input explicitly tagged `ASSUMPTION` or `YOU`. |
 | **Scientific Honesty Built into Production** | A deterministic **Readiness Gate** evaluates every built region on holdout lift, category coverage, and confidence share. When a rural regency (`Kabupaten Lumajang`) has sparse POIs, Citylyst automatically marks it `limited_data`, displays a prominent banner, and instructs the agent to frame results as field-check leads rather than recommendations. |
 
 ---
@@ -113,7 +113,7 @@ flowchart LR
 |---|---|---|
 | **M1 · Find Ideas** (`recommend`) | *"Rp50M in Surabaya — what should I open?"* | Scores all affordable MSME categories across eligible high-feasibility hexagons; ranks cross-category candidates using the **7-factor Opportunity Index** (smoothed headroom, demand, payback realism, capital fit, data confidence, permit ease, purchasing power) with every factor published openly; automatically checks user's own premises if pinned; outputs **Top 5 opportunities** + a separate **Avoid / Oversaturated** list (with same-neighborhood spatial disambiguation). |
 | **M2 · Find a Spot** (`find_location`) | *"Where should I open a laundry or pharmacy?"* | Renders the full 2D/3D H3 Feasibility & Gap layer for one of **16 MSME categories** and ranks the strongest candidate cells city-wide (respecting risk-tolerance quantile basis). |
-| **M3 · Check My Spot** (`inspect_point`) | *"I already have a shophouse here — what fits?"* | Resolves any clicked map point or Smart Search target to its exact H3 res-9 hexagon and ranks all 16 MSME categories for that block (applying **Rp0 rent** automatically when `owns_space` is active at the home pin). |
+| **M3 · Check My Spot** (`inspect_point`) | *"I already have a shophouse here — what fits?"* | Resolves any clicked map point or Smart Search target to its exact H3 res-9 hexagon and ranks all 16 MSME categories for that block (with **Rp0 rent** in every figure when the person owns the premises). |
 | **M4 · Service Deserts** (`service_desert`) | *"Where do residents have zero mapped providers?"* | Counteracts commercial-hub bias by isolating populated residential catchments with **`existing_count == 0`** mapped providers across essential dispersed services, reporting underserved resident counts and exact distance to the nearest mapped rival. |
 
 ---
@@ -137,12 +137,12 @@ flowchart LR
 ### 4. Reverse Break-Even, 3-Scenario Stress Test & CapEx Runway
 - **Livelihood-Aware Break-Even Math:**
   ```text
-  Monthly Target = (Initial Capital / Payback Months) + Monthly Rent + Other Costs + Owner Monthly Income
+  Monthly Target = (Initial Capital / Payback Months) + Monthly Rent + Staff Wages + Other Costs + Owner Monthly Income
   Required Customers / Day = Monthly Target / (Average Ticket × Gross Margin × 30)
   ```
   Displays required customers/day alongside **% of catchment residents** (safely omitting resident share on 0-resident industrial/port cells to prevent misleading percentages).
 - **3-Scenario Financial Stress Test:** Compares **Base Assumptions**, **+25% Monthly Rent Shock**, and **Slow 3-Month Ramp-Up** (50% operating volume for months 1–3, amortizing the cash shortfall across remaining payback months).
-- **Category-Aware CapEx Allocation & Runway:** Splits capital across **lease deposit**, **equipment & fit-out**, **initial stock**, and **working-capital cash buffer**, classifying liquidity as `healthy`, `tight`, or `underfunded` — with every editable slider tagged `ASSUMPTION` or `YOU`.
+- **Category-Aware CapEx Allocation & Runway:** Splits capital across **lease deposit**, **equipment & fit-out**, **initial stock**, and **working-capital cash buffer** (advised: 3 months of fixed costs), classifying liquidity as `healthy`, `tight`, or `underfunded` — with every editable slider tagged `ASSUMPTION` or `YOU`.
 
 ### 5. Decision Matrix, Zero-Login Sharing & Printable Launch Blueprint with AI Revision Studio (`/blueprint`)
 - **Shortlist & Side-by-Side Compare:** Save favorite candidates across runs into a persistent **Shortlist Decision Matrix** and run head-to-head comparisons (`CompareModal`, `POST /cities/{id}/compare`).
@@ -160,7 +160,7 @@ flowchart LR
 > **Data integrity note:** Every H3 hexagon, resident estimate, deduplicated business POI, demand anchor, comparable neighborhood, holdout curve, Spatial Block CV score, and Moran's I metric in Citylyst is computed strictly from **real, open-licensed geospatial datasets** across Surabaya, Malang, and Lumajang. Only the opening walkthrough persona (**Mr. A**) is fictional (a 35-year-old laid-off worker with Rp50M in severance); real brands appear solely as mapped existing competitors on the map.
 
 1. **Ask in plain language (`/explore?preset=mr-a`):** Mr. A starts with *"Rp50M in Surabaya — what should I open?"*
-2. **Watch auditable spatial tools execute live:** The agent queries **Kota Surabaya's** 3,109 H3 hexagons, 23,145 deduplicated POIs, and 7,128 demand anchors across all 16 MSME categories, compares each candidate against 12 real non-adjacent peer neighborhoods, checks Indonesian **KBLI / OSS-RBA** permit tiers, and flags oversaturated zones separately.
+2. **Watch auditable spatial tools execute live:** The agent queries **Kota Surabaya's** 3,109 H3 hexagons, 23,249 deduplicated POIs, and 7,094 demand anchors across all 16 MSME categories, compares each candidate against 12 real peer areas (at most two per *kelurahan*, none from its own), checks Indonesian **KBLI / OSS-RBA** permit tiers, and flags oversaturated zones separately.
 3. **Stress-test, calibrate on the street, and print a launch plan:** Mr. A challenges the advisor in natural language (*"What if rent is Rp3M and I spot 2 unmapped rivals?"*), enters street-level findings in the **Field Calibration Studio**, checks **3-Scenario Financial Stress Tests & CapEx Runway**, and prints a **2-page 30-Day Launch Blueprint PDF**.
 
 ---
@@ -171,8 +171,9 @@ flowchart LR
 For every built H3 res-9 cell $h$ (~175 m spacing, ~0.105 km²) and MSME category $b$ with catchment radius $R_b \in \{500\text{ m}, 800\text{ m}, 1000\text{ m}, 1500\text{ m}\}$:
 
 ```text
-Expected(h, b)    = mean Existing(p, b) across the 12 most demand-similar non-adjacent peer cells p
-Feasibility(h, b) = 0–100, half Ridge Poisson GLM of demand traits, half density of other mapped businesses
+Expected(h, b)    = mean Existing(p, b) across the 12 most demand-similar peer cells p
+                    (non-adjacent, at most 2 per kelurahan, none from h's own kelurahan)
+Feasibility(h, b) = rank within the city (93 = beats 93% of areas) of: half Ridge Poisson GLM of demand traits, half density of other mapped businesses
 Gap(h, b)         = Expected(h, b) − Existing(h, b)
 ```
 
@@ -187,23 +188,23 @@ Gap(h, b)         = Expected(h, b) − Existing(h, b)
 
 - **Competition Patterns:** **Dispersed** categories (*laundry, pharmacy, bakery, grocery, barbershop, etc.*) apply Gap directly; **Clustered** categories (*coffee shop, eatery, phone counter, digital printing*) require existing cluster validation and downgrade zero-competitor cells to low confidence.
 
-### 2. Multi-Region Coverage & Measured Validation *(16 MSME Types, Artifact `2026-12-06`)*
+### 2. Multi-Region Coverage & Measured Validation *(16 MSME Types, Artifact `2026-12-22`)*
 
 Rather than relying solely on random holdouts (which leak spatial autocorrelation when neighboring cells stay in training), Citylyst implements **5-Fold Spatial Block Cross-Validation** on coarse **H3 res-6 blocks (~36 km²)** with **catchment-ring exclusion buffers** around every test block, alongside **Global Moran's I** (999 Monte Carlo permutations) on raw counts and GLM residuals:
 
 | Region | Status (Readiness Gate) | Built H3 Cells | Calibrated Pop. | Mapped POIs | Demand Anchors | 20% Random Holdout Recall@25% *(Model / Pop / Lift)* | 5-Fold Spatial Block CV Recall@25% *(Blocks · Model / Pop / Lift)* |
 |---|---|---:|---:|---:|---:|---|---|
-| **Kota Surabaya** | `ready` *(16/16 types)* | 3,109 | 2,908,309 | 23,145 | 7,128 | 59.3% / 53.0% (1.12×) | 20 blocks · **60.2%** / 53.7% (**1.12×**) |
-| **Kota Malang** | `ready` *(12/16 types)* | 1,090 | 875,771 | 10,771 | 2,761 | 61.5% / 53.2% (1.16×) | 10 blocks · **59.8%** / 53.6% (**1.12×**) |
-| **Kabupaten Lumajang** | `limited_data` *(2/16 types)* | 9,319 | 1,045,115 | 1,420 | 1,149 | 85.2% / 87.1% (0.98×) | 69 blocks · **89.7%** / 88.1% (**1.02×**) |
-| **Total (3 Built Regions)** | *38 East Java regions cataloged* | **13,518** | **4,829,195** | **35,336** | **11,038** | **216,288 precomputed cell × business scores** | Full curves & Moran's I live on `/methodology` |
+| **Kota Surabaya** | `ready` *(16/16 types)* | 3,109 | 2,930,000 | 23,249 | 7,094 | 60.6% / 53.6% (1.13×) | 20 blocks · **60.3%** / 53.8% (**1.12×**) |
+| **Kota Malang** | `ready` *(12/16 types)* | 1,091 | 879,870 | 10,766 | 2,753 | 62.0% / 52.8% (1.17×) | 10 blocks · **59.7%** / 53.6% (**1.11×**) |
+| **Kabupaten Lumajang** | `limited_data` *(2/16 types)* | 9,321 | 1,150,000 | 1,441 | 1,147 | 85.8% / 87.8% (0.98×) | 69 blocks · **90.0%** / 88.5% (**1.02×**) |
+| **Total (3 Built Regions)** | *38 East Java regions cataloged* | **13,521** | **4,959,870** | **35,456** | **10,994** | **216,336 precomputed cell × business scores** | Full curves & Moran's I live on `/methodology` |
 
 *\*Scientific honesty notes:*
-- **Surabaya generalizes across unseen districts:** Even when hiding whole ~36 km² blocks with catchment buffers, Surabaya retains a **1.12× lift over population density** (and **2.41× over random**). On the GLM half, Global Moran's I drops from `+0.451 → +0.005` (`p = 0.29`) on eateries and `+0.077 → -0.002` (`p = 0.56`) on laundries, confirming that model features capture their spatial structure — while transparently showing residual clustering on coffee shops (`+0.123`) and digital printing (`+0.122`) where road-network travel-time & night-lights features are slated next.
-- **Malang needed a better model, not a better number:** our first model beat population 1.16× on a random holdout but lost (0.94×) once whole blocks were hidden. We changed the model; it now holds **1.12×** under the strict test. The Readiness Gate uses the strict test, never the random one.
+- **Surabaya generalizes across unseen districts:** Even when hiding whole ~36 km² blocks with catchment buffers, Surabaya retains a **1.12× lift over population density** (and **2.41× over random**). On the GLM half, Global Moran's I drops from `+0.449 → +0.007` (`p = 0.24`) on eateries and `+0.068 → -0.006` (`p = 0.69`) on laundries, confirming that model features capture their spatial structure — while transparently showing residual clustering on coffee shops (`+0.121`) and digital printing (`+0.115`) where road-network travel-time & night-lights features are slated next.
+- **Malang needed a better model, not a better number:** our first model beat population 1.16× on a random holdout but lost (0.94×) once whole blocks were hidden. We changed the model; it now holds **1.11×** under the strict test. The Readiness Gate uses the strict test, never the random one.
 - **Lumajang proves the Readiness Gate works:** Because 99% of rural scores are low-confidence and only 2/16 types meet POI volume thresholds, the system refuses to overclaim and switches into `limited_data` caution mode automatically.
 - **Business density is a hard baseline:** simply counting other mapped businesses finds hidden shops about as well as our score. We say so on `/methodology`; the value we add is *which* business is missing where, compared with 12 similar areas, and that Gap is not validated yet.
-- **Data confidence is per business type:** it is `high` only when at least 40% of that trade is estimated to be mapped (capture–recapture), which holds for about 5% of scores in Surabaya and Malang.
+- **Data confidence is per business type:** it is `high` only when at least 50% of that trade is estimated to be mapped (capture–recapture; for pharmacies in Malang, the official register of the city health office). That holds for about 3% of scores in Surabaya and none in Malang.
 
 ### 3. LLM Disambiguation of Noisy Open-Data Labels (`classify_llm`)
 Phase 0 manual audits revealed severe category noise in upstream Meta/Overture tags (e.g., `grocery_store` had ~50% false positives like phone shops and wholesale distributors; `printing_service` mixed campus copy shops with industrial offset printers). Citylyst added a deterministic, cached pipeline stage (`pipeline/steps/classify_llm.py`) that sends **3,784 weak/ambiguous POIs** across all 3 regions in batches of 40 with a **strict JSON-schema label enum** (`$0.054` total API cost across 3 cities). Low-confidence predictions never override rule labels, and POI names are wrapped strictly as JSON data to block prompt injection.
@@ -216,22 +217,22 @@ Phase 0 manual audits revealed severe category noise in upstream Meta/Overture t
 
 | Category | Pattern | Catchment | Capital Range (IDR) | KBLI 2025* | OSS-RBA Risk* | Surabaya POIs | Surabaya Block CV@25% *(Model vs Pop)* |
 |---|---|---:|---|---|---|---:|---|
-| **Laundry (*kiloan*)** | Dispersed | 500 m | Rp25M – Rp60M | `96100` | Low | 300 | **61.3%** vs 54.3% |
-| **Pharmacy (*apotek*)** | Dispersed | 800 m | Rp75M – Rp250M | `47721` | Medium-High | 443 | **61.4%** vs 56.7% |
-| **Coffee shop** | Clustered | 800 m | Rp40M – Rp150M | `56303` | Medium-Low | 3,966 | **61.9%** vs 51.3% |
-| ***Warung makan* (eatery)** | Clustered | 500 m | Rp15M – Rp50M | `56101` | Medium-Low | 8,058 | **71.1%** vs 51.7% |
-| **Bakery** | Dispersed | 800 m | Rp30M – Rp90M | `10710` | Medium-Low | 733 | **63.2%** vs 55.3% |
-| ***Toko kelontong* (grocery)** | Dispersed | 500 m | Rp20M – Rp70M | `47112` | Low | 331 | **59.2%** vs 53.2% |
-| **Barbershop** | Dispersed | 500 m | Rp15M – Rp45M | `96210` | Low | 245 | **61.6%** vs 50.2% |
+| **Laundry (*kiloan*)** | Dispersed | 500 m | Rp25M – Rp60M | `96100` | Low | 289 | **60.8%** vs 54.9% |
+| **Pharmacy (*apotek*)** | Dispersed | 800 m | Rp75M – Rp250M | `47721` | High | 429 | **61.4%** vs 56.3% |
+| **Coffee shop** | Clustered | 800 m | Rp40M – Rp150M | `56303` | Medium-Low | 3,929 | **61.9%** vs 51.5% |
+| ***Warung makan* (eatery)** | Clustered | 500 m | Rp15M – Rp50M | `56101` | Medium-Low | 8,056 | **71.3%** vs 51.7% |
+| **Bakery** | Dispersed | 800 m | Rp30M – Rp90M | `10710` | Medium-Low | 722 | **63.1%** vs 55.3% |
+| ***Toko kelontong* (grocery)** | Dispersed | 500 m | Rp20M – Rp70M | `47112` | Low | 329 | **59.6%** vs 53.8% |
+| **Barbershop** | Dispersed | 500 m | Rp15M – Rp45M | `96210` | Low | 248 | **61.6%** vs 50.2% |
 | **Print & copy shop** | Dispersed | 500 m | Rp35M – Rp80M | `18111` | Low | 209 | **68.9%** vs 68.4% |
-| **Motorcycle workshop** | Dispersed | 800 m | Rp30M – Rp90M | `95320` | Medium-Low | 480 | **59.2%** vs 56.7% |
-| **Phone counter (*konter HP*)** | Clustered | 800 m | Rp20M – Rp75M | `47404` | Low | 450 | **68.9%** vs 54.0% |
-| **Beauty salon (*salon*)** | Dispersed | 800 m | Rp25M – Rp90M | `96220` | Low | 964 | **60.0%** vs 52.9% |
-| **Motorbike & car wash** | Dispersed | 800 m | Rp20M – Rp65M | `95312` | Low | 209 | **56.5%** vs 48.8% |
-| **Tutoring centre (*bimbel*)** | Dispersed | 1,000 m | Rp20M – Rp70M | `85595` | Low | 214 | **50.9%** vs 43.5% |
-| **Pet shop & grooming** | Dispersed | 1,500 m | Rp35M – Rp120M | `47754` | Low | 208 | 45.7% vs 45.7% |
-| **Building-materials store** | Dispersed | 1,500 m | Rp120M – Rp400M | `47521` | Low | 411 | 54.3% vs 54.7% |
-| **Digital printing (*percetakan*)** | Clustered | 1,500 m | Rp60M – Rp200M | `18111` | Medium-Low | 331 | 59.5% vs 62.2% |
+| **Motorcycle workshop** | Dispersed | 800 m | Rp30M – Rp90M | `95320` | Medium-Low | 478 | **59.1%** vs 57.0% |
+| **Phone counter (*konter HP*)** | Clustered | 800 m | Rp20M – Rp75M | `47404` | Low | 447 | **68.4%** vs 54.0% |
+| **Beauty salon (*salon*)** | Dispersed | 800 m | Rp25M – Rp90M | `96220` | Low | 965 | **60.5%** vs 52.9% |
+| **Motorbike & car wash** | Dispersed | 800 m | Rp20M – Rp65M | `95312` | Low | 207 | **57.5%** vs 49.3% |
+| **Tutoring centre (*bimbel*)** | Dispersed | 1,000 m | Rp20M – Rp70M | `85595` | Low | 213 | **50.2%** vs 43.2% |
+| **Pet shop & grooming** | Dispersed | 1,500 m | Rp35M – Rp120M | `47754` | Low | 205 | **46.1%** vs 45.6% |
+| **Building-materials store** | Dispersed | 1,500 m | Rp120M – Rp400M | `47521` | Low | 410 | 54.6% vs 54.9% |
+| **Digital printing (*percetakan*)** | Clustered | 1,500 m | Rp60M – Rp200M | `18111` | Medium-Low | 330 | 60.3% vs 62.1% |
 
 *\*KBLI 2025 codes were read on the OSS conversion pages on 22 Dec 2026 (OSS replaced KBLI 2020 in June 2026). OSS-RBA risk levels are still drafts; every Permit Card says so and points to [oss.go.id](https://oss.go.id/informasi/kbli-berbasis-risiko).*
 
@@ -259,7 +260,7 @@ Phase 0 manual audits revealed severe category noise in upstream Meta/Overture t
 - **Under-mapped informal MSMEs:** Live open POI layers currently combine **Overture Maps** and **OpenStreetMap** (the **Foursquare OS Places** loader is implemented and ready once `HF_TOKEN` is supplied). Capture–recapture checks (Chapman estimator) indicate open datasets capture roughly **30–50%** of street-level shops; so most results carry `medium` or `low` data confidence and are paired with the Field Calibration Studio.
 - **Honest validation boundary:** **Feasibility** is validated via 20% random holdout and 5-fold Spatial Block CV. **Opportunity Gap (`Expected − Existing`)** is transparent arithmetic, **not** causally back-tested against historical business openings/closures yet (Overture monthly release archiving is wired in `overture_archive` to enable longitudinal back-testing).
 - **Patchy RDTR zoning:** Programmatic RDTR zoning polygons are unavailable across most Indonesian districts; Citylyst never guesses zoning, reports *"Not Available"*, links directly to **GISTARU**, and lets the user record their verification in Field Calibration.
-- **Modeled population & urban edge cases:** Meta HRSL 30 m population is calibrated to BPS 2020 totals; the 25 densest Surabaya cells hit a source grid cap (1,431 residents/cell), and 20 industrial/port cells have 0 mapped residents (handled explicitly in break-even outputs).
+- **Modeled population & urban edge cases:** Meta HRSL 30 m population is calibrated to the BPS 2025 projection; the 25 densest Surabaya cells hit a source grid cap (1,431 residents/cell), and 20 industrial/port cells have 0 mapped residents (handled explicitly in break-even outputs).
 - **Research-only contextual layers:** `Relative Wealth Index` (CC BY-NC 4.0) and `Ookla Open Data` (CC BY-NC-SA 4.0) are non-commercial licences. The wealth index feeds the 5% purchasing-power factor of the Opportunity Index; Ookla speeds are not used in any score.
 - **Herd-effect & non-advisory notice:** If many entrepreneurs act on the same open gap simultaneously, the gap closes. Citylyst is a spatial research aid — **not financial, investment, or legal advice**, and it does not forecast revenue.
 
@@ -315,7 +316,7 @@ Citylyst/
 │   ├── configs/                    # business_types.yaml (310 types), vocabulary.yaml, poi_mapping.yaml, regions/*.yaml
 │   ├── pipeline/steps/             # 19-step offline ETL, classify_llm, Poisson GLM/kNN, Spatial Block CV & Moran's I
 │   ├── scripts/                    # validate_contract.mjs (Zod live verifier), package_artifacts.py
-│   ├── tests/                      # 297 pytest test cases
+│   ├── tests/                      # 358 pytest test cases
 │   └── Dockerfile                  # Multi-stage runtime-slim container for Railway
 ├── frontend/
 │   ├── src/
@@ -379,13 +380,13 @@ Open [http://localhost:3000](http://localhost:3000) (or jump straight to Mr. A's
 ## Testing & Contract Verification
 
 ```bash
-# Backend: 297 pytest cases (engine, opportunity index, intent parser, business plan, document revision, spatial CV, Moran's I, verifier, LLM failover, request guards, privacy, calibration, discuss)
+# Backend: 358 pytest cases (engine, opportunity index, intent parser, business plan, document revision, spatial CV, Moran's I, verifier, LLM failover, request guards, privacy, calibration, discuss)
 cd backend
 uv run pytest
 uv run ruff check . && uv run ruff format --check app pipeline tests
 uv run citylyst-pipeline validate
 
-# Frontend: 173 unit tests across 33 suites (map geometry, break-even, stress test, business doc, calibration, i18n, regions, query)
+# Frontend: 190 unit tests across 36 suites (map geometry, break-even, stress test, business doc, calibration, i18n, regions, query)
 cd frontend
 npm test
 npm run lint && npx tsc --noEmit
@@ -406,7 +407,7 @@ Citylyst uses **100% openly licensed data** with full attribution on the map, me
 | [Overture Maps Buildings](https://overturemaps.org) | Building footprints & median area | `2026-11` | ODbL 1.0 |
 | [OpenStreetMap (Geofabrik Java)](https://www.openstreetmap.org/copyright) | Businesses, demand anchors, road classes, land use, basemap tiles (via OpenFreeMap) | `2026-11` | ODbL 1.0 |
 | [Meta HRSL (Data for Good)](https://dataforgood.facebook.com/dfg/tools/high-resolution-population-density-maps) | 30 m gridded population by demographic segment (total, 15–24, 60+, under-5, men, women) | `2020` | CC BY 4.0 |
-| [OCHA COD-PS (source: BPS)](https://data.humdata.org/dataset/cod-ps-idn) | Official regency/city population calibration totals | `2020` | Public statistics (BPS) |
+| [BPS population projection (via Databoks)](https://databoks.katadata.co.id/en/demographics/statistics/6840369d662c7/population-projection-of-east-java-in-2025) | Official regency/city population totals the grid is scaled to | `2025` | Public statistics (BPS) |
 | [OCHA COD-AB (source: BPS)](https://data.humdata.org/dataset/cod-ab-idn) | Regency/city, *kecamatan*, and *desa/kelurahan* boundaries with BPS codes | `2020` | CC BY-IGO |
 | [OSS-RBA / KBLI 2025](https://oss.go.id/en/kbli) | Indonesian business classification codes, licensing risk tiers, special requirements | 2026-12 (risk levels: draft) | Public regulation |
 | [GISTARU (ATR/BPN)](https://gistaru.atrbpn.go.id/rdtrinteraktif/) | Official interactive RDTR spatial zoning verification portal | Live link | Public portal |
