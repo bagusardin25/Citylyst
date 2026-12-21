@@ -241,7 +241,7 @@ async def llm_strategy(p: dict, instruction: str, language: str, current: str | 
     text = (comp.content or "").strip()
     if not text:
         return None
-    flagged = verifier.check(text, verifier.allowed_values([payload]))
+    flagged = verifier.check(text, verifier.allowed_values([payload])) + verifier.forecast_claims(text)
     clean = orchestrator._OTHER_MARKERS.sub("", verifier.CITATION.sub("", text)).replace("`", "").strip()
     clean = re.sub(r"^\s*#{1,6}\s+", "", clean, flags=re.MULTILINE)
     if flagged or len(clean) < 40 or prompts.text_language(clean) != language or prompts.mentions_mock_in_live(clean):
