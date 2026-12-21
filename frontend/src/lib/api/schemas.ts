@@ -627,7 +627,6 @@ export const businessPlanScenarioSchema = z.object({
   monthly_gross_profit_idr: z.number(),
   monthly_operating_profit_idr: z.number(),
   payback_months: nullableNumber,
-  annual_roi_pct: nullableNumber,
   share_of_residents_pct: nullableNumber,
 });
 

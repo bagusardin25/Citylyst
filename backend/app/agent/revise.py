@@ -164,9 +164,9 @@ def rule_strategy(p: dict, profile, instruction: str, is_id: bool) -> str:
                 f"- **Kendali risiko**: mulai dengan stok dan peralatan minimum; simpan modal kerja sebagai cadangan "
                 f"sampai penjualan stabil di atas {sc['conservative']['customers_per_day']} pelanggan/hari."
                 if cautious
-                else f"- **Kendali risiko**: pantau mingguan apakah pelanggan mendekati skenario moderat "
-                f"({sc['base']['customers_per_day']}/hari); bila di bawah skenario konservatif dua bulan berturut-turut, "
-                "tinjau harga atau jam buka."
+                else f"- **Kendali risiko**: pantau mingguan apakah pelanggan mendekati target "
+                f"({sc['base']['customers_per_day']}/hari); bila di bawah {sc['conservative']['customers_per_day']}/hari "
+                "dua bulan berturut-turut, tinjau harga atau jam buka."
             ),
             (
                 "- **Pertumbuhan**: setelah balik modal, pertimbangkan cabang kedua di area mirip dengan skor tinggi."
@@ -202,8 +202,8 @@ def rule_strategy(p: dict, profile, instruction: str, is_id: bool) -> str:
                 f"- **Risk control**: start with minimum stock and equipment; keep working capital as a buffer until "
                 f"sales hold above {sc['conservative']['customers_per_day']} customers/day."
                 if cautious
-                else f"- **Risk control**: check weekly against the base scenario ({sc['base']['customers_per_day']}/day); "
-                "two months below the conservative level means revisiting price or hours."
+                else f"- **Risk control**: check weekly against the target ({sc['base']['customers_per_day']}/day); "
+                f"two months below {sc['conservative']['customers_per_day']}/day means revisiting price or hours."
             ),
             (
                 "- **Growth**: once the capital is back, consider a second branch in a similar high-scoring area."

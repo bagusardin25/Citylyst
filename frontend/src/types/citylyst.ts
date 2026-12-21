@@ -715,7 +715,6 @@ export interface BusinessPlanScenario {
   monthly_gross_profit_idr: number;
   monthly_operating_profit_idr: number;
   payback_months: number | null;
-  annual_roi_pct: number | null;
   share_of_residents_pct: number | null;
 }
 

@@ -407,10 +407,10 @@ def _plan_text(out: dict, is_id: bool) -> str:
             f"stok awal {f(lines['initial_stock'])}, modal kerja {f(lines['working_capital'])}.",
             f"- **Biaya bulanan**: {f(costs['total_idr'])} (sewa {f(costs['rent_idr'])}, operasional lain {f(costs['other_idr'])}). "
             f"Harga rata-rata {f(unit['avg_ticket_idr'])}, margin {unit['gross_margin_pct']}%.",
-            f"- **Skenario** (simulasi berbasis asumsi): konservatif {sc['conservative']['customers_per_day']}/hari → laba "
-            f"operasi {f(sc['conservative']['monthly_operating_profit_idr'])}/bulan; moderat {sc['base']['customers_per_day']}/hari "
-            f"→ {f(sc['base']['monthly_operating_profit_idr'])}/bulan, {payback(sc['base'])}, ROI {sc['base']['annual_roi_pct']}%/tahun; "
-            f"optimis {sc['optimistic']['customers_per_day']}/hari → {f(sc['optimistic']['monthly_operating_profit_idr'])}/bulan.",
+            f"- **Skenario** (simulasi, bukan ramalan): kalau dapat {sc['conservative']['customers_per_day']} pelanggan/hari, "
+            f"laba operasi {f(sc['conservative']['monthly_operating_profit_idr'])}/bulan; kalau {sc['base']['customers_per_day']}/hari "
+            f"(sesuai target), {f(sc['base']['monthly_operating_profit_idr'])}/bulan, {payback(sc['base'])}; "
+            f"kalau {sc['optimistic']['customers_per_day']}/hari, {f(sc['optimistic']['monthly_operating_profit_idr'])}/bulan.",
             f"- **Pasar & pesaing**: {mk['existing_count']} usaha sejenis tercatat, area mirip menampung "
             f"{mk['expected_count']:.1f}; {mk['catchment_residents']:,} warga dalam {mk['catchment_radius_m']} m"
             + (f"; terdekat {nearest['name']} ({nearest['distance_m']} m)." if nearest else "."),
@@ -428,10 +428,10 @@ def _plan_text(out: dict, is_id: bool) -> str:
             f"{f(lines['equipment_fitout'])}, opening stock {f(lines['initial_stock'])}, working capital {f(lines['working_capital'])}.",
             f"- **Monthly costs**: {f(costs['total_idr'])} (rent {f(costs['rent_idr'])}, other {f(costs['other_idr'])}). "
             f"Average ticket {f(unit['avg_ticket_idr'])}, margin {unit['gross_margin_pct']}%.",
-            f"- **Scenarios** (simulation on assumptions): conservative {sc['conservative']['customers_per_day']}/day → "
-            f"operating profit {f(sc['conservative']['monthly_operating_profit_idr'])}/month; base {sc['base']['customers_per_day']}/day "
-            f"→ {f(sc['base']['monthly_operating_profit_idr'])}/month, {payback(sc['base'])}, ROI {sc['base']['annual_roi_pct']}%/year; "
-            f"optimistic {sc['optimistic']['customers_per_day']}/day → {f(sc['optimistic']['monthly_operating_profit_idr'])}/month.",
+            f"- **Scenarios** (a simulation, not a forecast): with {sc['conservative']['customers_per_day']} customers/day, "
+            f"operating profit {f(sc['conservative']['monthly_operating_profit_idr'])}/month; with {sc['base']['customers_per_day']}/day "
+            f"(on target), {f(sc['base']['monthly_operating_profit_idr'])}/month, {payback(sc['base'])}; "
+            f"with {sc['optimistic']['customers_per_day']}/day, {f(sc['optimistic']['monthly_operating_profit_idr'])}/month.",
             f"- **Market & competitors**: {mk['existing_count']} mapped here against {mk['expected_count']:.1f} in similar "
             f"areas; {mk['catchment_residents']:,} residents within {mk['catchment_radius_m']} m"
             + (f"; nearest {nearest['name']} ({nearest['distance_m']} m)." if nearest else "."),
@@ -504,7 +504,7 @@ async def _deterministic_reply(run: DiscussRun, lang: str) -> AsyncIterator[dict
         yield {"type": "_done", "data": {"text": text, "citations": cite}}
         return
 
-    # 0b. Business plan: capital split, monthly costs, break-even, scenarios, ROI for the spot in focus
+    # 0b. Business plan: capital split, monthly costs, break-even and scenarios for the spot in focus
     if target and _PLAN_RE.search(low) and not _BUDGET_SCENARIO_RE.search(low):
         bid, cell_id = target
         item = engine.build_item(region, bid, cell_id, req.budget_idr, req.profile, home=req.home)

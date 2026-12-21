@@ -12,9 +12,9 @@ import { useI18n } from "@/lib/useI18n";
 import type { AgentStepEvent, BusinessPlan, PlanScenarioId } from "@/types/citylyst";
 
 const SCENARIO_LABEL: Record<PlanScenarioId, { en: string; id: string }> = {
-  conservative: { en: "Conservative", id: "Konservatif" },
-  base: { en: "Base", id: "Moderat" },
-  optimistic: { en: "Optimistic", id: "Optimis" },
+  conservative: { en: "Below target", id: "Di bawah target" },
+  base: { en: "On target", id: "Sesuai target" },
+  optimistic: { en: "Above target", id: "Di atas target" },
 };
 
 export const CAPITAL_LINE_LABEL: Record<string, { en: string; id: string }> = {
@@ -110,11 +110,10 @@ export function PlanCard({ plan }: { plan: BusinessPlan }) {
         <table className="w-full min-w-[330px] border-collapse text-[11.5px]">
           <thead>
             <tr className="text-left font-mono text-[9.5px] uppercase text-ink-3">
-              <th className="py-1 font-medium">{bi("Scenario", "Skenario")}</th>
+              <th className="py-1 font-medium">{bi("If you get", "Kalau dapat")}</th>
               <th className="py-1 text-right font-medium">{bi("Cust./day", "Pelanggan/hari")}</th>
               <th className="py-1 text-right font-medium">{bi("Op. profit/mo", "Laba operasi/bln")}</th>
               <th className="py-1 text-right font-medium">{bi("Payback", "Balik modal")}</th>
-              <th className="py-1 text-right font-medium">ROI/{bi("yr", "thn")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-hairline">
@@ -134,14 +133,18 @@ export function PlanCard({ plan }: { plan: BusinessPlan }) {
                 <td className="py-1 text-right font-mono text-ink">
                   {paybackLabel(sc.payback_months, bi("mo", "bln"))}
                 </td>
-                <td className="py-1 text-right font-mono text-ink">
-                  {sc.annual_roi_pct !== null ? `${sc.annual_roi_pct}%` : "—"}
-                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+
+      <p className="px-3 pb-2 text-[11px] leading-snug text-ink-3">
+        {bi(
+          `Target = the customers a day that win the capital back in ${be.payback_months_target} months. It is what you need, not what you will get.`,
+          `Target = jumlah pelanggan per hari supaya modal balik dalam ${be.payback_months_target} bulan. Ini yang kamu butuhkan, bukan ramalan.`,
+        )}
+      </p>
 
       <div className="flex flex-wrap items-center gap-2 border-t border-hairline px-3 py-2">
         <button

@@ -1,4 +1,4 @@
-"""Business-plan figures for one spot: start-up budget, monthly costs, break-even, scenarios and ROI.
+"""Business-plan figures for one spot: start-up budget, monthly costs, break-even, and customer scenarios.
 
 Everything here is arithmetic on the spot's own break-even inputs (catalogue assumptions or the person's
 slider values) and the map data around it. Nothing is a forecast: the three scenarios are customer levels
@@ -39,7 +39,9 @@ LEASE_MONTHS = 6
 LEASE_CAP_SHARE = 0.28
 STEP_IDR = 250_000
 
-# Daily customers for each scenario as a multiple of the level that pays the capital back on time.
+# Daily customers for each scenario as a multiple of the level that pays the capital back on time. They are
+# "what if you get this many" rows, not forecasts: "base" is on target by construction, so its payback always
+# equals the payback target. That is also why there is no ROI here; it would only restate that target.
 SCENARIOS = (("conservative", 0.75), ("base", 1.0), ("optimistic", 1.3))
 
 
@@ -97,7 +99,6 @@ def scenario_row(d: dict, customers_per_day: float, residents: float, scenario_i
         "monthly_gross_profit_idr": _round_idr(gross),
         "monthly_operating_profit_idr": _round_idr(operating),
         "payback_months": round(capital / operating, 1) if operating > 0 and capital > 0 else None,
-        "annual_roi_pct": round(operating * 12 / capital * 100, 1) if capital > 0 else None,
         "share_of_residents_pct": round(customers_per_day / residents * 100, 2) if residents > 0 else None,
     }
 
@@ -110,8 +111,10 @@ def business_plan(
     overrides: dict | None = None,
     nearest: list[dict] | None = None,
 ) -> dict:
-    """Plan figures for one built item. `overrides` are the person's slider values (same keys as the
-    break-even defaults); without them every input is the catalogue default and is marked as such."""
+    """Plan figures for one built item. `overrides` are the person's own values, from a slider or stated in a
+    message (same keys as the break-even defaults), and are tagged `user`; every other input is the catalogue
+    default and is marked as such. Values a language model filled in must be filtered out before this point,
+    see tools.stated_overrides."""
     d = apply_overrides(item["break_even_defaults"], overrides)
     residents = float(d.get("catchment_population") or 0)
     capital = float(d["initial_capital_idr"])
