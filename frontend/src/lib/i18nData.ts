@@ -171,6 +171,23 @@ export function localizeConfidenceReason(reason: string, locale: Locale): string
   if (/Few businesses of any kind are mapped here/i.test(reason)) {
     return "Masih sedikit usaha yang terdata di peta area ini — usaha kecil kemungkinan banyak yang belum tercatat.";
   }
+  // Per business type: how complete the open maps are for this trade in the whole region.
+  let m = reason.match(/^Only ([\d,]+) (.+?) businesses are mapped in the whole region, too few to trust a gap\.$/i);
+  if (m) {
+    return `Baru ${m[1].replace(/,/g, ".")} usaha ${localBizShortWord(m[2])} yang tercatat di seluruh wilayah, terlalu sedikit untuk memastikan ada ruang.`;
+  }
+  m = reason.match(/^([\d,]+) (.+?) businesses are mapped in the whole region, and how many are missing cannot be measured/i);
+  if (m) {
+    return `${m[1].replace(/,/g, ".")} usaha ${localBizShortWord(m[2])} tercatat di seluruh wilayah, tapi jumlah yang belum tercatat tidak bisa diukur. Hitung pesaing langsung di lapangan.`;
+  }
+  m = reason.match(/^Only about (\d+)% of (.+?) businesses here are estimated to be mapped/i);
+  if (m) {
+    return `Diperkirakan baru sekitar ${m[1]}% usaha ${localBizShortWord(m[2])} di wilayah ini yang tercatat. Hitung pesaing langsung di lapangan.`;
+  }
+  m = reason.match(/^About (\d+)% of (.+?) businesses here are estimated to be mapped/i);
+  if (m) {
+    return `Diperkirakan sekitar ${m[1]}% usaha ${localBizShortWord(m[2])} di wilayah ini sudah tercatat, dan area ini terpetakan dengan baik.`;
+  }
   if (/Business mapping here is moderate/i.test(reason)) {
     return "Pemetaan usaha di area ini cukup memadai; sebagian usaha kecil mungkin belum tercatat.";
   }
@@ -580,8 +597,8 @@ export function localizeReadinessReason(reason: string, locale: Locale): string 
   if (locale !== "id") return reason;
   let out = reason;
   out = out.replace(
-    /The model does not beat population density alone \(lift ([\d.]+)\)\./gi,
-    "Model belum mengungguli kepadatan penduduk saja (lift $1).",
+    /The model does not (?:clearly )?beat population density alone \(lift ([\d.]+)\)\./gi,
+    "Model belum jelas mengungguli kepadatan penduduk saja (lift $1).",
   );
   out = out.replace(
     /Only (\d+) of (\d+) business types have enough mapped businesses \((.+?)\)\./gi,

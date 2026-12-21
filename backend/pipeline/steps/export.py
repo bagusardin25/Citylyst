@@ -101,9 +101,10 @@ CELL_COLUMNS = {
     "anchorn_hotel__k3": "hotels_1km",
     "anchorn_attraction__k3": "attractions_1km",
 }
-# Readiness: a region is "ready" for recommendations only when the model beats population density, most
-# business types have enough mapped businesses, and most cells are not low-confidence. Otherwise the API
-# and the agent flag it as "limited_data" (Lumajang: lift 0.96, 2 of 9 types with data, 85 % low).
+# Readiness: a region is "ready" for recommendations only when the model beats population density in the
+# spatial block cross-validation (the strict test, not the random holdout), most business types have enough
+# mapped businesses, and most cells are not low-confidence. Otherwise the API and the agent flag it as
+# "limited_data" (Lumajang).
 READINESS_RULES = {"min_lift_vs_population": 1.05, "min_ready_type_share": 0.75, "max_low_confidence_share": 0.40}
 RECOMMENDATION_SOURCES = ["overture_places", "osm", "hrsl", "cod_ps", "overture_buildings", "cod_ab"]
 
@@ -135,6 +136,12 @@ def _citations() -> list[dict]:
 # a rural regency. Per-city percentiles had rated 31 % of Lumajang "high" although its median density is 0.
 DENSITY_LOW = 1.2
 DENSITY_HIGH = 4.3
+
+# A busy, well-mapped street says nothing about how many barbershops the map misses, so confidence also needs
+# evidence per business type: the capture–recapture completeness from the audit (Overture vs OSM). "High"
+# asks for a measured completeness of at least this much; an unmeasurable type can be "medium" at best.
+COMPLETENESS_HIGH_PCT = 40.0
+LEVELS = ("low", "medium", "high")
 
 
 def peer_spread(s: pd.DataFrame) -> pd.DataFrame:
@@ -169,10 +176,36 @@ def peer_spread(s: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def _confidence(row: pd.Series, pattern: str, short_name: str) -> tuple[str, str]:
+def type_confidence(coverage: dict | None, short_name: str) -> tuple[str, str]:
+    """How far one business type's counts can be trusted in this region, from its audit coverage row."""
+    kind = short_name.lower()
+    n = int((coverage or {}).get("merged_core") or 0)
+    if (coverage or {}).get("status") != "ready":
+        return "low", f"Only {n} {kind} businesses are mapped in the whole region, too few to trust a gap."
+    pct = coverage.get("est_completeness_pct")
+    if pct is None:
+        return "medium", (
+            f"{n:,} {kind} businesses are mapped in the whole region, and how many are missing cannot be measured. "
+            "Count rivals on foot."
+        )
+    if pct < COMPLETENESS_HIGH_PCT:
+        return "medium", (
+            f"Only about {pct:.0f}% of {kind} businesses here are estimated to be mapped. Count rivals on foot."
+        )
+    return "high", (
+        f"About {pct:.0f}% of {kind} businesses here are estimated to be mapped, and this area is well mapped."
+    )
+
+
+def _confidence(row: pd.Series, pattern: str, short_name: str, by_type: tuple[str, str]) -> tuple[str, str]:
+    """The weaker of two answers: is this area well mapped, and is this business type well mapped?"""
     if pattern == "clustered" and row["existing"] < 1:
         return "low", f"No {short_name.lower()} nearby yet — clustered businesses usually need a proven scene."
-    d = row["mapping_density"]
+    by_area = _area_confidence(row["mapping_density"])
+    return by_area if LEVELS.index(by_area[0]) < LEVELS.index(by_type[0]) else by_type
+
+
+def _area_confidence(d: float) -> tuple[str, str]:
     if d < DENSITY_LOW:
         return "low", "Few businesses of any kind are mapped here — small shops are likely under-mapped."
     if d < DENSITY_HIGH:
@@ -221,14 +254,14 @@ def _readiness(
     ready_types = [r.get("name") or r["business_id"] for r in scoped if r["status"] == "ready"]
     metrics = {
         "lift_vs_population": holdout["headline"]["lift_vs_population"],
-        # Reported, not yet a rule: the stricter spatial block CV lift (see methodology.spatial_cv).
         "spatial_cv_lift_vs_population": spatial_cv["headline"]["lift_vs_population"] if spatial_cv else None,
         "ready_type_share": round(len(ready_types) / max(len(scoped), 1), 2),
         "low_confidence_share": round(float((scores["confidence_level"] == "low").mean()), 2),
     }
     reasons = []
-    if metrics["lift_vs_population"] < READINESS_RULES["min_lift_vs_population"]:
-        reasons.append(f"The model does not beat population density alone (lift {metrics['lift_vs_population']:.2f}).")
+    lift = metrics["spatial_cv_lift_vs_population"] or metrics["lift_vs_population"]
+    if lift < READINESS_RULES["min_lift_vs_population"]:
+        reasons.append(f"The model does not clearly beat population density alone (lift {lift:.2f}).")
     if metrics["ready_type_share"] < READINESS_RULES["min_ready_type_share"]:
         reasons.append(
             f"Only {len(ready_types)} of {len(scoped)} business types have enough mapped businesses "
@@ -309,6 +342,9 @@ def run(region: Region) -> None:
     cv_path = out / "spatial_cv.json"
     spatial_cv = json.loads(cv_path.read_text(encoding="utf-8")) if cv_path.exists() else None
 
+    coverage = json.loads((processed_dir(region.id, "audit") / "coverage.json").read_text(encoding="utf-8"))
+    coverage_by_type = {r["business_id"]: r for r in coverage}
+
     # Mapping density: mapped businesses per 1,000 residents within ~800 m (absolute, see DENSITY_*).
     density = f.loc[universe, "all_business_poi__k2"] / (f.loc[universe, "pop_total__k2"].clip(lower=50) / 1000)
 
@@ -322,7 +358,8 @@ def run(region: Region) -> None:
         s = scores[scores["business_id"] == bid].copy()
         s = s.join(peer_spread(s))
         s["mapping_density"] = s["h3_index"].map(density)
-        conf = s.apply(lambda r, b=bt: _confidence(r, b["pattern"]["initial"], b["short_name"]), axis=1)
+        by_type = type_confidence(coverage_by_type.get(bid), bt["short_name"])
+        conf = s.apply(lambda r, b=bt, t=by_type: _confidence(r, b["pattern"]["initial"], b["short_name"], t), axis=1)
         s["confidence"] = [c[0] for c in conf]
         s["confidence_reason"] = [c[1] for c in conf]
 
@@ -479,7 +516,7 @@ def run(region: Region) -> None:
         "readiness": _readiness(
             region,
             json.loads((out / "holdout.json").read_text(encoding="utf-8")),
-            json.loads((processed_dir(region.id, "audit") / "coverage.json").read_text(encoding="utf-8")),
+            coverage,
             out_scores,
             spatial_cv,
         ),
@@ -487,7 +524,6 @@ def run(region: Region) -> None:
     }
     (api / "city.json").write_text(json.dumps(city, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    coverage = json.loads((processed_dir(region.id, "audit") / "coverage.json").read_text(encoding="utf-8"))
     sources = load_sources()
     methodology = {
         "holdout": json.loads((out / "holdout.json").read_text(encoding="utf-8")),
@@ -518,11 +554,11 @@ def run(region: Region) -> None:
         ]
         + [
             {
-                "name": "OSS-RBA / KBLI 2020",
-                "provides": "Business classification codes and licensing risk tiers (draft)",
+                "name": "OSS-RBA / KBLI 2025",
+                "provides": "Business classification codes, and licensing risk tiers (draft)",
                 "license": "Public regulation",
-                "as_of": "draft",
-                "url": "https://oss.go.id/informasi/kbli-berbasis-risiko",
+                "as_of": "2026-12",
+                "url": "https://oss.go.id/en/kbli",
             },
         ],
     }
