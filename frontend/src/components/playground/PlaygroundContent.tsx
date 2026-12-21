@@ -105,7 +105,7 @@ export function PlaygroundContent() {
               <MonoLabel>{bi("JetBrains Mono · tabular technical data", "JetBrains Mono · data teknis tabular")}</MonoLabel>
               <p className="mt-2 font-mono text-[34px] font-semibold leading-none">86/100 · +3.4</p>
               <p className="mt-3 font-mono text-[12px] leading-relaxed text-ink-2">
-                {bi("H3 8964a4c2a3fffff · KBLI 96200 · 500m · 42/day · 0.84%", "H3 8964a4c2a3fffff · KBLI 96200 · 500m · 42/hari · 0.84%")}
+                {bi("H3 8964a4c2a3fffff · KBLI 96100 · 500m · 42/day · 0.84%", "H3 8964a4c2a3fffff · KBLI 96100 · 500m · 42/hari · 0.84%")}
                 <br />
                 {bi(
                   "1,111,111.11 / 8,888,888.88 — digits align in columns",

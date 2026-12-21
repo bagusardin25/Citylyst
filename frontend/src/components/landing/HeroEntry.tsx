@@ -9,7 +9,7 @@ import { BlueprintFrame, Button, FixtureBadge, buttonClass, cx } from "@/compone
 import { IS_FIXTURE, api } from "@/lib/api/client";
 import { cityMeta, featuredAreaNames, useCurrentCity } from "@/lib/city";
 import { formatIdr, formatUsdApprox } from "@/lib/format";
-import { readIntent, savePendingLaunch, unsupportedCityNotice, noBudgetNotice } from "@/lib/intent";
+import { followIntentLanguage, readIntent, savePendingLaunch, unsupportedCityNotice } from "@/lib/intent";
 import { useI18n } from "@/lib/useI18n";
 import { MR_A_PRESET, useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { MethodologyReport } from "@/types/citylyst";
@@ -83,6 +83,7 @@ export function HeroEntry() {
         setError(unsupportedCityNotice(locale, intent.unsupported_city));
         return;
       }
+      followIntentLanguage(intent, useWorkspaceStore.getState());
       const target = intent.city_id ?? cityId;
       if (target !== cityId) {
         // Another city: reload there so every cache starts clean; the parsed inputs ride along.
@@ -93,9 +94,7 @@ export function HeroEntry() {
       const store = useWorkspaceStore.getState();
       store.setMode("recommend");
       store.setQueryText(value);
-      if (!store.applyIntent(intent)) {
-        store.setNotice(noBudgetNotice(locale, useWorkspaceStore.getState().budgetIdr));
-      }
+      store.applyIntent(intent);
       router.push("/explore?run=1");
     } finally {
       setBusy(false);
@@ -236,8 +235,11 @@ export function TransparencyStrip() {
     };
   }, []);
 
+  // The strict test when there is one: whole city blocks hidden, not random shops with visible neighbours.
+  const strict = report?.spatial_cv?.status === "measured" ? report.spatial_cv : null;
   const holdout = report?.holdout ?? null;
   const measured = holdout?.status === "measured";
+  const lift = strict?.headline.lift_vs_population ?? holdout?.headline.lift_vs_population ?? 0;
   const sourceNames = report?.sources.slice(0, 4).map((s) => s.name);
   const sourceCount = report?.sources.length ?? (IS_FIXTURE ? 4 : 7);
   const fallbackSources = IS_FIXTURE
@@ -256,7 +258,7 @@ export function TransparencyStrip() {
 
   const holdoutValue =
     measured && holdout
-      ? `${holdout.headline.lift_vs_population.toFixed(2)}×`
+      ? `${lift.toFixed(2)}×`
       : !IS_FIXTURE
         ? loading
           ? "…"
@@ -265,10 +267,15 @@ export function TransparencyStrip() {
 
   const holdoutBody =
     measured && holdout
-      ? bi(
-          `Better than population density alone at finding real businesses we hid (${holdout.holdout_share_pct}% held out) in the top ${holdout.headline.k}% of areas.`,
-          `Lebih akurat daripada kepadatan penduduk saja dalam menemukan usaha nyata yang disembunyikan (${holdout.holdout_share_pct}% holdout) di ${holdout.headline.k}% area teratas.`,
-        )
+      ? strict
+        ? bi(
+            `as good as population density alone at finding real shops when whole city blocks are hidden (top ${strict.headline.k}% of areas).`,
+            `dibanding kepadatan penduduk saja dalam menemukan toko nyata saat satu blok kota penuh disembunyikan (${strict.headline.k}% area teratas).`,
+          )
+        : bi(
+            `Compared with population density alone at finding real businesses we hid (${holdout.holdout_share_pct}% held out) in the top ${holdout.headline.k}% of areas.`,
+            `Dibanding kepadatan penduduk saja dalam menemukan usaha nyata yang disembunyikan (${holdout.holdout_share_pct}% holdout) di ${holdout.headline.k}% area teratas.`,
+          )
       : !IS_FIXTURE
         ? bi(
             "Measured by hiding 20% of real mapped businesses across 16 categories and checking how many fall in the top 25% of ranked neighborhoods.",
@@ -282,11 +289,11 @@ export function TransparencyStrip() {
   return (
     <BlueprintFrame marks className="grid md:grid-cols-3">
       <StripCell
-        kicker={bi("Zero made-up numbers", "Tanpa angka karangan")}
-        value="0"
+        kicker={bi("AI that shows its work", "AI yang bisa dicek")}
+        value={bi("Checked", "Dicek")}
         body={bi(
-          "Every score is calculated directly from open city data. AI explains the findings — it never invents a figure.",
-          "Setiap skor dihitung langsung dari data kota terbuka. AI menjelaskan temuannya — tidak pernah mengarang angka.",
+          "Scores come from open city data, not from AI. Every figure the AI writes is matched against that data; text that fails is replaced by a plain summary.",
+          "Skor berasal dari data kota terbuka, bukan dari AI. Setiap angka yang ditulis AI dicocokkan dengan data itu; teks yang gagal diganti ringkasan tanpa AI.",
         )}
       />
       <StripCell

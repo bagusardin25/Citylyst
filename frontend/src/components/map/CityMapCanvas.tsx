@@ -39,6 +39,7 @@ import {
   peerArcLayer,
   type LayerMotion,
   type RingCell,
+  catchmentLayer,
   ringLayer,
 } from "./layers";
 
@@ -48,7 +49,9 @@ const PITCH_3D = 50;
 /* Framing results (fitView): close enough to tell the markers apart, never so close the area is lost. */
 const FIT_MAX_ZOOM = 13.6;
 const FIT_PADDING = 96;
-const FIT_PADDING_COMPACT = 44;
+const FIT_PADDING_COMPACT = 32;
+/** The phone's search box and one-row toolbar, which float over the top of the map. */
+const HUD_HEIGHT_COMPACT = 88;
 const BEARING_3D = -14;
 const PEER_FADE_MS = 300;
 /** Rank markers arrive one after another, best first. */
@@ -205,12 +208,14 @@ export default function CityMapCanvas({
     if (!map || !mapReady || !camera) return;
     // The sheet rests at 52dvh, so that much of the map's lower edge is covered.
     const coveredBottom = compact ? Math.round(window.innerHeight * 0.52) : 0;
+    const coveredTop = compact ? HUD_HEIGHT_COMPACT : 0;
     const container = map.getContainer();
     const framed = camera.fit
       ? fitView(camera.fit, {
           width: container.clientWidth,
           height: container.clientHeight,
           coveredBottom,
+          coveredTop,
           // Room for the markers themselves and the panels floating over the map.
           padding: compact ? FIT_PADDING_COMPACT : FIT_PADDING,
           maxZoom: FIT_MAX_ZOOM,
@@ -222,7 +227,7 @@ export default function CityMapCanvas({
       zoom: framed ? framed.zoom : compact ? camera.zoom - 0.6 : camera.zoom,
       pitch: view3d ? PITCH_3D : 0,
       bearing: (view3d ? BEARING_3D : 0) + (view3d ? (camera.bearing ?? 0) : 0),
-      padding: { top: 0, left: 0, right: 0, bottom: coveredBottom },
+      padding: { top: coveredTop, left: 0, right: 0, bottom: coveredBottom },
     };
     if (settleTimer.current) clearTimeout(settleTimer.current);
     // A flight carries its own tilt and turn, so it takes over from a pending 2D/3D correction.
@@ -404,12 +409,11 @@ export default function CityMapCanvas({
     }
     if (selected) {
       list.push(
-        ringLayer({
+        catchmentLayer({
           id: "catchment",
-          center: selected.centroid,
+          h3Index: selected.h3_index,
           radiusM: selected.catchment_radius_m,
           color: INK,
-          fillAlpha: 10,
         }),
       );
     }
@@ -427,7 +431,8 @@ export default function CityMapCanvas({
       );
     }
     if (activeLayer && showCompetitors && zoom >= 12.4) list.push(competitorLayer(activeLayer.competitors));
-    if (showAnchors) list.push(anchorLayer(anchors));
+    // Landmarks explain a scored map; on the empty start map they look like results.
+    if (activeLayer && showAnchors) list.push(anchorLayer(anchors));
     // Single-cell rings carry the cell in their id: a new cell is a new ring, not one that slides over.
     if (hoveredRec && hoveredRec.id !== selected?.id) {
       const h3 = hoveredRec.h3_index;

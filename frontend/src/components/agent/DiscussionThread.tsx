@@ -584,8 +584,8 @@ export function DiscussionThread({ variant = "drawer" }: { variant?: "drawer" | 
               </p>
               <p className="mt-1">
                 {bi(
-                  "A business plan for #1, start-up and monthly costs, break-even and ROI, competitors, a budget change, other spots — every figure comes from the map data and is checked before it is shown.",
-                  "Rencana bisnis untuk #1, modal awal dan biaya bulanan, BEP dan ROI, pesaing, simulasi modal, lokasi lain — setiap angka berasal dari data peta dan dicek sebelum ditampilkan.",
+                  "A business plan for #1, start-up and monthly costs, break-even, competitors, a budget change, other spots — every figure comes from the map data and is checked before it is shown.",
+                  "Rencana bisnis untuk #1, modal awal dan biaya bulanan, BEP, pesaing, simulasi modal, lokasi lain — setiap angka berasal dari data peta dan dicek sebelum ditampilkan.",
                 )}
               </p>
             </div>

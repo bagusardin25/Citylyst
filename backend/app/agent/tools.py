@@ -8,10 +8,12 @@ them as follow-ups through `FOLLOW_UP_TOOLS`. Neither driver can change what the
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import NamedTuple
 
 from app import engine, plan
+from app.agent import intent, verifier
 from app.engine import fmt_idr, fmt_signed, required_customers_per_day
 from app.schemas import BreakEvenOverrides, FieldFindings, UserProfile
 from app.store import RegionData, get_regions
@@ -530,12 +532,61 @@ PLAN_OVERRIDE_KEYS = (
     "payback_months",
     "owner_income_idr",
 )
+_TIMES = (
+    (re.compile(r"\b(?:dua kali|2x|doubled?|twice)\b"), 2.0),
+    (re.compile(r"\b(?:setengah|separuh|half)\b"), 0.5),
+)
+
+
+def stated_overrides(args: dict, said: list[str], base: dict, sliders: dict) -> tuple[dict, list[str]]:
+    """Tool arguments with every money input the person never gave removed, plus the removed names.
+
+    A language model likes to fill in a "reasonable" rent or margin. Tagged as the user's own value it would
+    pass every later check, so an override survives only when it is on a slider, appears in something the
+    person wrote, or is a change they described ("rent 30% higher", "double the rent") applied to `base`.
+    """
+    text = " ".join(t for t in said if t)
+    numbers = [m["value"] for m in intent.money_mentions(intent.normalize(text))]
+    percents: list[float] = []
+    for item in verifier.extract(text):
+        values = [v for v, _ in item["candidates"]]
+        numbers += values
+        if item["percent"]:
+            percents += values
+    factors = [1 + p / 100 for p in percents] + [1 - p / 100 for p in percents]
+    factors += [f for pattern, f in _TIMES if pattern.search(text.lower())]
+
+    def stated(key: str, value: float) -> bool:
+        options = list(numbers)
+        if key == "payback_months":
+            options += [n * 12 for n in numbers]  # "in two years"
+        if sliders.get(key) is not None:
+            options.append(float(sliders[key]))
+        if base.get(key):
+            options += [float(base[key]), *(float(base[key]) * f for f in factors)]
+        return any(abs(value - o) <= max(abs(o) * 0.01, 1e-9) for o in options)
+
+    kept, dropped = dict(args), []
+    for key in PLAN_OVERRIDE_KEYS:
+        value = kept.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, (int, float)) or not stated(key, float(value)):
+            del kept[key]
+            dropped.append(key)
+        elif (
+            key not in sliders
+            and float(value) == float(base.get(key) or 0)
+            and not any(abs(float(value) - n) <= abs(n) * 0.01 for n in numbers)
+        ):
+            del kept[key]  # the default repeated back is still the default, not the person's input
+    return kept, dropped
 
 
 def business_plan(
     region: RegionData, item: dict, budget_idr: float, profile: UserProfile, overrides: dict | None = None
 ) -> Step:
-    """Start-up budget, monthly costs, break-even, three customer scenarios with profit/payback/ROI, and the
+    """Start-up budget, monthly costs, break-even, three customer scenarios with profit and payback, and the
     market around the spot. Arithmetic on the spot's own inputs; the scenarios are not forecasts."""
 
     def compute() -> dict:
@@ -710,9 +761,9 @@ def discuss_tool_schemas(region: RegionData) -> list[dict]:
                 "description": (
                     "Business plan figures for one business at one spot: start-up capital split (lease deposit, "
                     "equipment, stock, working capital), monthly costs, break-even customers per day, three "
-                    "customer scenarios (conservative/base/optimistic) with monthly revenue, operating profit, "
-                    "payback months and annual ROI, plus the market around the spot (residents, rivals, nearest "
-                    "competitors). Optional overrides replace default assumptions (e.g. the user's own rent or price)."
+                    "customer scenarios (below, on and above the payback target) with monthly revenue, operating "
+                    "profit and payback months, plus the market around the spot (residents, rivals, nearest "
+                    "competitors). Overrides are only for values the user stated; leave the rest out."
                 ),
                 "parameters": {
                     "type": "object",

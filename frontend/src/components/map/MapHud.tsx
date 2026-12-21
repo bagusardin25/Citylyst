@@ -36,6 +36,7 @@ function BasemapSwitch() {
             key={id}
             type="button"
             title={locale === "id" ? titleId : titleEn}
+            aria-label={locale === "id" ? titleId : titleEn}
             aria-pressed={active}
             onClick={() => setBasemap(id)}
             className={cx(
@@ -44,7 +45,8 @@ function BasemapSwitch() {
             )}
           >
             <Icon aria-hidden size={11} strokeWidth={1.5} />
-            {label}
+            {/* Icons only on phones: a second toolbar row would cover the map callout. */}
+            <span className="hidden sm:inline">{label}</span>
           </button>
         );
       })}
@@ -227,10 +229,11 @@ export function MapHud({
           type="button"
           onClick={resetCamera}
           title={bi("Reset map zoom and position", "Kembalikan tampilan peta awal")}
+          aria-label={bi("Reset map zoom and position", "Kembalikan tampilan peta awal")}
           className="mono-label inline-flex h-7 items-center gap-1 rounded-bp border border-hairline bg-surface px-1.5 text-ink-2 shadow-float hover:border-strong hover:text-ink"
         >
           <Maximize aria-hidden size={11} strokeWidth={1.5} />
-          {bi("Reset", "Atur ulang")}
+          <span className="hidden sm:inline">{bi("Reset", "Atur ulang")}</span>
         </button>
 
         {IS_FIXTURE && <FixtureBadge locale={locale} className="shadow-float" />}
@@ -315,6 +318,16 @@ export function MapLegend({ visible, view }: { visible: boolean; view: LegendVie
         className="pointer-events-auto w-[272px] max-w-full border border-hairline bg-surface/95 px-2.5 py-2 shadow-float backdrop-blur-[2px]"
       >
         <LegendScale view={view} />
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 border-t border-hairline pt-1.5 text-[11px] text-ink-2">
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="size-2 rounded-full bg-ink ring-1 ring-surface" />
+            {bi("Same business", "Usaha sejenis")}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="size-2.5 rounded-full border-2 border-blueprint bg-surface" />
+            {bi("Campus, market, mall…", "Kampus, pasar, mal…")}
+          </span>
+        </p>
         <p className="mt-1.5 border-t border-hairline pt-1.5 font-mono text-[10px] leading-snug text-ink-3">
           {bi("Data:", "Data:")}{" "}
           {IS_FIXTURE ? "Overture · Foursquare · OSM · WorldPop" : "Overture · OSM · Meta HRSL · BPS"}

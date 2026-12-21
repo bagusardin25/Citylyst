@@ -375,7 +375,7 @@ export function AgentSynthesis() {
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <MonoLabel tone="ink">{bi("Key takeaway", "Ringkasan untukmu")}</MonoLabel>
           <div className="flex flex-wrap items-center gap-1.5">
-            {synthesis.origin === "llm" && (synthesis.provider || synthesis.model) && (
+            {expanded && synthesis.origin === "llm" && (synthesis.provider || synthesis.model) && (
               <span className="inline-flex items-center gap-1 rounded-full border border-fit/30 bg-fit/10 px-2 py-0.5 font-mono text-[10px] font-medium text-fit">
                 <Cpu aria-hidden size={10} strokeWidth={2} />
                 {formatModelBadge(synthesis.provider, synthesis.model)}
@@ -395,7 +395,7 @@ export function AgentSynthesis() {
               <ShieldCheck aria-hidden size={12} strokeWidth={2} />
               {synthesis.origin === "template"
                 ? bi("From local data", "Dari data lokal")
-                : bi("Verified numbers", "Angka terverifikasi")}
+                : bi("AI summary · numbers checked", "Ringkasan AI · angka dicek")}
             </span>
           </div>
         </div>
@@ -406,16 +406,16 @@ export function AgentSynthesis() {
           {lead}
           {rest && expanded && <> {rest}</>}
         </p>
-        {(rest || relocalizing) && (
+        {(rest || relocalizing || synthesis.citations.length > 0) && (
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            {rest && (
+            {(rest || synthesis.citations.length > 0) && (
               <button
                 type="button"
                 aria-expanded={expanded}
                 onClick={() => setExpanded((v) => !v)}
                 className="min-h-6 text-[12px] font-medium text-blueprint underline-offset-2 hover:underline"
               >
-                {expanded ? bi("Show less", "Ringkas") : bi("Show more", "Selengkapnya")}
+                {expanded ? bi("Show less", "Ringkas") : bi("Show more and sources", "Selengkapnya dan sumbernya")}
               </button>
             )}
             {relocalizing && (
@@ -432,7 +432,7 @@ export function AgentSynthesis() {
             {synthesis.flagged_numbers.join(", ")}
           </p>
         )}
-        {synthesis.citations.length > 0 && (
+        {expanded && synthesis.citations.length > 0 && (
           <div className="mt-2.5 flex flex-wrap items-center gap-1">
             <span className="text-[11.5px] text-ink-3">{bi("Source check:", "Cek data:")}</span>
             {synthesis.citations.map((citation) => (

@@ -35,7 +35,7 @@ log = logging.getLogger("citylyst.agent")
 
 MAX_STEPS = 10  # core steps (5–7) plus follow-ups
 MAX_FOLLOW_UPS = 3
-MAX_FLAGGED_AFTER_RETRY = 1  # one unmatched number is shown to the user; more and the template is used
+MAX_FLAGGED_AFTER_RETRY = 0  # after one rewrite, any unsupported number or promise means the template is used
 
 
 # ------------------------------------------------------------------------------------- cache and limits
@@ -151,7 +151,7 @@ def parse_narrative(text: str, run: Run, extra_sources: list) -> dict:
         + [s.get("label") for s in run.steps]
         + extra_sources
     )
-    flagged = verifier.check(text, allowed)
+    flagged = verifier.check(text, allowed) + verifier.forecast_claims(text)
     clean = verifier.CITATION.sub("", text)
     clean = _OTHER_MARKERS.sub("", clean)
     clean = _MARKDOWN.sub("", clean)

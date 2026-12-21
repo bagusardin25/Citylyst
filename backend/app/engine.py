@@ -24,11 +24,26 @@ GISTARU_URL = "https://gistaru.atrbpn.go.id/rdtrinteraktif/"
 PAYBACK_MONTHS = 18
 OPEN_DAYS = 30
 MIN_GAP = 0.25
-FIT_ORDER = {"good_fit": 0, "conditional_fit": 0, "low_fit": 1}
+
+
+SKILL_MATCH = "Matches your "  # start of the user_fit reason for a trade the person already knows
+
+
+def fit_rank(fit: dict) -> int:
+    """Sort tier of a `user_fit`: a trade the person knows, then other good fits, then conditional, then low.
+    A conditional fit only drops when the person described themselves (skills, time, risk, assets); without a
+    profile it is a remark about the trade, not about them."""
+    if fit["level"] == "low_fit":
+        return 3
+    if fit["level"] == "conditional_fit" and fit.get("basis") == "profile":
+        return 2
+    return 0 if any(r.startswith(SKILL_MATCH) for r in fit.get("reasons") or []) else 1
+
+
 # Risk tolerance decides how much of the comparable areas' spread a lead has to clear. Expected is the mean
 # of 12 similar areas; a cautious owner should only see a gap that holds against the lower quartile of them.
-# No stated tolerance keeps the PRD definition (mean). Never blended into one score: the basis only picks
-# which of the published numbers orders the list.
+# No stated tolerance keeps the PRD definition (mean). The basis only picks which of the published gaps feeds
+# the opportunity index.
 RISK_BASIS = {"low": "conservative", "medium": "median", "high": "mean"}
 BASIS_GAP_LABEL = {"mean": "gap", "median": "median gap", "conservative": "low-end gap"}
 BASIS_NOTE = {
@@ -201,7 +216,7 @@ def user_fit(bt: dict, profile: UserProfile, budget_idr: float) -> dict:
         )
     elif skill:
         if has_skill:
-            reasons.append(f"Matches your {skill['label']} background.")
+            reasons.append(f"{SKILL_MATCH}{skill['label']} background.")
         elif profile.skills:
             tier = max(tier, 1)
             reasons.append(f"Needs {skill['label']} skills — plan for training or a skilled hire.")
@@ -655,6 +670,7 @@ def build_item(
         "permit": {
             "kbli_code": bt["kbli"]["code"],
             "kbli_title": bt["kbli"]["title"],
+            "kbli_2020_code": bt["kbli"].get("code_2020"),
             "risk_level": bt["permit_risk"],
             "license_summary": LICENSE_SUMMARY[bt["permit_risk"]],
             "special_requirements": [
@@ -712,8 +728,8 @@ def relative_gap(item: dict, basis: str = "mean") -> float:
 # `relative_gap` tops out at 1.0 whenever nothing of a type is mapped in a cell. In thinly mapped regions most
 # types tie there, and the tie was settled by the order of business_types.yaml (laundry first), whatever the
 # budget. The index keeps the gap as its largest part but
-#   - shrinks it with an empirical-Bayes prior: a gap of 1.5 against an expected 1.5 is weak evidence, a gap of
-#     18 against 21 is strong (the same smoothing small-area rate estimates use for small counts);
+#   - shrinks it with a fixed pseudo-count (additive smoothing): a gap of 1.5 against an expected 1.5 is weak
+#     evidence, a gap of 18 against 21 is strong;
 #   - discounts it for business types the open maps barely record in this region, where "0 existing" mostly
 #     means "not mapped";
 # and adds what the gap never saw: local demand, how achievable the break-even is, how well the budget matches
@@ -938,7 +954,7 @@ def diverse_top(pool: list[dict], basis: str = "mean", limit: int = TOP_SLOTS) -
     ordered = sorted(
         pool,
         key=lambda r: (
-            FIT_ORDER[r["user_fit"]["level"]],
+            fit_rank(r["user_fit"]),
             -opportunity_score(r),
             -relative_gap(r, basis),
             r["business_id"],
@@ -959,7 +975,7 @@ def diverse_top(pool: list[dict], basis: str = "mean", limit: int = TOP_SLOTS) -
                     for o in ordered
                     if o["business_id"] == r["business_id"]
                     and o["area_name"] not in areas
-                    and FIT_ORDER[o["user_fit"]["level"]] == FIT_ORDER[r["user_fit"]["level"]]
+                    and fit_rank(o["user_fit"]) == fit_rank(r["user_fit"])
                     and opportunity_score(o) >= opportunity_score(r) - AREA_SWAP_MARGIN
                 ),
                 None,
@@ -973,7 +989,7 @@ def diverse_top(pool: list[dict], basis: str = "mean", limit: int = TOP_SLOTS) -
     # Keep the distinct ideas ordered by the index after swaps (a swapped-in spot scores a little lower); repeats
     # of a type only fill the slots left over, after them.
     picked.sort(
-        key=lambda r: (FIT_ORDER[r["user_fit"]["level"]], -opportunity_score(r), -relative_gap(r, basis), r["business_id"])
+        key=lambda r: (fit_rank(r["user_fit"]), -opportunity_score(r), -relative_gap(r, basis), r["business_id"])
     )
     if len(picked) < limit:
         picked.extend([r for r in ordered if r not in picked][: limit - len(picked)])
@@ -1514,7 +1530,7 @@ def inspect_area_by_name(
                 reasons.append("Excluded by low-risk conservative filter because local data confidence is low.")
             if not reasons:
                 reasons.append(
-                    "Eligible with a positive gap, though other areas in the city had a larger relative gap."
+                    "Eligible with a positive gap, though other areas in the city score higher on the index."
                 )
 
             best_entry = {
@@ -1551,6 +1567,7 @@ def alternatives_at_cell(
     """Rank every scored business type at a single H3 cell so the user can pivot businesses at a liked spot."""
     basis = ranking_basis(profile)
     rows: list[dict] = []
+    tiers: dict[str, int] = {}
     area_name: str | None = None
     centroid: LngLat | None = None
     for bid in region.business_types:
@@ -1562,6 +1579,7 @@ def alternatives_at_cell(
         g = round(ranked_gap(item, basis), 2)
         per_day = math.ceil(required_customers_per_day(item["break_even_defaults"]))
         opportunity = opportunity_for_item(region, item, budget_idr, profile, basis)
+        tiers[bid] = fit_rank(item["user_fit"])
         rows.append(
             {
                 "business_id": bid,
@@ -1581,7 +1599,7 @@ def alternatives_at_cell(
         )
     if not rows:
         return None
-    rows.sort(key=lambda r: (FIT_ORDER[r["user_fit"]], -r["opportunity_score"], -r["ranked_gap"], r["business_id"]))
+    rows.sort(key=lambda r: (tiers[r["business_id"]], -r["opportunity_score"], -r["ranked_gap"], r["business_id"]))
     return {
         "h3_index": cell,
         "area_name": area_name,
@@ -1933,7 +1951,7 @@ def compare_cities(
                     sort_key = (
                         (0, -ranked_gap(item, basis))
                         if business_id
-                        else (FIT_ORDER[item["user_fit"]["level"]], -opportunity_score(item))
+                        else (fit_rank(item["user_fit"]), -opportunity_score(item))
                     )
                     if sort_key < best_key:
                         best_key = sort_key

@@ -147,3 +147,25 @@ def check(text: str, allowed: list[float]) -> list[str]:
     """Numbers written in `text` (citation markers removed) that match no allowed value."""
     clean = CITATION.sub(" ", text)
     return [item["raw"] for item in extract(clean) if not _matches(item, allowed)]
+
+
+# A number can match a tool output and still sit in a promise ("you will earn Rp50 million a month"). No tool
+# forecasts income, so any sentence that promises it is rejected whatever its numbers are.
+_FORECASTS = tuple(
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        r"\b(?:you|your (?:shop|store|business)|kamu|anda|usaha(?:mu| kamu)?|toko(?:mu| kamu)?)\s+"
+        r"(?:will|akan|bakal|pasti)\s+(?:\w+\s+){0,2}"
+        r"(?:earn|make|profit|untung|meraup|menghasilkan|mendapat(?:kan)? (?:untung|laba|omzet))\b[^.!?\n]*",
+        r"\b(?:revenue|profits?|sales|income|omzet|laba|keuntungan|pendapatan|penjualan)\s+(?:will|akan|bakal|pasti)\s+"
+        r"(?:\w+\s+){0,2}(?:grow|rise|increase|reach|hit|naik|tumbuh|meningkat|mencapai|tembus)\b[^.!?\n]*",
+        r"(?<!not )(?<!never )(?<!no )(?<!tidak )(?<!bukan )(?<!belum )"
+        r"\b(?:guaranteed|dijamin|pasti (?:untung|laris|balik modal))\b[^.!?\n]*",
+    )
+)
+
+
+def forecast_claims(text: str) -> list[str]:
+    """Phrases that promise income or sales, which no tool output can support."""
+    clean = CITATION.sub(" ", text)
+    return [m.group(0).strip()[:80] for pattern in _FORECASTS for m in pattern.finditer(clean)]

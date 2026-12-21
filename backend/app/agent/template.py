@@ -15,7 +15,7 @@ import h3
 from app import engine
 from app.agent import intent, prompts, tools
 from app.agent.run import Run
-from app.engine import FIT_ORDER, fmt_idr, fmt_signed, required_customers_per_day
+from app.engine import fit_rank, fmt_idr, fmt_signed, required_customers_per_day
 
 _RISK_ID = {"low": "rendah", "medium": "seimbang", "high": "tinggi"}
 _LICENSE_RISK_ID = {
@@ -210,7 +210,7 @@ async def stream(run: Run) -> AsyncIterator[dict]:
         # them instead of a saturated relative gap that ties at 1.0 and falls back to catalogue order.
         ranked.sort(
             key=lambda r: (
-                FIT_ORDER[r["user_fit"]["level"]],
+                fit_rank(r["user_fit"]),
                 -engine.opportunity_score(r),
                 -engine.relative_gap(r, basis),
                 r["business_id"],
@@ -420,7 +420,7 @@ async def stream(run: Run) -> AsyncIterator[dict]:
 
         pool.sort(
             key=lambda r: (
-                FIT_ORDER[r["user_fit"]["level"]],
+                fit_rank(r["user_fit"]),
                 -(r["break_even_defaults"]["catchment_population"] * max(r["scores"]["expected_count"], 0.5)),
             )
         )

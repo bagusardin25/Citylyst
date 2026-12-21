@@ -215,7 +215,8 @@ export function InspectorDrawer({ item }: { item: RecommendationItem }) {
         </div>
 
         <p className="mt-1.5 text-[12px] text-ink-3">
-          {bi("Radius", "Radius")} {formatDistance(item.catchment_radius_m)} ·{" "}
+          {bi("Counts shops within about", "Menghitung usaha dalam sekitar")} {formatDistance(item.catchment_radius_m)}{" "}
+          {bi("(outlined on the map)", "(garis hitam di peta)")} ·{" "}
           <span className="text-ink-2">{pattern.label}</span>
         </p>
         <p

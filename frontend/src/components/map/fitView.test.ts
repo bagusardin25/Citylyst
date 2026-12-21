@@ -37,6 +37,18 @@ describe("framing results", () => {
     }
   });
 
+  test("on a phone every lead stays between the toolbar and the results sheet", () => {
+    const phone = { width: 375, height: 730, padding: 32, coveredTop: 88, coveredBottom: 422, maxZoom: 14, minZoom: 9 };
+    const { center, zoom } = fitView(LUMAJANG_TOWN, phone);
+    const ys = LUMAJANG_TOWN.map((p) => screen(p, center, zoom, phone.height)[1]);
+    // The map centres the camera in the uncovered strip, so shift the plain projection there.
+    const shift = (phone.coveredTop + phone.height - phone.coveredBottom) / 2 - phone.height / 2;
+    for (const y of ys) {
+      assert.ok(y + shift >= phone.coveredTop, `under the toolbar: ${y + shift}`);
+      assert.ok(y + shift <= phone.height - phone.coveredBottom, `under the sheet: ${y + shift}`);
+    }
+  });
+
   test("leads in one small town are framed far closer than the regency's opening zoom", () => {
     const { zoom } = fitView(LUMAJANG_TOWN, MAP);
     assert.ok(zoom > 12.5, `zoom ${zoom}`);

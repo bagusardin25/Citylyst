@@ -5,7 +5,8 @@ import { motion } from "motion/react";
 import { Ban, Bookmark, ChevronRight, GitCompareArrows, Play, SearchX } from "lucide-react";
 import { BadgeConfidence, BadgeFit, Button, cx } from "@/components/blueprint/primitives";
 import { gapCss } from "@/components/map/layers";
-import { computeCalibration, hasFieldChanges, spotStorageKey } from "@/lib/calibration";
+import { requiredCustomers } from "@/lib/breakEven";
+import { computeCalibration, hasFieldChanges, mergeBreakEvenInputs, spotStorageKey } from "@/lib/calibration";
 import { currentCity } from "@/lib/city";
 import { formatDecimal, formatIdr, formatInt, formatSigned } from "@/lib/format";
 import { localizeGapLabel, localizePattern } from "@/lib/i18n";
@@ -14,7 +15,6 @@ import { effectiveBasis, rankedGap } from "@/lib/ranking";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { RankingBasis, RecommendationItem, SaturatedItem } from "@/types/citylyst";
-import { OpportunityChip } from "./OpportunityBreakdown";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -49,6 +49,12 @@ function RecommendationCard({
   const patternCopy = localizePattern(item.competition_pattern, locale);
   const activeGap = cal ? cal.adjusted_ranked_gap : gap;
   const existingCount = cal ? cal.adjusted_existing : item.scores.existing_count;
+  const expected = item.scores.expected_count;
+  const typical = expected >= 3 ? formatInt(Math.round(expected)) : formatDecimal(expected);
+  const breakEven = mergeBreakEvenInputs(item.break_even_defaults, overrides, findings?.actual_monthly_rent_idr);
+  const perDay = Math.ceil(requiredCustomers(breakEven).perDay);
+  const capital = formatIdr(breakEven.initial_capital_idr);
+  const months = breakEven.payback_months;
 
   return (
     <motion.li
@@ -103,41 +109,55 @@ function RecommendationCard({
           />
         </span>
 
-        {/* Plain-language score summary */}
-        <span className="mt-2 grid grid-cols-2 gap-1.5 pl-[30px]">
-          <span className="rounded-[2px] border border-hairline/80 bg-surface/90 px-2 py-1">
-            <span className="block text-[10.5px] text-ink-3">{t("results.demand")}</span>
-            <span className="font-mono text-[13.5px] font-semibold text-ink">{item.scores.feasibility}/100</span>
+        {/* The reason and the target, in words */}
+        <span className="mt-2 block pl-[30px] text-[13px] font-medium leading-snug text-ink">
+          {existingCount === 0
+            ? bi(
+                `None on the map here; similar areas have about ${typical}.`,
+                `Belum ada yang tercatat di sini; area mirip punya sekitar ${typical}.`,
+              )
+            : existingCount < expected
+              ? bi(
+                  `Only ${formatInt(existingCount)} here; similar areas have about ${typical}.`,
+                  `Baru ada ${formatInt(existingCount)} di sini; area mirip punya sekitar ${typical}.`,
+                )
+              : bi(
+                  `${formatInt(existingCount)} here; similar areas have about ${typical}.`,
+                  `Ada ${formatInt(existingCount)} di sini; area mirip punya sekitar ${typical}.`,
+                )}
+        </span>
+        <span className="mt-1 block pl-[30px] text-[12px] leading-snug text-ink-2">
+          {bi(
+            `Needs about ${formatInt(perDay)} customers a day to win back ${capital} in ${months} months.`,
+            `Butuh sekitar ${formatInt(perDay)} pelanggan per hari supaya modal ${capital} balik dalam ${months} bulan.`,
+          )}
+        </span>
+
+        {/* The scores behind it, kept small: the details panel explains each one */}
+        <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-[30px] pr-7 font-mono text-[11px] text-ink-3">
+          <span>
+            {t("results.demand")} <span className="text-ink-2">{item.scores.feasibility}/100</span>
           </span>
           <span
-            className="rounded-[2px] border border-hairline/80 bg-surface/90 px-2 py-1"
+            className="inline-flex items-center gap-1"
             title={bi(
               "Estimated extra shops this neighborhood could support compared with similar areas",
               "Perkiraan tambahan usaha yang masih bisa ditampung dibanding area mirip",
             )}
           >
-            <span className="block text-[10.5px] text-ink-3">
-              {cal ? t("results.fieldGap") : localizeGapLabel(shownBasis, locale)}
-            </span>
-            <span className="flex items-center gap-1.5 font-mono text-[13.5px] font-semibold text-ink">
-              <span
-                aria-hidden
-                className="size-2 shrink-0 border border-strong/25"
-                style={{ background: gapCss(activeGap) }}
-              />
-              {formatSigned(activeGap)}
-            </span>
+            <span
+              aria-hidden
+              className="size-2 shrink-0 border border-strong/25"
+              style={{ background: gapCss(activeGap) }}
+            />
+            {cal ? t("results.fieldGap") : localizeGapLabel(shownBasis, locale)}{" "}
+            <span className="text-ink-2">{formatSigned(activeGap)}</span>
           </span>
-        </span>
-
-        {/* Human translation of the numbers */}
-        <span className="mt-1.5 block pl-[30px] text-[12px] leading-snug text-ink-2">
-          {existingCount === 0
-            ? bi("None mapped here yet", "Belum ada yang tercatat di sini")
-            : bi(`${existingCount} here now`, `Baru ada ${existingCount} di sini`)}{" "}
-          <span className="text-ink-3">
-            ({bi("similar areas avg.", "area mirip rata-rata")} {formatDecimal(item.scores.expected_count)})
-          </span>
+          {item.scores.opportunity && (
+            <span>
+              {bi("index", "indeks")} <span className="text-ink-2">{Math.round(item.scores.opportunity.score)}</span>
+            </span>
+          )}
         </span>
 
         {/* Badges */}
@@ -147,8 +167,9 @@ function RecommendationCard({
               {t("results.zeroMapped", { pop: formatInt(item.break_even_defaults.catchment_population) })}
             </span>
           )}
-          {item.scores.opportunity && <OpportunityChip opportunity={item.scores.opportunity} />}
-          <BadgeFit level={item.user_fit.level} basis={item.user_fit.basis} compact locale={locale} />
+          {(item.user_fit.level !== "good_fit" || item.user_fit.basis === "profile") && (
+            <BadgeFit level={item.user_fit.level} basis={item.user_fit.basis} compact locale={locale} />
+          )}
           <BadgeConfidence level={item.confidence.level} compact locale={locale} />
           {cal && (
             <span

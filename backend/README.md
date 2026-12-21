@@ -44,7 +44,7 @@ uv run citylyst-pipeline run --region surabaya --steps model,export  # just re-s
 | `campuses` | Candidate higher-education institutions and campus locations (all regions at once) into `configs/manual/`; only adds rows, never overwrites what you typed |
 | `context_layers` | External-factor layers per cell: GHS-POP/BUILT trends 2015–2030, Relative Wealth Index, Ookla speeds, WorldCover land (collected; enter the model in Phase 2) |
 | `features` | Base layers per cell and their sums over every catchment ring in use |
-| `model` | Expected/Gap from the 12 most similar cells, Feasibility from the holdout-selected model, 20 % holdout validation |
+| `model` | Expected/Gap from the 12 most similar cells, Feasibility from half a Poisson GLM and half nearby business density, 20 % holdout validation |
 | `spatial_cv` | 5-fold spatial block cross-validation on H3 res-6 blocks with a catchment buffer and the model chosen inside each fold; Moran's I on counts and GLM residuals |
 | `export` | API artefacts under `data/processed/<region>/api/` |
 

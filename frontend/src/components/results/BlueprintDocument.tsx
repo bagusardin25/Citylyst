@@ -54,9 +54,9 @@ const RISK_COPY: Record<Locale, Record<PermitRiskLevel, string>> = {
 };
 
 const SCENARIO_COPY: Record<PlanScenarioId, { en: string; id: string }> = {
-  conservative: { en: "Conservative (75%)", id: "Konservatif (75%)" },
-  base: { en: "Base (pays back on time)", id: "Moderat (balik modal tepat waktu)" },
-  optimistic: { en: "Optimistic (130%)", id: "Optimis (130%)" },
+  conservative: { en: "Below target (75%)", id: "Di bawah target (75%)" },
+  base: { en: "On target", id: "Sesuai target" },
+  optimistic: { en: "Above target (130%)", id: "Di atas target (130%)" },
 };
 
 function renderBold(text: string) {
@@ -649,7 +649,6 @@ export function BlueprintDocument() {
                           bi("Revenue/mo", "Omzet/bln"),
                           bi("Op. profit/mo", "Laba operasi/bln"),
                           bi("Payback", "Balik modal"),
-                          bi("ROI/yr", "ROI/thn"),
                         ].map((h, i) => (
                           <th
                             key={h}
@@ -680,9 +679,6 @@ export function BlueprintDocument() {
                           <td className="py-1 text-right font-mono text-ink">
                             {paybackLabel(sc.payback_months, bi("mo", "bln"))}
                           </td>
-                          <td className="py-1 text-right font-mono text-ink">
-                            {sc.annual_roi_pct !== null ? `${sc.annual_roi_pct}%` : "—"}
-                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -690,8 +686,8 @@ export function BlueprintDocument() {
                 </div>
                 <p className="mt-1.5 text-[10.5px] leading-snug text-ink-3">
                   {bi(
-                    `Scenario simulation on editable assumptions, not a revenue forecast. Base = the customers a day that win the capital back in ${plan.break_even.payback_months_target} months; conservative and optimistic are 75% and 130% of it. Same arithmetic as the AI chat.`,
-                    `Simulasi skenario berbasis asumsi yang bisa diubah, bukan ramalan omzet. Moderat = jumlah pelanggan per hari yang mengembalikan modal dalam ${plan.break_even.payback_months_target} bulan; konservatif dan optimis = 75% dan 130% darinya. Rumus sama dengan chat AI.`,
+                    `Scenario simulation on editable assumptions, not a revenue forecast. Target = the customers a day that win the capital back in ${plan.break_even.payback_months_target} months: what the shop needs, not what it will get. Same arithmetic as the AI chat.`,
+                    `Simulasi skenario berbasis asumsi yang bisa diubah, bukan ramalan omzet. Target = jumlah pelanggan per hari yang mengembalikan modal dalam ${plan.break_even.payback_months_target} bulan: yang dibutuhkan usaha, bukan yang pasti didapat. Rumus sama dengan chat AI.`,
                   )}
                 </p>
               </section>

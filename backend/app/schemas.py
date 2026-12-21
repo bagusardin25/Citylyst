@@ -166,8 +166,9 @@ class SpecialRequirement(BaseModel):
 
 
 class Permit(BaseModel):
-    kbli_code: str
+    kbli_code: str  # KBLI 2025
     kbli_title: str
+    kbli_2020_code: str | None = None  # the older code, when it changed
     risk_level: PermitRiskLevel
     license_summary: str
     special_requirements: list[SpecialRequirement]
@@ -282,6 +283,14 @@ class IntentProfile(BaseModel):
     income_target_idr: float | None = None
 
 
+class UnscoredBusiness(BaseModel):
+    """A business the text names that has no scores of its own."""
+
+    term: str  # the words the person used
+    business_type_id: str  # catalogue id
+    covered_by: str | None = None  # the scored type its shops are counted under, if any
+
+
 class IntentResult(BaseModel):
     """What one free-text sentence says, field by field. Empty fields were not in the text."""
 
@@ -296,6 +305,8 @@ class IntentResult(BaseModel):
     near_anchor_type: NearAnchorType | None = None
     business_ids: list[str] = []
     excluded_business_ids: list[str] = []
+    unscored_business: UnscoredBusiness | None = None
+    language: Literal["en", "id"] | None = None  # None when the text is too short to tell
     sectors: list[str] = []
     goals: list[Literal["long_term", "fast_payback", "side_income", "passive", "full_time", "beginner", "low_risk", "high_risk"]] = []
     profile: IntentProfile = IntentProfile()

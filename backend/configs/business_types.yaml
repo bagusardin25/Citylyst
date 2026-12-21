@@ -19,6 +19,11 @@
 # skill.id:        vocabulary.yaml › skills
 # assets_required: owns_space | owns_car | owns_motorbike
 
+# kbli:            KBLI 2025 (Peraturan BPS 7/2025), which OSS has used for new registrations since June 2026.
+#                  `verified` = code and title read on https://oss.go.id/en/kbli/konversi/<2020 code> on
+#                  2026-12-22; `code_2020` is the older code people may still find in guides. permit_risk is
+#                  still a draft, not yet checked against the level OSS assigns to each code.
+
 defaults: &defaults
   kbli: { code: null, title: null, status: to_verify }
   permit_risk: null
@@ -37,7 +42,7 @@ business_types:
     name: Laundry (kiloan)
     short_name: Laundry
     sector: jasa
-    kbli: { code: "96200", title: "Aktivitas Penatu", status: draft }
+    kbli: { code: "96100", title: "Aktivitas Pencucian dan Pembersihan Produk Tekstil dan Bulu", code_2020: "96200", status: verified }
     permit_risk: low
     special_requirements:
       - Wastewater must not drain untreated into the street gutter; check with the kelurahan.
@@ -59,7 +64,7 @@ business_types:
     name: Pharmacy (apotek)
     short_name: Pharmacy
     sector: perdagangan
-    kbli: { code: "47721", title: "Perdagangan Eceran Barang Farmasi di Apotek", status: draft }
+    kbli: { code: "47721", title: "Perdagangan Eceran Sediaan Farmasi untuk Manusia di Apotek", status: verified }
     permit_risk: medium_high
     special_requirements:
       - A licensed pharmacist in charge (Apoteker Penanggung Jawab) with an active SIPA is mandatory.
@@ -83,7 +88,7 @@ business_types:
     name: Coffee shop
     short_name: Coffee shop
     sector: kuliner
-    kbli: { code: "56303", title: "Rumah Minum/Kafe", status: draft }
+    kbli: { code: "56303", title: "Aktivitas Rumah Minum/Kafe", status: verified }
     permit_risk: medium_low
     special_requirements:
       - Food-hygiene certificate (SLHS) is expected for food and beverage outlets.
@@ -107,7 +112,7 @@ business_types:
     name: Warung makan (eatery)
     short_name: Eatery
     sector: kuliner
-    kbli: { code: "56102", title: "Rumah/Warung Makan", status: draft }
+    kbli: { code: "56101", title: "Aktivitas Penyediaan Makanan di Bangunan Tetap", code_2020: "56102", status: verified }
     permit_risk: medium_low
     special_requirements:
       - Food-hygiene certificate (SLHS) is expected for food outlets.
@@ -131,7 +136,7 @@ business_types:
     name: Bakery
     short_name: Bakery
     sector: kuliner
-    kbli: { code: "10710", title: "Industri Produk Roti dan Kue", status: draft }
+    kbli: { code: "10710", title: "Industri Produk Bakeri", status: verified }
     permit_risk: medium_low
     special_requirements:
       - Home-industry food permit (SPP-IRT) for packaged baked goods.
@@ -155,7 +160,7 @@ business_types:
     name: Toko kelontong (grocery)
     short_name: Grocery
     sector: perdagangan
-    kbli: { code: "47112", title: "Perdagangan Eceran Kelontong", status: draft }
+    kbli: { code: "47112", title: "Perdagangan Eceran Berbagai Macam Barang yang Utamanya Makanan, Minuman, atau Tembakau Selain dengan Sistem Swalayan", status: verified }
     permit_risk: low
     demand_scale: neighborhood
     catchment_m: { initial: 500, learned: null }
@@ -176,7 +181,7 @@ business_types:
     name: Barbershop
     short_name: Barbershop
     sector: jasa
-    kbli: { code: "96111", title: "Aktivitas Pangkas Rambut", status: draft }
+    kbli: { code: "96210", title: "Aktivitas Penataan dan Pangkas Rambut", code_2020: "96111", status: verified }
     permit_risk: low
     demand_scale: neighborhood
     catchment_m: { initial: 500, learned: null }
@@ -197,7 +202,7 @@ business_types:
     name: Print & copy shop
     short_name: Print & copy
     sector: jasa
-    kbli: { code: "82190", title: "Aktivitas Fotokopi, Penyiapan Dokumen dan Penunjang Kantor", status: draft }
+    kbli: { code: "18111", title: "Pencetakan Umum", code_2020: "82190", status: verified }
     permit_risk: low
     demand_scale: neighborhood
     catchment_m: { initial: 500, learned: null }
@@ -218,7 +223,7 @@ business_types:
     name: Motorcycle workshop
     short_name: Moto workshop
     sector: jasa
-    kbli: { code: "45407", title: "Reparasi dan Perawatan Sepeda Motor", status: draft }
+    kbli: { code: "95320", title: "Reparasi dan Perawatan Sepeda Motor", code_2020: "45407", status: verified }
     permit_risk: medium_low
     special_requirements:
       - Used oil is hazardous waste; it must go to a licensed collector.
@@ -274,7 +279,7 @@ business_types:
     name: Phone counter & repair (konter HP)
     short_name: Phone counter
     sector: perdagangan
-    kbli: { code: "47414", title: "Perdagangan Eceran Alat Telekomunikasi", status: draft }
+    kbli: { code: "47404", title: "Perdagangan Eceran Telepon beserta Aksesorisnya", code_2020: "47414", status: verified }
     permit_risk: low
     demand_scale: neighborhood
     catchment_m: { initial: 800, learned: null }
@@ -295,7 +300,7 @@ business_types:
     name: Beauty salon (salon kecantikan)
     short_name: Beauty salon
     sector: jasa
-    kbli: { code: "96112", title: "Aktivitas Salon Kecantikan", status: draft }
+    kbli: { code: "96220", title: "Aktivitas Perawatan Kecantikan dan Perawatan Kecantikan Lainnya", code_2020: "96112", status: verified }
     permit_risk: low
     demand_scale: neighborhood
     catchment_m: { initial: 800, learned: null }
@@ -332,7 +337,7 @@ business_types:
     name: Motorbike & car wash (cuci kendaraan)
     short_name: Vehicle wash
     sector: jasa
-    kbli: { code: "45202", title: "Pencucian dan Salon Kendaraan Bermotor", status: draft }
+    kbli: { code: "95312", title: "Pencucian dan Salon Mobil", code_2020: "45202", status: verified }
     permit_risk: low
     demand_scale: neighborhood
     catchment_m: { initial: 800, learned: null }
@@ -346,6 +351,7 @@ business_types:
     time_need: full_time
     risk_class: low
     special_requirements:
+      - KBLI 95312 is for car washing; washing motorbikes falls under 95320.
       - Needs space and a reliable water supply; wastewater and oil-trap drainage rules apply.
     in_hackathon_scope: true
 
@@ -354,7 +360,7 @@ business_types:
     name: Tutoring centre (bimbel, les)
     short_name: Tutoring
     sector: jasa
-    kbli: { code: "85495", title: "Pendidikan Bimbingan Belajar dan Konseling Swasta", status: draft }
+    kbli: { code: "85595", title: "Pendidikan Bimbingan Belajar Dan Konseling Swasta", code_2020: "85495", status: verified }
     permit_risk: low
     demand_scale: neighborhood
     catchment_m: { initial: 1000, learned: null }
@@ -396,7 +402,7 @@ business_types:
     short_name: Parcel agent
     sector: jasa
     # 53202 is the agent that only receives parcels; 53201 is the courier that also carries them.
-    kbli: { code: "53202", title: "Aktivitas Agen Kurir", status: draft }
+    kbli: { code: "53309", title: "Jasa Intermediasi Pos Dan Kurir Lainnya", code_2020: "53202", status: verified }
     permit_risk: medium_low
     demand_scale: neighborhood
     catchment_m: { initial: 800, learned: null }
@@ -423,8 +429,10 @@ business_types:
     name: Pet shop & grooming
     short_name: Pet shop
     sector: perdagangan
-    kbli: { code: "47763", title: "Perdagangan Eceran Hewan Piaraan dan Makanan Hewan", status: draft }
+    kbli: { code: "47754", title: "Perdagangan Eceran Pakan Ternak/Unggas/Ikan dan Hewan Kesayangan", status: verified }
     permit_risk: low
+    special_requirements:
+      - Selling live cats or dogs needs KBLI 47751 as well; 47754 covers pet food and supplies.
     demand_scale: neighborhood
     catchment_m: { initial: 1500, learned: null }
     pattern: { initial: dispersed, learned: null }
@@ -443,7 +451,7 @@ business_types:
     name: Small gym / fitness studio
     short_name: Gym
     sector: rekreasi_pariwisata
-    kbli: { code: "93116", title: "Fasilitas Pusat Kebugaran/Fitness Center", status: draft }
+    kbli: { code: "93116", title: "Fasilitas Pusat Kebugaran/Fitness Center", status: verified }
     permit_risk: medium_low
     demand_scale: neighborhood
     catchment_m: { initial: 1500, learned: null }
@@ -1593,7 +1601,7 @@ business_types:
     name: Building-materials store (toko bangunan)
     short_name: Building supply
     sector: perdagangan
-    kbli: { code: "47529", title: "Perdagangan Eceran Berbagai Macam Material Bangunan", status: draft }
+    kbli: { code: "47521", title: "Perdagangan Eceran Bahan dan Material Konstruksi", code_2020: "47528", status: verified }
     permit_risk: low
     demand_scale: district
     catchment_m: { initial: 1500, learned: null }
@@ -2051,7 +2059,7 @@ business_types:
     name: Digital printing (percetakan)
     short_name: Digital printing
     sector: jasa
-    kbli: { code: "18111", title: "Industri Pencetakan Umum", status: draft }
+    kbli: { code: "18111", title: "Pencetakan Umum", status: verified }
     permit_risk: medium_low
     demand_scale: district
     catchment_m: { initial: 1500, learned: null }

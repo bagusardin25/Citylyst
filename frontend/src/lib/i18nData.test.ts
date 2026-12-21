@@ -33,6 +33,18 @@ describe("dynamic API data localization", () => {
       localizeConfidenceReason("Business mapping here is moderate; some small shops may be missing.", "id"),
       /Pemetaan usaha/i,
     );
+    for (const [reason, expected] of [
+      ["248 barbershop businesses are mapped in the whole region, and how many are missing cannot be measured. Count rivals on foot.", /248 usaha .*tidak bisa diukur/],
+      ["Only 79 print & copy businesses are mapped in the whole region, too few to trust a gap.", /^Baru 79 usaha/],
+      ["Only about 31% of coffee shop businesses here are estimated to be mapped. Count rivals on foot.", /baru sekitar 31%/],
+      ["About 53% of bakery businesses here are estimated to be mapped, and this area is well mapped.", /sekitar 53%.*sudah tercatat/],
+    ] as const) {
+      assert.match(localizeConfidenceReason(reason, "id"), expected);
+    }
+    assert.match(
+      localizeReadinessReason("The model does not clearly beat population density alone (lift 1.02).", "id"),
+      /lift 1\.02/,
+    );
     assert.match(
       localizeRiskText("Shares its catchment with 2 existing laundry businesses within 500 m.", "id"),
       /2 usaha laundry.*500 m/i,

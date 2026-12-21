@@ -167,8 +167,11 @@ export interface RecommendationItem {
   };
   risks: string[];
   permit: {
+    /** KBLI 2025, the edition OSS has used since June 2026. */
     kbli_code: string;
     kbli_title: string;
+    /** The KBLI 2020 code, when it changed: many guides still quote it. */
+    kbli_2020_code?: string | null;
     risk_level: PermitRiskLevel;
     license_summary: string;
     special_requirements: { text: string; source_url?: string }[];
@@ -267,6 +270,10 @@ export interface IntentResult {
   city_source: "text" | "default";
   /** A city the text names that has no data yet (e.g. "Jakarta"). */
   unsupported_city?: string | null;
+  /** A business the text names that has no scores; `covered_by` is the scored type its shops count under. */
+  unscored_business?: { term: string; business_type_id: string; covered_by?: string | null } | null;
+  /** The language the sentence is clearly written in, when it can be told. */
+  language?: "en" | "id" | null;
   budget_idr?: number | null;
   budget_range?: number[] | null;
   rent_idr?: number | null;
@@ -423,7 +430,7 @@ export interface CitySummary {
 }
 
 export interface HoldoutSeries {
-  key: "model" | "population" | "random";
+  key: "model" | "population" | "activity" | "random";
   label: string;
   recall_pct: number[];
 }
@@ -439,6 +446,7 @@ export interface HoldoutReport {
     k: number;
     model_recall_pct: number;
     population_recall_pct: number;
+    activity_recall_pct?: number;
     random_recall_pct: number;
     lift_vs_population: number;
   };
@@ -470,14 +478,14 @@ export interface SpatialCvBusinessRow {
   glm_recall_at_25: number;
   knn_recall_at_25: number;
   population_recall_at_25: number;
-  chosen_per_fold: ("glm" | "knn")[];
+  activity_recall_at_25?: number;
   count_morans_i: number | null;
   count_morans_p: number | null;
   residual_morans_i: number | null;
   residual_morans_p: number | null;
 }
 
-/** Spatial block cross-validation (whole H3 blocks held out, model chosen inside each fold). */
+/** Spatial block cross-validation (whole H3 blocks held out). */
 export interface SpatialCvReport {
   status: "fixture" | "measured";
   method: string;
@@ -712,7 +720,6 @@ export interface BusinessPlanScenario {
   monthly_gross_profit_idr: number;
   monthly_operating_profit_idr: number;
   payback_months: number | null;
-  annual_roi_pct: number | null;
   share_of_residents_pct: number | null;
 }
 

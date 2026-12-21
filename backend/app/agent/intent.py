@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import lru_cache
 
 from app import engine
 from app.store import RegionData
+from pipeline.config import load_business_types
 
 
 # --------------------------------------------------------------------------------------------- text
@@ -65,6 +67,12 @@ SE_SCALE = {"sejuta": 1e6, "semiliar": 1e9, "semilyar": 1e9, "seribu": 1e3}
 _SCALE_RE = "|".join(sorted(SCALE, key=len, reverse=True))
 DIGIT_MONEY = re.compile(
     rf"(?:(?:rp|idr)\.?\s*)?(\d+(?:[.,]\d+)*)\s*(?:an\s*|-an\s*)?({_SCALE_RE})?(?![a-z])",
+)
+# Dollar amounts from readers abroad: "$3000", "US$3k", "3,000 USD", "5 thousand dollars".
+USD_IDR_RATE = 16_100  # indicative, the same rate the app uses for its "~$" hints (frontend/src/lib/format.ts)
+_USD_NUMBER = r"(\d+(?:[.,]\d+)*)\s*(k|thousand|ribu|m|million|juta)?"
+USD_MONEY = re.compile(
+    rf"(?:us\s*\$|\$|usd\s*){_USD_NUMBER}(?![a-z0-9])|{_USD_NUMBER}\s*(?:usd|us dollars?|dollars?|dolar)(?![a-z])"
 )
 
 
@@ -132,7 +140,16 @@ def money_mentions(text: str) -> list[dict]:
     """Every amount of money in the normalized text with its span: digits ('50 juta', 'Rp50.000.000', '100jt',
     '50an juta', '1,5M') and words ('dua puluh juta', 'seratus juta', 'setengah miliar', 'sejuta')."""
     found: list[dict] = []
+    for m in USD_MONEY.finditer(text):
+        raw, unit = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+        value = _parse_digits(raw)
+        if value:
+            scale = {"k": 1e3, "thousand": 1e3, "ribu": 1e3, "m": 1e6, "million": 1e6, "juta": 1e6}.get(unit or "", 1)
+            found.append({"value": value * scale * USD_IDR_RATE, "start": m.start(), "end": m.end()})
+    dollars = [(f["start"], f["end"]) for f in found]
     for m in DIGIT_MONEY.finditer(text):
+        if any(m.start() < e and s < m.end() for s, e in dollars):
+            continue
         value = _parse_digits(m.group(1))
         if value is None or value <= 0:
             continue
@@ -468,9 +485,132 @@ NEGATION = re.compile(r"(?:bukan|selain|jangan|tidak mau|tidak ingin|gak mau|ngg
                       r"hindari|not|no|except|other than|besides)\s+(?:usaha\s+|bisnis\s+|buka\s+)?$")
 
 
+# ------------------------------------------------------------- business types without scores of their own
+# The catalogue names 310 types; only those in scope are scored. Naming one of the others must not be ignored:
+# either its shops are already counted under a scored type (COVERED_BY), or the person is told there is no data.
+COVERED_BY: dict[str, str] = {
+    **dict.fromkeys(
+        ("noodle_bakso_shop", "penyetan_lamongan", "padang_restaurant", "sate_gule_stall", "breakfast_soto_pecel",
+         "middle_eastern_kebab", "angkringan_wedangan", "warmindo_burjo", "fast_food_outlet", "healthy_food_bar",
+         "family_restaurant", "seafood_restaurant", "martabak_terang_bulan", "bbq_ayce_steakhouse",
+         "chinese_dimsum_resto", "pizza_pasta_bistro"),
+        "eatery",
+    ),
+    **dict.fromkeys(("warkop", "scenic_cafe"), "coffee_shop"),
+    **dict.fromkeys(("donut_pastry_patisserie", "traditional_kue_stall"), "bakery"),
+    "self_service_laundry": "laundry",
+    "nail_lash_studio": "beauty_salon",
+    "mua_bridal_studio": "beauty_salon",
+    "tire_patch_nitrogen": "moto_repair",
+    "exam_prep_academy": "tutoring",
+    "pet_grooming_salon": "pet_shop",
+}
+# Everyday words the catalogue names do not contain.
+UNSCORED_WORDS: dict[str, tuple[str, ...]] = {
+    "noodle_bakso_shop": ("seblak", "mie pedas", "cilok", "cireng"),
+    "beverage_kiosk": ("es teh", "boba", "jus buah", "minuman kekinian", "thai tea", "bubble tea", "juice bar"),
+    "fresh_produce": ("sayur keliling", "jual sayur", "jualan sayur", "tukang sayur", "toko buah", "jual buah",
+                      "jualan buah", "vegetable stall", "fruit stall"),
+    "kos": ("kos kosan", "kost", "kosan", "kos", "indekos", "rumah kos", "boarding house"),
+    "rental_ps": ("rental ps", "rental playstation", "playstation", "ps rental", "ps5", "ps4"),
+    "medical_clinic": ("klinik gigi", "dokter gigi", "dental clinic", "dentist", "klinik umum", "praktik dokter",
+                       "medical clinic", "klinik"),
+    "car_workshop": ("bengkel mobil", "servis mobil", "car workshop", "car repair", "auto repair"),
+    "car_rental": ("rental mobil", "sewa mobil", "car rental"),
+    "motorbike_rental": ("rental motor", "sewa motor", "motorbike rental"),
+    "parcel_agent": ("agen ekspedisi", "agen paket", "agen jne", "agen jnt", "ekspedisi", "parcel agent"),
+    "refill_water": ("air isi ulang", "depot air", "galon", "isi ulang galon"),
+    "tailor": ("penjahit", "tukang jahit", "jahit baju", "vermak", "tailor"),
+    "clothing_shop": ("toko baju", "jualan baju", "jual baju", "thrift", "thrifting", "distro", "clothing store",
+                      "clothes shop", "butik", "boutique", "fashion store"),
+    "gym": ("gym", "fitness", "tempat fitnes"),
+    "daycare": ("daycare", "penitipan anak", "day care"),
+    "frozen_food": ("frozen food", "makanan beku"),
+    "homestay": ("homestay", "guest house", "guesthouse", "penginapan"),
+    "hotel_budget": ("bisnis hotel", "usaha hotel", "buka hotel", "open a hotel"),
+    "computer_shop": ("toko komputer", "servis laptop", "service laptop", "toko laptop", "computer shop"),
+    "furniture_shop": ("toko mebel", "mebel", "furniture", "toko perabot"),
+    "photo_studio": ("studio foto", "self photo", "photo studio"),
+    "flower_gift": ("toko bunga", "florist", "buket bunga"),
+    "sport_court": ("lapangan futsal", "futsal", "padel", "lapangan badminton", "mini soccer"),
+    "shoe_laundry": ("cuci sepatu", "shoe cleaning", "laundry sepatu"),
+    "vape_tobacco_store": ("vape", "toko vape", "vape store"),
+    "livestock_farm": ("ternak ayam", "ternak kambing", "ternak sapi", "peternakan", "ternak"),
+    "electronics_repair": ("servis ac", "service ac", "servis elektronik"),
+    "cosmetics_shop": ("toko kosmetik", "skincare", "toko skincare"),
+    "esports_internet_arena": ("warnet", "internet cafe"),
+    "karaoke_family": ("karaoke",),
+    "optical_shop": ("optik", "toko kacamata"),
+    "vet_clinic": ("klinik hewan", "dokter hewan", "vet clinic"),
+    "commercial_catering": ("katering pabrik",),
+    "coworking_space": ("coworking", "coworking space"),
+}
+# Catalogue phrases that are too general to mean one business on their own.
+_VAGUE = {"toko grosir", "toko roti", "warung makan", "rumah makan", "kedai kopi", "toko sembako", "service hp",
+          "bank agent", "food workshop", "meeting space", "main roads"}
+_NEAR_BEFORE = re.compile(
+    r"(?<![a-z])(?:dekat|deket|sekitar|samping|depan|belakang|near|around|next to|close to|by)\s+"
+    r"(?:(?:a|an|the|sebuah)\s+)?$"
+)
+
+
+@lru_cache
+def _unscored_phrases() -> list[tuple[str, str]]:
+    """(phrase, catalogue id), longest first: the everyday words above, plus every multi-word name in the
+    catalogue. Single words from the catalogue are skipped; "lab" or "madu" appear in too many sentences."""
+    out: dict[str, str] = {}
+    for bt in load_business_types():
+        if bt.get("in_hackathon_scope"):
+            continue
+        for part in re.split(r"[()/&,;—–]| - ", bt["name"]):
+            phrase = normalize(part)
+            if len(phrase.split()) >= 2 and len(phrase) >= 8 and phrase not in _VAGUE:
+                out.setdefault(phrase, bt["id"])
+        for word in UNSCORED_WORDS.get(bt["id"], ()):
+            out[normalize(word)] = bt["id"]
+    return sorted(out.items(), key=lambda kv: len(kv[0]), reverse=True)
+
+
+def detect_unscored(text: str, available: set[str]) -> dict | None:
+    """The first business in the text that has no scores of its own, unless a longer scored name covers it
+    ("laundry kiloan") or it is only a landmark ("dekat klinik")."""
+    skip = [
+        (m.start(), m.end())
+        for bid, words in BUSINESS_SYNONYMS.items()
+        if bid in available
+        for w in words
+        for m in re.finditer(rf"(?<![a-z]){re.escape(normalize(w))}(?![a-z])", text)
+    ]
+    best: tuple[int, int, str, str] | None = None
+    for phrase, bid in _unscored_phrases():
+        if bid in available:
+            continue
+        for m in re.finditer(rf"(?<![a-z0-9]){re.escape(phrase)}(?![a-z0-9])", text):
+            if any(s <= m.start() and m.end() <= e for s, e in skip):
+                continue
+            if _NEAR_BEFORE.search(text[: m.start()]) or NEGATION.search(text[max(0, m.start() - 28): m.start()]):
+                skip.append((m.start(), m.end()))  # "bukan kos-kosan" must not come back as "kosan"
+                continue
+            if best is None or m.start() < best[0]:
+                best = (m.start(), m.end(), phrase, bid)
+            break
+    if best is None:
+        return None
+    covered = COVERED_BY.get(best[3])
+    return {
+        "term": best[2],
+        "business_type_id": best[3],
+        "covered_by": covered if covered in available else None,
+        "span": (best[0], best[1]),
+    }
+
+
 def detect_business(text: str, available: set[str]) -> dict:
     """Business wishes and exclusions. Longest phrase first, so 'cuci motor' is a vehicle wash and not
-    a laundry; a phrase right after 'bukan / selain / jangan' is an exclusion."""
+    a laundry; a phrase right after 'bukan / selain / jangan' is an exclusion. A business with no scores of its
+    own is reported in `unscored`, and its words are not read as anything else ("bengkel mobil" is not a
+    motorbike workshop)."""
+    unscored = detect_unscored(text, available)
     phrases: list[tuple[str, tuple[str, ...], str]] = []
     for bid, words in BUSINESS_SYNONYMS.items():
         if bid in available:
@@ -480,7 +620,7 @@ def detect_business(text: str, available: set[str]) -> dict:
         if ids:
             phrases.extend((normalize(w), ids, sector) for w in words)
     phrases.sort(key=lambda p: len(p[0]), reverse=True)
-    taken: list[tuple[int, int]] = []
+    taken: list[tuple[int, int]] = [unscored.pop("span")] if unscored else []
     wanted: list[str] = []
     excluded: list[str] = []
     sectors: list[str] = []
@@ -496,8 +636,19 @@ def detect_business(text: str, available: set[str]) -> dict:
                     target.append(bid)
             if tag != "type" and target is wanted and tag not in sectors:
                 sectors.append(tag)
+    if unscored:
+        if unscored["covered_by"] and unscored["covered_by"] not in wanted:
+            wanted.append(unscored["covered_by"])
+        if sectors:  # "toko baju": the shop word adds nothing once the business itself is known
+            wanted = [b for b in wanted if b == unscored["covered_by"]]
+            sectors = []
     wanted = [b for b in wanted if b not in excluded]
-    return {"business_ids": wanted, "excluded_business_ids": excluded, "sectors": sectors}
+    return {
+        "business_ids": wanted,
+        "excluded_business_ids": excluded,
+        "sectors": sectors,
+        "unscored_business": unscored,
+    }
 
 
 # ------------------------------------------------------------------------------------ goals, profile
@@ -566,6 +717,26 @@ def detect_profile(text: str, money: dict) -> tuple[dict, list[str]]:
     return profile, goals
 
 
+_ID_CUES = re.compile(
+    r"(?<![a-z])(saya|aku|gue|gw|yang|dan|untuk|dengan|mau|ingin|pengen|punya|modal|dana|usaha|jualan|buka|cocok|"
+    r"dekat|apa|juta|jt|ribu|bisnis apa|di)(?![a-z])"
+)
+_EN_CUES = re.compile(
+    r"(?<![a-z])(i|have|want|to|the|a|an|and|for|with|in|near|open|start|which|what|where|should|business|budget|my|"
+    r"is|best|shop)(?![a-z])"
+)
+
+
+def detect_language(text: str) -> str | None:
+    """'id' or 'en' when one clearly dominates, so the app can answer in the language the person wrote in."""
+    indonesian, english = len(_ID_CUES.findall(text)), len(_EN_CUES.findall(text))
+    if indonesian >= 2 and indonesian > english:
+        return "id"
+    if english >= 3 and english > indonesian:
+        return "en"
+    return None
+
+
 FIND_WORDS = re.compile(r"(di ?mana|dimana|lokasi|tempat (yang )?(terbaik|bagus|cocok|strategis)|where|location|spot)")
 WHAT_WORDS = re.compile(r"(usaha apa|bisnis apa|jualan apa|buka apa|what business|which business|apa yang cocok)")
 
@@ -611,6 +782,8 @@ def parse_intent(text: str, regions: dict[str, RegionData], default_city: str | 
         "near_anchor_type": detect_near_anchor(text),
         "business_ids": business["business_ids"],
         "excluded_business_ids": business["excluded_business_ids"],
+        "unscored_business": business["unscored_business"],
+        "language": detect_language(norm),
         "sectors": business["sectors"],
         "goals": goals,
         "profile": profile,

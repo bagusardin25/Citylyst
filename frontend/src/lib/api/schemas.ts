@@ -160,6 +160,7 @@ export const recommendationItemSchema = z.object({
   permit: z.object({
     kbli_code: z.string(),
     kbli_title: z.string(),
+    kbli_2020_code: z.string().nullish(),
     risk_level: z.enum(["low", "medium_low", "medium_high", "high"]),
     license_summary: z.string(),
     special_requirements: z.array(
@@ -229,6 +230,10 @@ export const intentResultSchema = z.object({
   city_id: z.string().nullable(),
   city_source: z.enum(["text", "default"]),
   unsupported_city: z.string().nullish(),
+  unscored_business: z
+    .object({ term: z.string(), business_type_id: z.string(), covered_by: z.string().nullish() })
+    .nullish(),
+  language: z.enum(["en", "id"]).nullish(),
   budget_idr: z.number().nullish(),
   budget_range: z.array(z.number()).nullish(),
   rent_idr: z.number().nullish(),
@@ -389,7 +394,7 @@ const reportStatus = z.enum(["fixture", "measured"]);
 
 const recallSeries = z.array(
   z.object({
-    key: z.enum(["model", "population", "random"]),
+    key: z.enum(["model", "population", "activity", "random"]),
     label: z.string(),
     recall_pct: z.array(z.number()),
   }),
@@ -399,6 +404,7 @@ const recallHeadline = z.object({
   k: z.number(),
   model_recall_pct: z.number(),
   population_recall_pct: z.number(),
+  activity_recall_pct: z.number().optional(),
   random_recall_pct: z.number(),
   lift_vs_population: z.number(),
 });
@@ -424,7 +430,7 @@ export const spatialCvReportSchema = z.object({
       glm_recall_at_25: z.number(),
       knn_recall_at_25: z.number(),
       population_recall_at_25: z.number(),
-      chosen_per_fold: z.array(z.enum(["glm", "knn"])),
+      activity_recall_at_25: z.number().optional(),
       count_morans_i: moran,
       count_morans_p: moran,
       residual_morans_i: moran,
@@ -440,20 +446,8 @@ export const methodologyReportSchema = z.object({
     business_scope: z.string(),
     holdout_share_pct: z.number(),
     k_values: z.array(z.number()),
-    series: z.array(
-      z.object({
-        key: z.enum(["model", "population", "random"]),
-        label: z.string(),
-        recall_pct: z.array(z.number()),
-      }),
-    ),
-    headline: z.object({
-      k: z.number(),
-      model_recall_pct: z.number(),
-      population_recall_pct: z.number(),
-      random_recall_pct: z.number(),
-      lift_vs_population: z.number(),
-    }),
+    series: recallSeries,
+    headline: recallHeadline,
     note: z.string(),
   }),
   spatial_cv: spatialCvReportSchema.optional(),
@@ -626,7 +620,6 @@ export const businessPlanScenarioSchema = z.object({
   monthly_gross_profit_idr: z.number(),
   monthly_operating_profit_idr: z.number(),
   payback_months: nullableNumber,
-  annual_roi_pct: nullableNumber,
   share_of_residents_pct: nullableNumber,
 });
 

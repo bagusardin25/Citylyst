@@ -112,7 +112,7 @@ function signed(value: number): string {
   return `${rounded > 0 ? "+" : rounded < 0 ? "−" : ""}${Math.abs(rounded).toFixed(1)}`;
 }
 
-/** Strict test: whole H3 blocks hidden at once, model picked inside each fold, Moran's I on residuals. */
+/** Strict test: whole H3 blocks hidden at once, against two baselines, with Moran's I on the residuals. */
 export function SpatialCvPanel() {
   const { report, failed } = useReport();
   const { locale, bi, bizName } = useI18n();
@@ -120,8 +120,16 @@ export function SpatialCvPanel() {
   const cv = report.spatial_cv;
   if (!cv) return null;
   const headline = [
-    { label: bi("Citylyst, model picked per fold", "Citylyst, model dipilih per lipatan"), value: cv.headline.model_recall_pct, lead: true },
+    { label: bi("Citylyst demand score", "Skor permintaan Citylyst"), value: cv.headline.model_recall_pct, lead: true },
     { label: bi("Population density only", "Kepadatan penduduk saja"), value: cv.headline.population_recall_pct },
+    ...(cv.headline.activity_recall_pct !== undefined
+      ? [
+          {
+            label: bi("Nearby business density only", "Kepadatan usaha sekitar saja"),
+            value: cv.headline.activity_recall_pct,
+          },
+        ]
+      : []),
     { label: bi("Random", "Acak (random)"), value: cv.headline.random_recall_pct },
   ];
   const columns = [
@@ -130,7 +138,7 @@ export function SpatialCvPanel() {
     "Citylyst",
     bi("Population", "Populasi"),
     bi("Difference", "Selisih"),
-    bi("Model per fold", "Model per fold"),
+    bi("Business density", "Kepadatan usaha"),
     bi("Moran's I, residuals", "Moran's I, residu"),
   ];
 
@@ -148,7 +156,7 @@ export function SpatialCvPanel() {
         )}
       </div>
 
-      <dl className="mt-4 grid gap-px border border-hairline bg-hairline sm:grid-cols-4">
+      <dl className="mt-4 grid gap-px border border-hairline bg-hairline sm:grid-cols-3 lg:grid-cols-5">
         {headline.map((item) => (
           <div key={item.label} className={item.lead ? "bg-signal-soft p-3" : "bg-surface p-3"}>
             <dt className="mono-label text-ink-3">{item.label}</dt>
@@ -211,8 +219,8 @@ export function SpatialCvPanel() {
                   <td className={`px-3 py-2 text-right font-mono text-[13px] ${diff < 0 ? "text-avoid" : "text-ink"}`}>
                     {signed(diff)}
                   </td>
-                  <td className="px-3 py-2 text-right font-mono text-[12px] tracking-wide text-ink-2">
-                    {row.chosen_per_fold.map((m) => (m === "glm" ? "G" : "K")).join(" ")}
+                  <td className="px-3 py-2 text-right font-mono text-[13px] text-ink-2">
+                    {row.activity_recall_at_25 !== undefined ? `${row.activity_recall_at_25}%` : "—"}
                   </td>
                   <td className="px-3 py-2 text-right font-mono text-[13px] text-ink-2">
                     {row.residual_morans_i ?? "—"}
@@ -229,8 +237,8 @@ export function SpatialCvPanel() {
       <p className="mt-2 max-w-[86ch] text-[12.5px] leading-relaxed text-ink-3">
         <span className="font-medium text-ink-2">{bi("How to read this table:", "Cara membaca tabel ini:")}</span>{" "}
         {bi(
-          "G = Poisson GLM, K = 12 most similar neighborhoods (each chosen on other folds so the test stays fair). Moran's I near 0 means our model captured most spatial clustering; higher values with p < 0.05 highlight remaining local hotspots.",
-          "G = Poisson GLM, K = 12 lingkungan paling mirip (dipilih pada lipatan lain agar pengujian tetap adil). Moran's I mendekati 0 berarti model sudah menangkap sebagian besar pengelompokan spasial; nilai lebih tinggi dengan p < 0,05 menandai klaster lokal yang tersisa.",
+          "Counting nearby businesses is a hard baseline: it finds hidden shops about as well as our score. We use it for only half of the score because it also rewards streets that are simply better mapped. Moran's I near 0 means the model captured most spatial clustering; higher values with p < 0.05 mark local hotspots it missed.",
+          "Menghitung usaha di sekitar adalah pembanding yang berat: hasilnya kurang lebih setara dengan skor kami. Kami hanya memakainya untuk separuh skor, karena cara itu juga menguntungkan jalan yang sekadar lebih rajin dipetakan. Moran's I mendekati 0 berarti model menangkap sebagian besar pengelompokan spasial; nilai lebih tinggi dengan p < 0,05 menandai klaster lokal yang terlewat.",
         )}{" "}
         {locale === "en" && `${cv.method} ${cv.note}`}
       </p>
