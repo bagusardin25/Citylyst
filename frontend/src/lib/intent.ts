@@ -1,6 +1,7 @@
 import { api, IS_FIXTURE } from "@/lib/api/client";
 import { CITIES } from "@/lib/city";
 import { formatIdr } from "@/lib/format";
+import { localizeBusinessShortName } from "@/lib/i18n";
 import { parseArea, parseBudgetIdr, parseCityId, parseDistanceKm } from "@/lib/query";
 import type { IntentGoal, IntentResult, LngLat, NearAnchorType } from "@/types/citylyst";
 
@@ -96,6 +97,9 @@ export function intentNotes(
   } else {
     for (const id of intent.business_ids) notes.push(bizName(id));
   }
+  if (intent.unscored_business && !intent.unscored_business.covered_by) {
+    notes.push(pick([`no data: ${intent.unscored_business.term}`, `belum ada data: ${intent.unscored_business.term}`]));
+  }
   for (const id of intent.excluded_business_ids) notes.push(pick([`not ${bizName(id)}`, `bukan ${bizName(id)}`]));
   for (const goal of intent.goals) notes.push(pick(GOAL_LABELS[goal]));
   return notes;
@@ -144,6 +148,40 @@ export function noBudgetNotice(locale: "en" | "id", budgetIdr: number): string {
   return locale === "id"
     ? `Modal tidak disebut, jadi dipakai ${formatIdr(budgetIdr)} sebagai titik awal. Ubah di kolom Modal untuk hasil yang pas.`
     : `No budget was mentioned, so ${formatIdr(budgetIdr)} is used as a starting point. Change it in the Budget field.`;
+}
+
+/** Said when the text names a business without scores of its own, so it is never dropped in silence. */
+export function unscoredBusinessNotice(
+  locale: "en" | "id",
+  unscored: NonNullable<IntentResult["unscored_business"]>,
+): string {
+  const { term, covered_by: coveredBy } = unscored;
+  if (coveredBy) {
+    const shown = localizeBusinessShortName(coveredBy, coveredBy, locale).toLowerCase();
+    return locale === "id"
+      ? `Di data kami, "${term}" dihitung sebagai ${shown}, jadi itu yang ditampilkan.`
+      : `Our data counts "${term}" under ${shown}, so that is what you see here.`;
+  }
+  return locale === "id"
+    ? `Belum ada data yang cukup untuk "${term}", jadi kami tidak menilainya. Yang tampil adalah usaha lain yang datanya ada.`
+    : `There is not enough data on "${term}" to score it, so we did not. These are other businesses we do have data for.`;
+}
+
+/** Everything a prompt needs said back to the person, or null when it was understood in full. */
+export function intentNotice(locale: "en" | "id", intent: IntentResult, budgetIdr: number): string | null {
+  const parts = [
+    intent.unscored_business ? unscoredBusinessNotice(locale, intent.unscored_business) : null,
+    intent.budget_idr ? null : noBudgetNotice(locale, budgetIdr),
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" ") : null;
+}
+
+/** Answer in the language the person wrote in, when the sentence is clear about it. */
+export function followIntentLanguage(
+  intent: IntentResult,
+  store: { locale: "en" | "id"; setLocale: (locale: "en" | "id") => void },
+): void {
+  if (intent.language && intent.language !== store.locale) store.setLocale(intent.language);
 }
 
 /** Said when a prompt names a city the app has no data for yet. */

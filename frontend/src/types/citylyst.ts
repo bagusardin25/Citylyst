@@ -270,6 +270,10 @@ export interface IntentResult {
   city_source: "text" | "default";
   /** A city the text names that has no data yet (e.g. "Jakarta"). */
   unsupported_city?: string | null;
+  /** A business the text names that has no scores; `covered_by` is the scored type its shops count under. */
+  unscored_business?: { term: string; business_type_id: string; covered_by?: string | null } | null;
+  /** The language the sentence is clearly written in, when it can be told. */
+  language?: "en" | "id" | null;
   budget_idr?: number | null;
   budget_range?: number[] | null;
   rent_idr?: number | null;

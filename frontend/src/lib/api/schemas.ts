@@ -230,6 +230,10 @@ export const intentResultSchema = z.object({
   city_id: z.string().nullable(),
   city_source: z.enum(["text", "default"]),
   unsupported_city: z.string().nullish(),
+  unscored_business: z
+    .object({ term: z.string(), business_type_id: z.string(), covered_by: z.string().nullish() })
+    .nullish(),
+  language: z.enum(["en", "id"]).nullish(),
   budget_idr: z.number().nullish(),
   budget_range: z.array(z.number()).nullish(),
   rent_idr: z.number().nullish(),

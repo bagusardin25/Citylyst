@@ -17,7 +17,7 @@ import { ShortlistModal } from "@/components/results/ShortlistModal";
 import { cityMeta, currentCity } from "@/lib/city";
 import { api } from "@/lib/api/client";
 import { useIsDesktop, useMounted, usePrefersReducedMotion } from "@/lib/hooks";
-import { noBudgetNotice, takePendingLaunch } from "@/lib/intent";
+import { intentNotice, takePendingLaunch } from "@/lib/intent";
 import { decodeSharePayload } from "@/lib/shareSpot";
 import { localizeReadinessReason } from "@/lib/i18nData";
 import { useI18n } from "@/lib/useI18n";
@@ -49,10 +49,41 @@ const SNAP_HEIGHT: Record<SheetSnap, string> = {
   full: "calc(100dvh - 148px)",
 };
 
+/** Some forms stay open above the results (check my spot). When a run ends below the fold, bring the answer up. */
+function ResultsAnchor() {
+  const ref = useRef<HTMLDivElement>(null);
+  const done = useWorkspaceStore((s) => s.runStatus === "done" && s.result !== null);
+  useEffect(() => {
+    const anchor = ref.current;
+    const scroller = anchor?.closest("aside");
+    if (!done || !anchor || !scroller) return;
+    const top = anchor.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    if (top > scroller.clientHeight * 0.45) scroller.scrollTo({ top: scroller.scrollTop + top, behavior: "smooth" });
+  }, [done]);
+  return <div ref={ref} aria-hidden />;
+}
+
+/** Says what the sentence asked for that the results cannot answer, above the results themselves. */
+function IntentNote() {
+  const intent = useWorkspaceStore((s) => s.lastIntent);
+  const budgetIdr = useWorkspaceStore((s) => s.lastRequest?.budget_idr ?? s.budgetIdr);
+  const ready = useWorkspaceStore((s) => s.result !== null || s.runStatus === "running");
+  const { locale } = useI18n();
+  const text = intent && ready ? intentNotice(locale, intent, budgetIdr) : null;
+  if (!text) return null;
+  return (
+    <p role="status" className="border-b border-hairline border-l-2 border-l-signal bg-canvas px-3.5 py-2.5 text-[12.5px] leading-snug text-ink">
+      {text}
+    </p>
+  );
+}
+
 function LeftPanel({ city, businessTypes }: { city: CityProfile | null; businessTypes: BusinessType[] }) {
   return (
     <>
       <QueryComposer city={city} businessTypes={businessTypes} />
+      <ResultsAnchor />
+      <IntentNote />
       <AgentTimeline />
       <AgentSynthesis />
       <RecommendationList />
@@ -226,6 +257,7 @@ function MobileSheet({ city, businessTypes }: { city: CityProfile | null; busine
         )}
         {tab === "results" && (
           <>
+            <IntentNote />
             <AgentSynthesis />
             <RecommendationList />
           </>
@@ -306,9 +338,7 @@ export function Workspace() {
       if (pending) {
         store.setMode("recommend");
         store.setQueryText(pending.text);
-        if (!store.applyIntent(pending.intent)) {
-          store.setNotice(noBudgetNotice(store.locale, useWorkspaceStore.getState().budgetIdr));
-        }
+        store.applyIntent(pending.intent);
       }
       router.replace("/explore", { scroll: false });
       void useWorkspaceStore.getState().run();

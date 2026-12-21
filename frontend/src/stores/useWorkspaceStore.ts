@@ -99,6 +99,8 @@ interface WorkspaceState {
   /** Bumped when a run lands a result; a language rewrite of that result does not bump it. */
   resultNonce: number;
   notice: string | null;
+  /** What the last sentence said, kept across the run so the results can state what was not understood. */
+  lastIntent: IntentResult | null;
   /** Timeline row whose raw tool output is expanded. */
   openStepId: string | null;
 
@@ -477,6 +479,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     relocalizing: false,
     resultNonce: 0,
     notice: null,
+    lastIntent: null,
     openStepId: null,
 
     heatmapBusinessId: null,
@@ -531,6 +534,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         inspectorTab: "overview",
         peerFlash: null,
         notice: null,
+        lastIntent: null,
         compare: null,
         inspectPoint: null,
         showPeers: false,
@@ -569,7 +573,13 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     },
 
     setQueryText: (queryText) => set({ queryText, demoPreset: false }),
-    setBudget: (budgetIdr) => set({ budgetIdr, demoPreset: false }),
+    setBudget: (budgetIdr) =>
+      set((state) => ({
+        budgetIdr,
+        demoPreset: false,
+        // A budget set by hand answers "no budget was mentioned".
+        lastIntent: state.lastIntent && { ...state.lastIntent, budget_idr: budgetIdr },
+      })),
     setHome: (home, label = null) => set({ home, homeLabel: home ? label : null, pinMode: false, demoPreset: false }),
     setMaxDistance: (maxDistanceKm) => set({ maxDistanceKm, demoPreset: false }),
     setPinMode: (pinMode) => set({ pinMode }),
@@ -604,6 +614,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
     applyMrAPreset: () =>
       set({
         mode: "recommend",
+        lastIntent: null,
         queryText: mrAQueryForLocale(cityMeta().label, get().locale),
         budgetIdr: MR_A_PRESET.budgetIdr,
         home: null,
@@ -703,6 +714,9 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
         (opts?.switchMode ?? true) && intent.mode_hint === "find_location" && intent.business_ids.length === 1;
       set({
         demoPreset: false,
+        // The form shows its own budget field, so a note typed there never lacks one.
+        lastIntent:
+          opts?.switchMode === false ? { ...intent, budget_idr: intent.budget_idr ?? state.budgetIdr } : intent,
         budgetIdr: intent.budget_idr ?? state.budgetIdr,
         ...(intent.area ? { home: intent.area.position, homeLabel: label, pinMode: false } : {}),
         ...(intent.max_distance_km ? { maxDistanceKm: Math.min(10, Math.max(1, intent.max_distance_km)) } : {}),
@@ -714,7 +728,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => {
       });
       return Boolean(intent.budget_idr);
     },
-    clearBusinessPreference: () => set({ preferredBusinessIds: [], excludedBusinessIds: [] }),
+    clearBusinessPreference: () => set({ preferredBusinessIds: [], excludedBusinessIds: [], lastIntent: null }),
     setNearAnchorType: (nearAnchorType) => set({ nearAnchorType, demoPreset: false }),
     runServiceDeserts: async (businessId) => {
       playSfx("tick");

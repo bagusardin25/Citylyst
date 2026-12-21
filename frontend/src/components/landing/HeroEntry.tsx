@@ -9,7 +9,7 @@ import { BlueprintFrame, Button, FixtureBadge, buttonClass, cx } from "@/compone
 import { IS_FIXTURE, api } from "@/lib/api/client";
 import { cityMeta, featuredAreaNames, useCurrentCity } from "@/lib/city";
 import { formatIdr, formatUsdApprox } from "@/lib/format";
-import { readIntent, savePendingLaunch, unsupportedCityNotice, noBudgetNotice } from "@/lib/intent";
+import { followIntentLanguage, readIntent, savePendingLaunch, unsupportedCityNotice } from "@/lib/intent";
 import { useI18n } from "@/lib/useI18n";
 import { MR_A_PRESET, useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { MethodologyReport } from "@/types/citylyst";
@@ -83,6 +83,7 @@ export function HeroEntry() {
         setError(unsupportedCityNotice(locale, intent.unsupported_city));
         return;
       }
+      followIntentLanguage(intent, useWorkspaceStore.getState());
       const target = intent.city_id ?? cityId;
       if (target !== cityId) {
         // Another city: reload there so every cache starts clean; the parsed inputs ride along.
@@ -93,9 +94,7 @@ export function HeroEntry() {
       const store = useWorkspaceStore.getState();
       store.setMode("recommend");
       store.setQueryText(value);
-      if (!store.applyIntent(intent)) {
-        store.setNotice(noBudgetNotice(locale, useWorkspaceStore.getState().budgetIdr));
-      }
+      store.applyIntent(intent);
       router.push("/explore?run=1");
     } finally {
       setBusy(false);
