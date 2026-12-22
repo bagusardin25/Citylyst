@@ -2,8 +2,6 @@
 
 Next.js 15 (App Router) + React 19 + TypeScript 5 + Tailwind CSS v4, with **MapLibre GL** and **deck.gl** for the 2D/3D Uber H3 map, **Zustand** for workspace state, and **Zod v4** for runtime API contract validation.
 
-Built from [`docs/frontend-plan.md`](../docs/frontend-plan.md); product context is in [`docs/PRD.md`](../docs/PRD.md).
-
 ## Run Locally (Live Real-Data Stack)
 
 Start the FastAPI backend first (see [`backend/README.md`](../backend/README.md)), then run the frontend:
