@@ -1,15 +1,12 @@
 # Citylyst backend
 
 Offline spatial data pipeline, scoring engine, REST API and AI agent for Citylyst.
-The full plan lives in [`docs/backend-plan.md`](../docs/backend-plan.md).
 
 **Status: Phase 2 (agent, validation, deploy prep) done for Surabaya, Malang and Lumajang.** The pipeline
 builds every layer from open data, the API serves the full frontend contract for all three regions, and the
 agent narrates with an LLM (OpenAI and DeepSeek in turn, OpenRouter as fallback) whose numbers are checked
 against the tool outputs.
-Results: [`docs/data-audit-surabaya.md`](../docs/data-audit-surabaya.md),
-[`docs/fase1-model-surabaya.md`](../docs/fase1-model-surabaya.md) and
-[`docs/fase2-agent-validasi.md`](../docs/fase2-agent-validasi.md).
+Results are in the [main README](../README.md#spatial-statistics--measured-validation).
 
 ## Setup
 
@@ -127,8 +124,7 @@ Railway service itself.
 
 ## Checks
 
-Configs and artefacts follow [`configs/vocabulary.yaml`](configs/vocabulary.yaml) and are documented in
-[`docs/data-dictionary.md`](../docs/data-dictionary.md).
+Configs and artefacts follow [`configs/vocabulary.yaml`](configs/vocabulary.yaml).
 
 ```bash
 uv run citylyst-pipeline validate   # configs, vocabulary references and hand-entered data (exit 1 on errors)
