@@ -6,10 +6,12 @@
 
 **An auditable spatial AI advisor that turns open geospatial data, spatial statistics, and grounded tool-calling LLMs into actionable, stress-tested launch plans for Indonesian micro-business owners.**
 
+Built by **Bagus Ardin Prayoga** · **Telkom University Surabaya**
+
 [![Live App](https://img.shields.io/badge/Live_Demo-citylyst.vercel.app-E84E1B?style=for-the-badge&logo=vercel&logoColor=white)](https://citylyst.vercel.app)
-[![Watch Demo Video](https://img.shields.io/badge/Demo_Video-Watch_on_YouTube-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/R00CfK1XBXI)
+[![Watch Demo Video](https://img.shields.io/badge/Demo_Video-Watch_on_YouTube-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/1DfA-gJOarI)
 [![SLAY HACKS 2026](https://img.shields.io/badge/SLAY_HACKS_2026-Global_AI_Hackathon-111827?style=for-the-badge)](https://slayy-hacks.devpost.com/)
-[![Spatial Unit](https://img.shields.io/badge/Uber_H3_Res--9-13%2C518_Hexagons-2563EB?style=for-the-badge)](#spatial-statistics--measured-validation)
+[![Spatial Unit](https://img.shields.io/badge/Uber_H3_Res--9-13%2C521_Hexagons-2563EB?style=for-the-badge)](#spatial-statistics--measured-validation)
 [![Bilingual](https://img.shields.io/badge/Bilingual-EN_%7C_ID-0F766E?style=for-the-badge)](#end-to-end-product-capabilities)
 [![Tests](https://img.shields.io/badge/Automated_Tests-560_Passed_%28367_BE_%2B_193_FE%29-15803D?style=for-the-badge)](#testing--contract-verification)
 [![Open Data](https://img.shields.io/badge/Data-100%25_Open_Licensed-4B5563?style=for-the-badge)](#open-data-sources--licenses)
@@ -21,7 +23,7 @@
 
 ---
 
-> ### “The numbers come from data. The words come from AI.”
+> ### AI turns complex city data into clear answers. Every figure is verified before you see it.
 >
 > Every score, 12-peer neighborhood comparison, licensing rule, field-survey recalculation, and break-even stress test in Citylyst is computed deterministically by auditable geospatial and financial tools. The LLM plans follow-up investigations and writes cited bilingual advice — and a deterministic **numeric & language verifier** checks every figure against raw tool outputs before it ever reaches the user.
 
@@ -31,9 +33,9 @@
 
 <div align="center">
 
-[![Watch the Citylyst Demo Video on YouTube](assets/devpost/citylyst-youtube-thumbnail-16x9.png)](https://youtu.be/R00CfK1XBXI)
+[![Watch the Citylyst demo video on YouTube (3:08)](assets/devpost/citylyst-youtube-thumbnail-16x9.png)](https://youtu.be/1DfA-gJOarI)
 
-**[▶ Watch the Full Demo Video on YouTube](https://youtu.be/R00CfK1XBXI)** · **[🌐 Try the Live Web App (`citylyst.vercel.app`)](https://citylyst.vercel.app)** · **[🩺 Live API Health](https://api-production-c82346af.up.railway.app/health)**
+**[▶ Watch the Full Demo Video on YouTube](https://youtu.be/1DfA-gJOarI)** · **[🌐 Try the Live Web App (`citylyst.vercel.app`)](https://citylyst.vercel.app)** · **[🩺 Live API Health](https://api-production-c82346af.up.railway.app/health)**
 
 </div>
 
@@ -44,10 +46,10 @@
 | Dimension | Current Implemented State |
 |---|---|
 | **Live Regions** | **3 East Java regions built & live-served:** **Kota Surabaya** (`ready`), **Kota Malang** (`ready`), and **Kabupaten Lumajang** (`limited_data` — auto-flagged by the readiness gate), inside a regional switcher scaffolding all **38 regencies/cities of East Java**. |
-| **Geospatial Scale** | **13,518** built H3 res-9 hexagons (~175 m each) · **4.83M** BPS-calibrated residents · **407** *kelurahan/desa* · **35,336** deduplicated open-data POIs · **11,038** demand anchors · **216,288** precomputed cell × business scores. |
+| **Geospatial Scale** | **13,521** built H3 res-9 hexagons (~175 m each) · **4.96M** BPS-calibrated residents · **416** *kelurahan/desa* · **35,456** deduplicated open-data POIs · **10,994** demand anchors · **216,336** precomputed cell × business scores. |
 | **MSME Scope** | **16 live-scored Indonesian MSME categories** (expanded from 9), backed by a normalized controlled-vocabulary catalog of **310 business types** (`GET /catalog/business-types`) with KBLI 2025 codes checked on OSS and draft OSS-RBA risk levels. |
 | **Measured Model Lift** | Strict **5-Fold Spatial Block CV** (whole ~36 km² blocks hidden), Recall@25% vs population density alone: **Surabaya 60.3%** (**1.12×**) · **Malang 59.7%** (**1.11×**) · Lumajang 90.0% (1.02×, flagged `limited_data`). Counting nearby businesses alone scores 60.2% / 61.3% / 88.5%, and we publish that baseline too. |
-| **Auditable AI Agent** | Multi-provider tool-calling chain (**OpenAI ↔ DeepSeek** load-sharing + **OpenRouter** fallback + circuit breaker + bilingual template fallback), **Free-Text Intent Engine** (`POST /agent/parse-intent`), **16 deterministic tools** (**14 live tools** in `POST /agent/discuss`, including `business_plan`, `budget_scenarios`, and `top_spots`), inline `[S#]` step citations, every figure matched against tool output (text with an unmatched figure or an income promise is replaced), and home-pin privacy redaction. |
+| **Auditable AI Agent** | **Claude Sonnet 5.6** leads the advisor chat and **GPT-6 Luna** writes the summaries, with **DeepSeek** as backup, circuit breakers and a bilingual template fallback, **Free-Text Intent Engine** (`POST /agent/parse-intent`), **16 deterministic tools** (**14 live tools** in `POST /agent/discuss`, including `business_plan`, `budget_scenarios`, and `top_spots`), inline `[S#]` step citations, every figure matched against tool output (text with an unmatched figure or an income promise is replaced), and home-pin privacy redaction. |
 | **Decision-to-Launch UX** | **4 workspace modes** + **free-text natural-language intent entry**, **7-Factor Opportunity Index** with transparent breakdown, 2D/3D WebGL MapLibre + deck.gl H3 map, **Side-by-Side Advisor with interactive Plan Cards**, **Ground-Truth Field Calibration Studio**, **3-Scenario Financial Stress Test & CapEx Runway**, **Cross-City Benchmark**, **Zero-Login WhatsApp Share**, **Printable 30-Day Launch Blueprint PDF with AI Document Revision Studio** (`POST /agent/revise-document`), and **full EN/ID localization**. |
 | **Verification & Deploy** | **367** backend `pytest` cases + **193** frontend unit tests across 36 suites (**560 passing**) + live **Zod v4** contract validator (`validate_contract.mjs`); runtime-slim multi-stage **Docker/Railway** backend (~14 MB precomputed API artifacts) + **Vercel**-ready Next.js 15 frontend. |
 
@@ -88,7 +90,7 @@ flowchart LR
     subgraph API["2. FastAPI Runtime & Auditable AI Agent (~14 MB Read-Only Parquet/JSON Artifacts)"]
         direction TB
         ENGINE["Deterministic Engine: 21 REST/SSE Endpoints · 16 Pure Tools · 7-Factor Index · Plan Engine"]
-        LLM["Multi-Provider LLM Chain: OpenAI ↔ DeepSeek (Load-Shared) → OpenRouter + Circuit Breaker"]
+        LLM["Multi-Provider LLM Chain: Claude Sonnet 5.6 (Chat) · GPT-6 Luna (Summaries) · DeepSeek (Backup) + Circuit Breaker"]
         GUARD["Responsible AI Gate: Home-Pin Redaction · Data Sandboxing · Numeric & EN/ID Verifier"]
         ENGINE --> LLM --> GUARD
     end
@@ -161,7 +163,7 @@ flowchart LR
 
 1. **Ask in plain language (`/explore?preset=mr-a`):** Mr. A starts with *"Rp50M in Surabaya — what should I open?"*
 2. **Watch auditable spatial tools execute live:** The agent queries **Kota Surabaya's** 3,109 H3 hexagons, 23,249 deduplicated POIs, and 7,094 demand anchors across all 16 MSME categories, compares each candidate against 12 real peer areas (at most two per *kelurahan*, none from its own), checks Indonesian **KBLI / OSS-RBA** permit tiers, and flags oversaturated zones separately.
-3. **Stress-test, calibrate on the street, and print a launch plan:** Mr. A challenges the advisor in natural language (*"What if rent is Rp3M and I spot 2 unmapped rivals?"*), enters street-level findings in the **Field Calibration Studio**, checks **3-Scenario Financial Stress Tests & CapEx Runway**, and prints a **2-page 30-Day Launch Blueprint PDF**.
+3. **Stress-test, calibrate on the street, and print a launch plan:** Mr. A challenges the advisor in natural language (*"What if rent is Rp3M and I spot 2 unmapped rivals?"*), enters street-level findings in the **Field Calibration Studio**, checks **3-Scenario Financial Stress Tests & CapEx Runway**, and prints a **30-Day Launch Blueprint PDF**.
 
 ---
 
@@ -234,7 +236,7 @@ Phase 0 manual audits revealed severe category noise in upstream Meta/Overture t
 | **Building-materials store** | Dispersed | 1,500 m | Rp120M – Rp400M | `47521` | Low | 410 | 54.6% vs 54.9% |
 | **Digital printing (*percetakan*)** | Clustered | 1,500 m | Rp60M – Rp200M | `18111` | Medium-Low | 330 | 60.3% vs 62.1% |
 
-*\*KBLI 2025 codes were read on the OSS conversion pages on 22 Dec 2026 (OSS replaced KBLI 2020 in June 2026). OSS-RBA risk levels are still drafts; every Permit Card says so and points to [oss.go.id](https://oss.go.id/informasi/kbli-berbasis-risiko).*
+*\*KBLI 2025 codes were read on the OSS conversion pages on 22 Dec 2026 (OSS replaced KBLI 2020 in June 2026). OSS-RBA risk levels are still drafts; every Permit Card says so and points to [oss.go.id](https://oss.go.id/en/kbli).*
 
 ---
 
@@ -249,7 +251,8 @@ Phase 0 manual audits revealed severe category noise in upstream Meta/Overture t
    - Verifies response language (`EN` vs. `ID`) via function-word scoring so Indonesian place names don't hijack English narratives.
    - Allows **one automatic rewrite** on violation; if it still fails, seamlessly serves a verified bilingual deterministic template (`origin: "template"`).
 4. **Resilient Multi-Provider LLM Chain (`llm.py`):**
-   - Alternates leadership between **OpenAI** and **DeepSeek** (`LLM_SECONDARY_SHARE=0.5`, thinking disabled for strict tool calling), backed by **OpenRouter** as last resort, all behind a unified `AsyncOpenAI` client.
+   - **Live setup:** **Claude Sonnet 5.6** leads the advisor chat (`LLM_CHAT`, `LLM_CHAT_MODEL`), at most 25 turns a day (`AGENT_LLM_CHAT_RUNS_PER_DAY`); past that, or if it fails, the summary chain answers. **GPT-6 Luna** writes the summaries, backed by **DeepSeek**, then Claude. `GET /health` shows both chains.
+   - Every provider sits behind one `AsyncOpenAI` client and is set by environment variables. **OpenRouter** is supported too, and `LLM_SECONDARY_SHARE` lets a second provider take turns leading.
    - Enforces **25 s** per-call wall-clock timeouts (`asyncio.wait_for`), **45 s** per-run LLM budget, **60 s / 10 min circuit breakers**, artifact-versioned response caching, and per-IP rate limiting (30 LLM runs/hour/IP).
    - **Zero-Key Resilience:** If no LLM API keys are configured or every upstream provider is down, Citylyst remains 100% functional with deterministic EN/ID template narration.
 5. **Privacy & Security by Design:**
@@ -260,7 +263,7 @@ Phase 0 manual audits revealed severe category noise in upstream Meta/Overture t
 - **Under-mapped informal MSMEs:** Live open POI layers currently combine **Overture Maps** and **OpenStreetMap** (the **Foursquare OS Places** loader is implemented and ready once `HF_TOKEN` is supplied). Capture–recapture checks (Chapman estimator) indicate open datasets capture roughly **30–50%** of street-level shops; so most results carry `medium` or `low` data confidence and are paired with the Field Calibration Studio.
 - **Honest validation boundary:** **Feasibility** is validated via 20% random holdout and 5-fold Spatial Block CV. **Opportunity Gap (`Expected − Existing`)** is transparent arithmetic, **not** causally back-tested against historical business openings/closures yet (Overture monthly release archiving is wired in `overture_archive` to enable longitudinal back-testing).
 - **Patchy RDTR zoning:** Programmatic RDTR zoning polygons are unavailable across most Indonesian districts; Citylyst never guesses zoning, reports *"Not Available"*, links directly to **GISTARU**, and lets the user record their verification in Field Calibration.
-- **Modeled population & urban edge cases:** Meta HRSL 30 m population is calibrated to the BPS 2025 projection; the 25 densest Surabaya cells hit a source grid cap (1,431 residents/cell), and 20 industrial/port cells have 0 mapped residents (handled explicitly in break-even outputs).
+- **Modeled population & urban edge cases:** Meta HRSL 30 m population is calibrated to the BPS 2025 projection; the 25 densest Surabaya cells hit a source grid cap (1,442 residents/cell), and 20 industrial/port cells have 0 mapped residents (handled explicitly in break-even outputs).
 - **Research-only contextual layers:** `Relative Wealth Index` (CC BY-NC 4.0) and `Ookla Open Data` (CC BY-NC-SA 4.0) are non-commercial licences. The wealth index feeds the 5% purchasing-power factor of the Opportunity Index; Ookla speeds are not used in any score.
 - **Herd-effect & non-advisory notice:** If many entrepreneurs act on the same open gap simultaneously, the gap closes. Citylyst is a spatial research aid — **not financial, investment, or legal advice**, and it does not forecast revenue.
 
@@ -326,7 +329,6 @@ Citylyst/
 │   │   ├── stores/                 # Zustand workspace, shortlist, calibration & locale state
 │   │   └── types/                  # Shared frontend ↔ backend TypeScript contract
 │   └── .env.example
-├── docs/                           # PRD, architecture plans, Surabaya data audit, Phase 1 & 2 validation reports, data dictionary
 ├── LICENSE                         # MIT License
 └── README.md
 ```
@@ -336,7 +338,7 @@ Citylyst/
 ## Getting Started
 
 ### Run Locally (Full Live Real-Data Stack)
-**Prerequisites:** [Node.js 20+](https://nodejs.org/), [uv](https://docs.astral.sh/uv/) (installs Python 3.12 automatically). **No API keys are required** to run the live geospatial scoring engine and deterministic bilingual agent over real Surabaya, Malang, and Lumajang open data; adding `OPENAI_API_KEY` or `DEEPSEEK_API_KEY` enables live LLM narration and multi-turn follow-up tool planning.
+**Prerequisites:** [Node.js 20+](https://nodejs.org/), [uv](https://docs.astral.sh/uv/) (installs Python 3.12 automatically). **No API keys are required** to run the live geospatial scoring engine and deterministic bilingual agent over real Surabaya, Malang, and Lumajang open data; adding an OpenAI, Anthropic or DeepSeek key and model name (see [`backend/.env.example`](backend/.env.example)) enables live LLM narration and multi-turn follow-up tool planning.
 
 ```bash
 git clone https://github.com/bagusardin25/Citylyst.git
@@ -345,7 +347,7 @@ cd Citylyst
 # 1. Start the FastAPI backend (port 8000)
 cd backend
 uv sync
-cp .env.example .env            # Optional: add OPENAI_API_KEY / DEEPSEEK_API_KEY
+cp .env.example .env            # Optional: add an LLM key and model name
 uv run uvicorn app.main:app --reload --reload-dir app
 ```
 
@@ -371,7 +373,7 @@ Open [http://localhost:3000](http://localhost:3000) (or jump straight to Mr. A's
 | `/` | Editorial landing page, live 3D H3 gap preview, Mr. A's story, EN/ID toggle, one-click demo |
 | `/explore` | Full 2D/3D spatial advisor workspace (4 modes, Field Calibration, Multi-Turn Advisor, Stress Test, Cross-City Benchmark) |
 | `/explore?preset=mr-a` | Launches `/explore` with Mr. A's Rp50M Surabaya scenario pre-executed |
-| `/blueprint` | Printable 2-page **30-Day Launch Blueprint PDF** generated from any spot or shortlist item |
+| `/blueprint` | Printable **30-Day Launch Blueprint PDF** generated from any spot or shortlist item |
 | `/methodology` | Interactive scoring formulas, 20% holdout & **5-Fold Spatial Block CV** curves, Moran's I table, open-data coverage & licenses |
 | `/playground` | Internal design-system primitive & token showcase |
 
@@ -415,23 +417,8 @@ Citylyst uses **100% openly licensed data** with full attribution on the map, me
 
 ---
 
-## Technical Documentation
-
-| Document | Contents |
-|---|---|
-| [`docs/PRD.md`](docs/PRD.md) | Product vision, user personas, two-score framework, and Responsible AI requirements |
-| [`docs/backend-plan.md`](docs/backend-plan.md) | Spatial pipeline architecture, feature engineering, modeling, and agent specification |
-| [`docs/frontend-plan.md`](docs/frontend-plan.md) | Urban Blueprint design system, 2D/3D deck.gl choreography, and accessibility specs |
-| [`docs/data-audit-surabaya.md`](docs/data-audit-surabaya.md) | Phase 0 Surabaya POI audit, Chapman capture–recapture completeness, and rule fixes |
-| [`docs/fase1-model-surabaya.md`](docs/fase1-model-surabaya.md) | Phase 1 Poisson GLM vs. kNN holdout results and initial API contract verification |
-| [`docs/fase2-agent-validasi.md`](docs/fase2-agent-validasi.md) | Phase 2 multi-provider LLM agent, 5-fold Spatial Block CV, Moran's I, LLM classification, peer quartiles, and privacy redaction |
-| [`docs/data-dictionary.md`](docs/data-dictionary.md) | Controlled vocabulary, schema definitions, and unit conventions |
-| [`backend/README.md`](backend/README.md) & [`frontend/README.md`](frontend/README.md) | Package-specific setup, pipeline commands, and Railway/Vercel deployment guide |
-
----
-
 ## License & Author
 
-Built for **SLAY HACKS 2026** by **Bagus Ardin Prayoga** ([@bagusardin25](https://github.com/bagusardin25)).
+Built for **SLAY HACKS 2026** by **Bagus Ardin Prayoga** ([@bagusardin25](https://github.com/bagusardin25)), **Telkom University Surabaya**.
 
 Licensed under the **MIT License** — see [`LICENSE`](LICENSE) for details.
