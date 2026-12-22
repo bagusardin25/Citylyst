@@ -785,8 +785,11 @@ const STEP_SUMMARY_PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
   ],
 ];
 
+const SIGNED_GAP = / · top (?:median gap|low-end gap|gap) [+−-]?[\d.]+/i;
+
 export function localizeStepSummary(summary: string | undefined, locale: Locale): string {
-  if (!summary || locale !== "id") return summary ?? "";
+  // The signed gap is an engine detail; no screen shows it, in either language.
+  if (!summary || locale !== "id") return (summary ?? "").replace(SIGNED_GAP, "");
   for (const [pattern, write] of STEP_SUMMARY_PATTERNS) {
     const match = summary.match(pattern);
     if (match) return idNumberStyle(write(match));
@@ -799,7 +802,7 @@ export function localizeStepSummary(summary: string | undefined, locale: Locale)
   out = out.replace(/(\d[\d,]*) hexagons? · (\d[\d,]*) residents/i, "$1 heksagon · $2 warga");
   out = out.replace(/(\d[\d,]*) cell × business pairs scored/i, "$1 pasangan blok × usaha dihitung");
   out = out.replace(/(\d[\d,]*) cell × service pairs checked · no zero-supply desert matched filters/i, "$1 pasangan blok × layanan dicek · tidak ada yang cocok");
-  out = out.replace(/ · top (?:median gap|low-end gap|gap) [+−-]?[\d.]+/i, "");
+  out = out.replace(SIGNED_GAP, "");
   out = out.replace(/· nothing passed the filters/i, "· tidak ada yang lolos filter");
   out = out.replace(/nothing affordable/gi, "belum ada yang terjangkau");
   out = out.replace(/(\d[\d,]*) cells? scored/i, "$1 blok dihitung");
