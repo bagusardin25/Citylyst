@@ -165,6 +165,19 @@ _FORECASTS = tuple(
 )
 
 
+# "12 of 12 similar areas have more" retold as "12 in each of the 12 areas": every digit is in the data, so the number
+# check passes, and the meaning is wrong. The same number on both sides of "each" gives it away.
+_COUNT_IN_EACH = re.compile(
+    r"\b(\d+)\b[^.!?\n]{0,24}\b(?:di (?:masing-masing|setiap|tiap)|in each|at each)\b[^.!?\n]{0,18}\b\1\b",
+    re.IGNORECASE,
+)
+
+
+def misread_counts(text: str) -> list[str]:
+    """Phrases that turn "N of N areas have more" into N shops in each area."""
+    return [m.group(0).strip()[:80] for m in _COUNT_IN_EACH.finditer(CITATION.sub(" ", text))]
+
+
 def forecast_claims(text: str) -> list[str]:
     """Phrases that promise income or sales, which no tool output can support."""
     clean = CITATION.sub(" ", text)

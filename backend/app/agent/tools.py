@@ -74,6 +74,8 @@ def similar_areas(item: dict) -> Step:
         {
             "peer_count": ca["peer_count"],
             "peers_with_more_supply": spread["peers_with_more"],
+            "peers_with_more_means": f"{spread['peers_with_more']} of the {ca['peer_count']} similar areas have more of "
+            "these shops than this area; it counts areas, not shops",
             "peer_existing_q25": spread["q25"],
             "peer_existing_median": spread["median"],
             "peer_existing_q75": spread["q75"],
