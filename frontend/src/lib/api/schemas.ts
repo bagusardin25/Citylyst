@@ -586,6 +586,8 @@ export const healthResponseSchema = z.object({
   agent: z.object({
     narration: z.enum(["llm", "template"]),
     providers: z.string().nullable(),
+    /** The chat's own chain when it has one; absent or null when it uses `providers`. */
+    chat: z.string().nullish(),
   }),
 });
 

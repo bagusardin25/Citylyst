@@ -11,7 +11,7 @@
 [![SLAY HACKS 2026](https://img.shields.io/badge/SLAY_HACKS_2026-Global_AI_Hackathon-111827?style=for-the-badge)](https://slayy-hacks.devpost.com/)
 [![Spatial Unit](https://img.shields.io/badge/Uber_H3_Res--9-13%2C518_Hexagons-2563EB?style=for-the-badge)](#spatial-statistics--measured-validation)
 [![Bilingual](https://img.shields.io/badge/Bilingual-EN_%7C_ID-0F766E?style=for-the-badge)](#end-to-end-product-capabilities)
-[![Tests](https://img.shields.io/badge/Automated_Tests-548_Passed_%28358_BE_%2B_190_FE%29-15803D?style=for-the-badge)](#testing--contract-verification)
+[![Tests](https://img.shields.io/badge/Automated_Tests-557_Passed_%28367_BE_%2B_190_FE%29-15803D?style=for-the-badge)](#testing--contract-verification)
 [![Open Data](https://img.shields.io/badge/Data-100%25_Open_Licensed-4B5563?style=for-the-badge)](#open-data-sources--licenses)
 [![License: MIT](https://img.shields.io/badge/License-MIT-6B7280?style=for-the-badge)](LICENSE)
 
@@ -49,7 +49,7 @@
 | **Measured Model Lift** | Strict **5-Fold Spatial Block CV** (whole ~36 km² blocks hidden), Recall@25% vs population density alone: **Surabaya 60.3%** (**1.12×**) · **Malang 59.7%** (**1.11×**) · Lumajang 90.0% (1.02×, flagged `limited_data`). Counting nearby businesses alone scores 60.2% / 61.3% / 88.5%, and we publish that baseline too. |
 | **Auditable AI Agent** | Multi-provider tool-calling chain (**OpenAI ↔ DeepSeek** load-sharing + **OpenRouter** fallback + circuit breaker + bilingual template fallback), **Free-Text Intent Engine** (`POST /agent/parse-intent`), **16 deterministic tools** (**14 live tools** in `POST /agent/discuss`, including `business_plan`, `budget_scenarios`, and `top_spots`), inline `[S#]` step citations, every figure matched against tool output (text with an unmatched figure or an income promise is replaced), and home-pin privacy redaction. |
 | **Decision-to-Launch UX** | **4 workspace modes** + **free-text natural-language intent entry**, **7-Factor Opportunity Index** with transparent breakdown, 2D/3D WebGL MapLibre + deck.gl H3 map, **Side-by-Side Advisor with interactive Plan Cards**, **Ground-Truth Field Calibration Studio**, **3-Scenario Financial Stress Test & CapEx Runway**, **Cross-City Benchmark**, **Zero-Login WhatsApp Share**, **Printable 30-Day Launch Blueprint PDF with AI Document Revision Studio** (`POST /agent/revise-document`), and **full EN/ID localization**. |
-| **Verification & Deploy** | **358** backend `pytest` cases + **190** frontend unit tests across 36 suites (**548 passing**) + live **Zod v4** contract validator (`validate_contract.mjs`); runtime-slim multi-stage **Docker/Railway** backend (~14 MB precomputed API artifacts) + **Vercel**-ready Next.js 15 frontend. |
+| **Verification & Deploy** | **367** backend `pytest` cases + **190** frontend unit tests across 36 suites (**557 passing**) + live **Zod v4** contract validator (`validate_contract.mjs`); runtime-slim multi-stage **Docker/Railway** backend (~14 MB precomputed API artifacts) + **Vercel**-ready Next.js 15 frontend. |
 
 ---
 
@@ -316,7 +316,7 @@ Citylyst/
 │   ├── configs/                    # business_types.yaml (310 types), vocabulary.yaml, poi_mapping.yaml, regions/*.yaml
 │   ├── pipeline/steps/             # 19-step offline ETL, classify_llm, Poisson GLM/kNN, Spatial Block CV & Moran's I
 │   ├── scripts/                    # validate_contract.mjs (Zod live verifier), package_artifacts.py
-│   ├── tests/                      # 358 pytest test cases
+│   ├── tests/                      # 367 pytest test cases
 │   └── Dockerfile                  # Multi-stage runtime-slim container for Railway
 ├── frontend/
 │   ├── src/
@@ -380,7 +380,7 @@ Open [http://localhost:3000](http://localhost:3000) (or jump straight to Mr. A's
 ## Testing & Contract Verification
 
 ```bash
-# Backend: 358 pytest cases (engine, opportunity index, intent parser, business plan, document revision, spatial CV, Moran's I, verifier, LLM failover, request guards, privacy, calibration, discuss)
+# Backend: 367 pytest cases (engine, opportunity index, intent parser, business plan, document revision, spatial CV, Moran's I, verifier, LLM failover, request guards, privacy, calibration, discuss)
 cd backend
 uv run pytest
 uv run ruff check . && uv run ruff format --check app pipeline tests

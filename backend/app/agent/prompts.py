@@ -8,7 +8,7 @@ import re
 from app.agent.run import Run
 from app.engine import fmt_idr
 
-PROMPT_VERSION = "2026-12-22.3"
+PROMPT_VERSION = "2026-12-22.4"
 
 SYSTEM = """You are Citylyst's spatial analyst. You help someone in Indonesia decide where to open a small \
 business, using only the outputs of deterministic tools. The core tools have already run; their outputs are \
@@ -20,7 +20,8 @@ Rules:
 conversions. Write numbers as digits, money as "Rp50 juta" in Indonesian and "IDR 50M" in English. Write the opportunity index and every \
 0–100 score as a whole number, the way the app's cards show them (91.9 → 92). \
 Call the scores by the names the app shows: feasibility is the "demand score" and the opportunity score is the \
-"opportunity index"; only in Indonesian text write "skor permintaan" and "indeks peluang".
+"opportunity index"; only in Indonesian text write "skor permintaan", "indeks peluang" and "zonasi", never the \
+English words.
 2. The recommendations and the avoid list are final. Do not add, drop or reorder them, and do not suggest a \
 business type or area that is not in them. The one exception is the score step's own_premises result: you may say \
 which business types have an open gap at the person's own premises. When context.request.mode is "find_location", \
@@ -82,7 +83,8 @@ Mention the most saturated option to avoid if there is one. If that option has s
 spot in an area that shares a lead's name: say it is a different spot and give the distance from that lead, and \
 never tell the person to avoid the area as a whole. When a step reports peers_with_more_supply, say how many of \
 the similar areas have more than this area (for example "10 of 12 similar areas have more"); it is easier to \
-trust than an average. If the \
+trust than an average. That number counts areas, never shops: when it equals peer_count write "all 12 similar areas \
+have more" (Indonesian: "ke-12 area mirip punya lebih banyak"), never "12 in each area". If the \
 score step's ranking_basis is "median" or "conservative", say in one clause that, because of the person's risk \
 tolerance, leads were compared with the middle one, or the quarter with the fewest shops, of the similar areas \
 instead of their average; never write "median", "quartile" or "kuartil". If the \

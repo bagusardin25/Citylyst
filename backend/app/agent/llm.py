@@ -80,16 +80,17 @@ COOLDOWN_TRANSIENT_S = 60.0
 
 
 class LLM:
-    def __init__(self, providers: list[Provider]):
+    def __init__(self, providers: list[Provider], fixed_leader: bool = False):
         if not providers:
             raise ValueError("at least one provider is required")
         self.providers = providers
+        self.fixed_leader = fixed_leader  # the first provider leads every run, whatever share the others have
         self._owed = 0.0  # how much of a run the sharing provider is owed so far
 
     @property
     def _sharer(self) -> Provider | None:
         """The provider that takes turns leading: the first one behind the head that has a share."""
-        return next((p for p in self.providers[1:] if p.share > 0), None)
+        return None if self.fixed_leader else next((p for p in self.providers[1:] if p.share > 0), None)
 
     @property
     def label(self) -> str:
@@ -244,3 +245,16 @@ def get_llm() -> LLM | None:
     ]
     providers = [p for p in chain if p is not None]
     return LLM(providers) if providers else None
+
+
+@lru_cache
+def get_chat_llm() -> LLM | None:
+    """The chain for the advisor chat when it has a leading model of its own, else None (the chat then uses
+    `get_llm`). The usual providers back it up in their usual order; the same model never appears twice."""
+    s = get_settings()
+    usual = get_llm()
+    if usual is None or not s.llm_chat_model:
+        return None
+    lead = next((p for p in usual.providers if (p.name, p.model) == (s.llm_chat, s.llm_chat_model)), None)
+    lead = lead or _provider(s, s.llm_chat, s.llm_chat_model, s.llm_chat_reasoning_effort)
+    return LLM([lead] + [p for p in usual.providers if p is not lead], fixed_leader=True) if lead else None

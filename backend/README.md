@@ -93,6 +93,11 @@ its calls, and the other provider takes over only when the leader fails. DeepSee
 until `DEEPSEEK_API_KEY` and `LLM_SECONDARY_MODEL` are set; `GET /health` shows the chain in use, and the
 server prints one line per run (`agent llm run=… providers=['deepseek'] tokens=…`) naming who answered.
 
+The advisor chat can be led by a model of its own (`LLM_CHAT`, `LLM_CHAT_MODEL`), with the chain above behind it. In
+the test of 2026-12-22 `claude-sonnet-5-6` gave the most careful chat answers (8–9 s, about $0.06 a turn), while
+`gpt-6-luna` wrote summaries in 2.8 s. `AGENT_LLM_CHAT_RUNS_PER_DAY` (default 25) caps the turns it leads; past the cap
+the chain above answers. `GET /health` shows both chains.
+
 The narrative's language is checked as well as its numbers: a paragraph in the wrong language (a model can
 follow the Indonesian place names instead of the instruction) is asked for once more, then the template is used.
 

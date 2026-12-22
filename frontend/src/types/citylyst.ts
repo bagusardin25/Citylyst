@@ -330,6 +330,8 @@ export interface AgentSynthesis {
 export interface AgentHealthStatus {
   narration: "llm" | "template";
   providers: string | null;
+  /** The chat's own chain when it has one; null when the chat uses `providers`. */
+  chat?: string | null;
 }
 
 export interface AgentRunResult {
