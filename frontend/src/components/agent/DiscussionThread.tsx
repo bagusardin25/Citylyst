@@ -493,7 +493,7 @@ export function DiscussionThread({ variant = "drawer" }: { variant?: "drawer" | 
   const empty = messages.length === 0 && status === "idle" && !error;
   if (!panel && (!open || empty)) return null;
 
-  const providerSummary = summarizeHealthProviders(health?.providers);
+  const providerSummary = summarizeHealthProviders(health?.chat ?? health?.providers);
   const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
   const lastAssistantId = lastAssistant?.id ?? null;
   // The badge says what answered last, not what the server could use: "Live AI" over an automatic reply misleads.
@@ -526,7 +526,7 @@ export function DiscussionThread({ variant = "drawer" }: { variant?: "drawer" | 
           </span>
         ) : health?.narration === "llm" ? (
           <span
-            title={health.providers ?? undefined}
+            title={health.chat ?? health.providers ?? undefined}
             className="inline-flex items-center gap-1.5 rounded-full border border-fit/30 bg-fit/10 px-2 py-0.5 font-mono text-[10px] font-medium text-fit"
           >
             <span className="size-1.5 rounded-full bg-fit" />

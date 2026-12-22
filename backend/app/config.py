@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     llm_primary_reasoning_effort: str = "none"
     llm_secondary_reasoning_effort: str = "none"
     llm_fallback_reasoning_effort: str = ""
+    # The advisor chat can be led by a model of its own: answers there are read closely and may take longer, while a
+    # summary appears on every search. Left empty (or without its key), the chat uses the chain above.
+    llm_chat: str = ""
+    llm_chat_model: str = ""
+    llm_chat_reasoning_effort: str = "low"
     llm_timeout_s: float = 25.0
 
     # Agent. With the LLM off (or no key) every run uses the deterministic template narration.
@@ -40,6 +45,9 @@ class Settings(BaseSettings):
     # All clients together, over a rolling 24 hours: the cost ceiling if a client key is ever forged.
     # 0 turns the cap off.
     agent_llm_runs_per_day: int = 500
+    # Chat turns the chat model may lead, all clients together, over a rolling 24 hours. Beyond it the chain above
+    # answers, so a dearer model cannot drain its balance and the chat never goes silent.
+    agent_llm_chat_runs_per_day: int = 25
     agent_cache_size: int = 256  # identical requests on the same artefacts reuse the LLM narrative
 
     citylyst_data_dir: Path = Path("./data/processed")

@@ -573,3 +573,58 @@ def test_live_mode_passes_provenance_and_blocks_mock_mentions(region):
     assert len(fake.calls) == 2  # retried because first reply mentioned mock/DEV FIXTURE
     assert syn["origin"] == "llm"
     assert not prompts.mentions_mock_in_live(syn["text"])
+
+
+# ------------------------------------------------------------------------------- the chat's own model
+CHAT = {
+    "openai_api_key": "k",
+    "llm_primary_model": "luna",
+    "deepseek_api_key": "k",
+    "llm_secondary_model": "flash",
+    "anthropic_api_key": "k",
+    "llm_fallback": "anthropic",
+    "llm_fallback_model": "sonnet",
+    "llm_fallback_reasoning_effort": "low",
+}
+
+
+def _chat_chain(monkeypatch, **values):
+    monkeypatch.setattr(llm_module, "get_settings", lambda: _settings(**values))
+    llm_module.get_llm.cache_clear()
+    llm_module.get_chat_llm.cache_clear()
+    try:
+        return llm_module.get_llm(), llm_module.get_chat_llm()
+    finally:
+        llm_module.get_llm.cache_clear()
+        llm_module.get_chat_llm.cache_clear()
+
+
+def test_the_chat_model_leads_and_the_usual_chain_backs_it_up(monkeypatch):
+    usual, chat = _chat_chain(monkeypatch, **CHAT, llm_chat="anthropic", llm_chat_model="sonnet")
+    assert [p.model for p in usual.providers] == ["luna", "flash", "sonnet"]
+    assert [p.model for p in chat.providers] == ["sonnet", "luna", "flash"]
+    # One object per model, so a provider that is down for summaries is skipped by the chat as well.
+    assert chat.providers[0] is usual.providers[2]
+    # DeepSeek's share is about summaries: it does not take every second chat turn away from the chat model.
+    assert all(chat.for_run() is chat for _ in range(4)) and "leads" not in chat.label
+
+
+def test_the_chat_uses_the_usual_chain_without_a_model_or_key_of_its_own(monkeypatch):
+    assert _chat_chain(monkeypatch, **CHAT)[1] is None
+    no_key = {k: v for k, v in CHAT.items() if k != "anthropic_api_key"}
+    assert _chat_chain(monkeypatch, **no_key, llm_chat="anthropic", llm_chat_model="sonnet")[1] is None
+
+
+@pytest.mark.parametrize(
+    ("text", "wrong"),
+    [
+        ("0 bimbel terpetakan dibandingkan 12 di masing-masing dari 12 area serupa yang memiliki lebih banyak.", True),
+        ("There are 12 in each of the 12 similar areas.", True),
+        ("12 dari 12 area serupa memiliki lebih banyak bimbel.", False),
+        ("Dibanding 12 area serupa yang masing-masing punya lebih banyak bimbel, di sini belum ada.", False),
+        ("All 12 similar areas have more, and each open day needs 11 customers.", False),
+        ("Ke-12 area mirip punya lebih banyak; rata-rata 12,7.", False),
+    ],
+)
+def test_areas_counted_as_shops_are_caught(text, wrong):
+    assert bool(verifier.misread_counts(text)) is wrong

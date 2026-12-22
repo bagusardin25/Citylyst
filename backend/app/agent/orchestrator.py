@@ -113,6 +113,8 @@ class _RateLimiter:
 _settings = get_settings()
 CACHE = _Cache(_settings.agent_cache_size)
 LIMITER = _RateLimiter(_settings.agent_llm_runs_per_hour, _settings.agent_llm_runs_per_day)
+# Turns led by the chat's own model (llm.get_chat_llm); only a daily cap, the hourly one above still applies.
+CHAT_LIMITER = _RateLimiter(0, _settings.agent_llm_chat_runs_per_day)
 
 
 def _cache_key(region: RegionData, req: AgentRunRequest, llm: LLM) -> str:
@@ -152,7 +154,7 @@ def parse_narrative(text: str, run: Run, extra_sources: list) -> dict:
         + [s.get("label") for s in run.steps]
         + extra_sources
     )
-    flagged = verifier.check(text, allowed) + verifier.forecast_claims(text)
+    flagged = verifier.check(text, allowed) + verifier.forecast_claims(text) + verifier.misread_counts(text)
     clean = verifier.CITATION.sub("", text)
     clean = _OTHER_MARKERS.sub("", clean)
     clean = _MARKDOWN.sub("", clean)

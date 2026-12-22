@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from app import agent, engine, plan
 from app.agent import intent, revise
-from app.agent.llm import get_llm
+from app.agent.llm import get_chat_llm, get_llm
 from app.config import get_settings
 from app.schemas import (
     AgentDiscussRequest,
@@ -128,13 +128,15 @@ def _jsonable(value):
 def health() -> dict:
     regions = get_regions()
     llm = get_llm()
+    chat = get_chat_llm()
     return {
         "status": "ok",
         "regions": {rid: r.manifest["artifact_version"] for rid, r in regions.items()},
         "agent": {
             "narration": "llm" if llm else "template",
             "providers": llm.label if llm else None,
-            "status": llm.status() if llm else [],
+            "chat": chat.label if chat else None,  # None: the chat uses `providers`
+            "status": (chat or llm).status() if llm else [],
         },
     }
 

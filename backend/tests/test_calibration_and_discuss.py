@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import engine
-from app.agent import discuss
+from app.agent import discuss, orchestrator
 from app.agent.llm import Completion, LLMUnavailable, ToolCall
 from app.main import app
 from app.schemas import (
@@ -284,6 +284,36 @@ def test_discuss_llm_calls_tool_and_verifies_numbers(monkeypatch, sample_spot):
     assert events[-1]["data"]["latency_ms"] == 2
     assert events[-1]["data"]["flagged_numbers"] == []
     assert any(e["type"] == "step" and e["data"]["tool"] == "alternatives_at_cell" for e in events)
+
+
+def test_the_chat_model_answers_until_its_daily_cap(monkeypatch, sample_spot):
+    region, items = sample_spot
+    top = items[0]
+    req = AgentDiscussRequest(
+        city="surabaya",
+        message="Is this spot any good?",
+        budget_idr=50_000_000,
+        profile=UserProfile(**PROFILE),
+        selected=DiscussionSelectedSpot(
+            business_id=top["business_id"], h3_index=top["h3_index"], area_name=top["area_name"]
+        ),
+        data_mode="live",
+    )
+
+    def chain(name):
+        llm = _FakeLLM(*[lambda _m: f"Answer from {name}: walk the neighborhood before you sign a lease here."] * 3)
+        llm.name = name
+        return llm
+
+    usual, chat = chain("the usual model"), chain("the chat model")
+    monkeypatch.setattr(discuss, "get_llm", lambda: usual)
+    monkeypatch.setattr(discuss, "get_chat_llm", lambda: chat)
+    monkeypatch.setattr(orchestrator, "CHAT_LIMITER", orchestrator._RateLimiter(0, 2))
+    answers = [
+        asyncio.run(_collect(discuss.stream_discussion(region, req, client_key="test")))[-1]["data"]["text"] for _ in range(3)
+    ]
+    assert ["chat model" in a for a in answers] == [True, True, False]
+    assert "usual model" in answers[2]
 
 
 def test_discuss_llm_hallucinated_numbers_fall_back_to_template(monkeypatch, sample_spot):

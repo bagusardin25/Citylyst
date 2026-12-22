@@ -20,7 +20,7 @@ from collections.abc import AsyncIterator
 
 from app import engine
 from app.agent import intent, orchestrator, prompts, tools, verifier
-from app.agent.llm import LLM, Completion, LLMUnavailable, get_llm
+from app.agent.llm import LLM, Completion, LLMUnavailable, get_chat_llm, get_llm
 from app.config import get_settings
 from app.schemas import AgentDiscussRequest, CalibrateRequest
 from app.store import RegionData, get_regions
@@ -1111,8 +1111,10 @@ async def stream_discussion(
 
     if llm is not None and orchestrator.LIMITER.allow(client_key):
         llm_answer: dict | None = None
+        chat = get_chat_llm()
+        chain = chat if chat is not None and orchestrator.CHAT_LIMITER.allow(None) else llm
         try:
-            async for ev in _llm_discuss(run, llm.for_run(), language, lang_code):
+            async for ev in _llm_discuss(run, chain.for_run(), language, lang_code):
                 if ev["type"] == "_llm_done":
                     llm_answer = ev["data"]
                 else:
@@ -1403,7 +1405,7 @@ def _parse_discuss_reply(text: str, run: DiscussRun, extra_sources: list) -> dic
         + [s.get("label") for s in run.steps]
         + extra_sources
     )
-    flagged = verifier.check(text, allowed) + verifier.forecast_claims(text)
+    flagged = verifier.check(text, allowed) + verifier.forecast_claims(text) + verifier.misread_counts(text)
     for source in extra_sources:
         flagged += _stale_survey_figures(text, source)
     clean = _clean_discuss_markdown(text)
