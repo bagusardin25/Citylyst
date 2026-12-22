@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -27,6 +27,7 @@ import { pickFocusStep } from "@/lib/mapFocus";
 import { useI18n } from "@/lib/useI18n";
 import { useWorkspaceStore } from "@/stores/useWorkspaceStore";
 import type { AgentHealthStatus, AgentStepEvent, DiscussionMessage, Locale } from "@/types/citylyst";
+import { AdvisorText } from "./AdvisorText";
 import { PlanCard, planFromSteps } from "./PlanCard";
 
 const STEP_LABELS: Record<string, { en: string; id: string }> = {
@@ -58,69 +59,6 @@ function formatClock(iso: string): string {
   if (Number.isNaN(date.getTime())) return "";
   const time = date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
   return `${time.replace(":", ".")} WIB`;
-}
-
-/** Safe React inline formatter for **bold** segments (zero dangerouslySetInnerHTML). */
-function renderInlineBold(text: string) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((part, idx) => {
-    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
-      return (
-        <strong key={idx} className="font-semibold text-ink">
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-    return <Fragment key={idx}>{part}</Fragment>;
-  });
-}
-
-/** Renders structured ChatGPT/Claude-style paragraphs, **bold** emphasis, and '- ' bullets safely. */
-function FormattedReply({ text }: { text: string }) {
-  const blocks = text
-    .split(/\n{2,}/)
-    .map((b) => b.trim())
-    .filter(Boolean);
-
-  return (
-    <div className="space-y-2.5 text-[13.5px] leading-[1.65] text-ink">
-      {blocks.map((block, bIdx) => {
-        const lines = block
-          .split("\n")
-          .map((l) => l.trim())
-          .filter(Boolean);
-        const groups: { type: "p" | "ul"; items: string[] }[] = [];
-        for (const line of lines) {
-          const isBullet = /^[-*•]\s+/.test(line);
-          const cleanLine = isBullet ? line.replace(/^[-*•]\s+/, "") : line;
-          const kind = isBullet ? "ul" : "p";
-          const last = groups[groups.length - 1];
-          if (last && last.type === kind) {
-            last.items.push(cleanLine);
-          } else {
-            groups.push({ type: kind, items: [cleanLine] });
-          }
-        }
-        return (
-          <div key={bIdx} className="space-y-1.5">
-            {groups.map((group, gIdx) =>
-              group.type === "ul" ? (
-                <ul key={gIdx} className="space-y-1 pl-4">
-                  {group.items.map((item, iIdx) => (
-                    <li key={iIdx} className="relative pl-1 before:absolute before:-left-3 before:top-[0.62em] before:size-1.5 before:rounded-full before:bg-signal/70">
-                      {renderInlineBold(item)}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p key={gIdx}>{renderInlineBold(group.items.join(" "))}</p>
-              ),
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
 }
 
 function StepAuditList({ steps }: { steps: AgentStepEvent[] }) {
@@ -390,7 +328,7 @@ function MessageRow({
 
         {/* AI answer card */}
         <div className="rounded-2xl rounded-tl-sm border border-hairline bg-surface px-4 py-3 shadow-[0_1px_3px_rgba(22,21,19,0.04)]">
-          <FormattedReply text={message.text} />
+          <AdvisorText text={message.text} className="text-[13.5px] leading-[1.65] text-ink" />
 
           {message.flagged_numbers && message.flagged_numbers.length > 0 && (
             <p className="mt-2.5 flex items-start gap-1.5 rounded-lg border border-avoid/30 bg-avoid/5 px-2.5 py-1.5 text-[11.5px] text-avoid">

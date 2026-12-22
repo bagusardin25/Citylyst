@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, CheckSquare, Eye, Printer, ShieldCheck, Sparkles, Square } from "lucide-react";
+import { AdvisorText } from "@/components/agent/AdvisorText";
 import { Button, FixtureBadge, MonoLabel, SourceTag, cx } from "@/components/blueprint/primitives";
 import { BrandMark, LocaleToggle } from "@/components/layout/TopNav";
 import {
@@ -947,7 +948,7 @@ export function BlueprintDocument() {
                       <p className="font-semibold text-ink">
                         {bi("Q:", "T:")} {note.question}
                       </p>
-                      <p className="mt-0.5 whitespace-pre-line leading-snug text-ink-2">{note.answer.replace(/\*\*/g, "")}</p>
+                      <AdvisorText text={note.answer} className="mt-0.5 leading-snug text-ink-2" />
                     </li>
                   ))}
                 </ul>
