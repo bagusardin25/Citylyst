@@ -4,9 +4,12 @@
 
 ### *Find the business your city is missing.*
 
-**An auditable spatial AI advisor that turns open geospatial data, spatial statistics, and grounded tool-calling LLMs into actionable, stress-tested launch plans for Indonesian micro-business owners.**
+**An AI advisor that tells first-time shop owners which business their neighbourhood is missing, and where.**<br>
+It scores 13,521 city blocks in Surabaya, Malang and Lumajang for 16 kinds of small business, and checks every AI figure against open data.
 
-Built by **Bagus Ardin Prayoga** · **Telkom University Surabaya**
+<sub>Spatial statistics on open geospatial data · a tool-calling Claude agent that is not allowed to invent a number · stress-tested launch plans for Indonesian micro-businesses</sub>
+
+Built for **SLAY HACKS 2026** by **Bagus Ardin Prayoga** (Telkom University Surabaya) and **Grady Lu**
 
 [![Live App](https://img.shields.io/badge/Live_Demo-citylyst.vercel.app-E84E1B?style=for-the-badge&logo=vercel&logoColor=white)](https://citylyst.vercel.app)
 [![Watch Demo Video](https://img.shields.io/badge/Demo_Video-Watch_on_YouTube-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/1DfA-gJOarI)
@@ -17,15 +20,15 @@ Built by **Bagus Ardin Prayoga** · **Telkom University Surabaya**
 [![Open Data](https://img.shields.io/badge/Data-100%25_Open_Licensed-4B5563?style=for-the-badge)](#open-data-sources--licenses)
 [![License: MIT](https://img.shields.io/badge/License-MIT-6B7280?style=for-the-badge)](LICENSE)
 
-[Live Demo & Video](#live-demo--walkthrough-video) • [Why It Matters](#why-citylyst) • [How It Works](#system-architecture) • [4 Modes & Features](#four-decision-modes-on-one-engine) • [Measured Validation](#spatial-statistics--measured-validation) • [Responsible AI](#ai-agent-architecture--responsible-ai) • [Quick Start](#getting-started)
+[Try It in 60 Seconds](#try-it-in-60-seconds) • [At a Glance](#at-a-glance-for-judges) • [Live Demo & Video](#live-demo--walkthrough-video) • [Why It Matters](#why-citylyst) • [How It Works](#system-architecture) • [4 Modes & Features](#four-decision-modes-on-one-engine) • [Measured Validation](#spatial-statistics--measured-validation) • [Responsible AI](#ai-agent-architecture--responsible-ai) • [Quick Start](#getting-started)
 
 </div>
 
 ---
 
-> ### AI turns complex city data into clear answers. Every figure is verified before you see it.
+> ### In one part of Surabaya the open map shows 19 tutoring centres, where similar areas have about one. Two kilometres away it shows none, where similar areas have about 13.
 >
-> Every score, 12-peer neighborhood comparison, licensing rule, field-survey recalculation, and break-even stress test in Citylyst is computed deterministically by auditable geospatial and financial tools. The LLM plans follow-up investigations and writes cited bilingual advice — and a deterministic **numeric & language verifier** checks every figure against raw tool outputs before it ever reaches the user.
+> Citylyst finds gaps like this for people about to put their savings into a small business. Every score, 12-peer neighborhood comparison, licensing rule, field-survey recalculation and break-even stress test is computed deterministically by auditable geospatial and financial tools. AI turns those results into clear answers in English or Indonesian, plans follow-up investigations, and a deterministic **numeric & language verifier** checks every figure against raw tool outputs before it ever reaches the user.
 
 ---
 
@@ -38,6 +41,37 @@ Built by **Bagus Ardin Prayoga** · **Telkom University Surabaya**
 **[▶ Watch the Full Demo Video on YouTube](https://youtu.be/1DfA-gJOarI)** · **[🌐 Try the Live Web App (`citylyst.vercel.app`)](https://citylyst.vercel.app)** · **[🩺 Live API Health](https://api-production-c82346af.up.railway.app/health)**
 
 </div>
+
+---
+
+## Try It in 60 Seconds
+
+No sign-up. It opens in English, with Indonesian one click away, and works on a phone.
+
+1. Open **[citylyst.vercel.app](https://citylyst.vercel.app)** and click **Try Mr. A's example**: Rp50M (about $3,100) in Surabaya.
+2. In about 10 seconds you get five business ideas on a 3D map. #1 is a tutoring centre in Alon-Alon Contong: none on the map, about 13 in similar areas.
+3. Click **#1**. Its score opens into its parts, next to the 12 areas it was compared with.
+4. Click **Compare #1 vs #2**, or type your own question. Claude answers with the engine's figures.
+5. Click **Make a business plan for #1** for start-up costs, permits, a stress test and a 30-day plan.
+
+---
+
+## At a Glance for Judges
+
+| Area | Citylyst | Where to look |
+|---|---|---|
+| **Problem** | People with Rp15M to Rp150M in savings (about $930 to $9,300) pick a business by feeling or by copying a trend. The location tools chains use cost thousands of dollars a year, and a general chatbot can make up the numbers. | [Why Citylyst?](#why-citylyst) |
+| **Solution** | One sentence in, a place out: what to open, where, where not to, and a plan with the costs. | [Four modes](#four-decision-modes-on-one-engine) |
+| **Innovation** | It answers *what* and *where* together. Each of 13,521 city blocks is compared with the 12 most similar blocks in the same city, for 16 kinds of small business. The owner then checks the street, and the score updates. | [`engine.py`](backend/app/engine.py) |
+| **Technical execution** | A Python data pipeline turns open maps into 35,456 businesses and 10,994 landmarks on an Uber H3 grid. A Poisson demand model is tested by hiding whole blocks of the city. A FastAPI engine and a Next.js app with a 3D map, covered by 560 automated tests. | [`pipeline/steps/`](backend/pipeline/steps/), [tests](#testing--contract-verification) |
+| **AI integration** | Claude Sonnet 5.6 leads the advisor chat and calls the engine through 14 tools. GPT-6 Luna writes the short summaries, with DeepSeek as backup. In the data pipeline, a language model sorted 3,784 unclear shop labels. | [`discuss.py`](backend/app/agent/discuss.py), [`classify_llm.py`](backend/pipeline/steps/classify_llm.py) |
+| **Responsible AI** | Rankings, the avoid list and the plans are computed before any AI runs. Every number the AI writes is matched against tool output; after one failed rewrite the user gets a plain summary instead. Without AI, the map, scores and plans still work. | [`verifier.py`](backend/app/agent/verifier.py), `test_recommendations_do_not_depend_on_the_llm` |
+| **Design and experience** | English or Indonesian, desktop or phone. Taller means more demand, orange means fewer rivals than similar areas. Every score opens into its parts, and the plan prints. | [Live app](https://citylyst.vercel.app) |
+| **Real-world impact** | Surabaya, Malang and Lumajang, about 5 million people, on one engine. It also lists where *not* to open, and sends the owner to count rivals on the street before spending. | [Field calibration](#3-ground-truth-field-calibration-studio-post-citiesidfield-context-post-citiesidcalibrate) |
+| **Evidence** | With whole blocks of the city hidden, 60.3% of the hidden shops in Surabaya fall in its top 25% of areas: 2.4 times random selection, and above population density (53.8%). Counting nearby businesses does about as well (60.2%), and we publish that too. | [Measured validation](#spatial-statistics--measured-validation), [`spatial_cv.py`](backend/pipeline/steps/spatial_cv.py) |
+| **Built during SLAY HACKS** | Repository created on 26 Nov 2026, built from scratch during the hackathon, MIT licence. | [Commit history](https://github.com/bagusardin25/Citylyst/commits/main) |
+
+Citylyst puts four kinds of work into one product: **business** (permits with KBLI 2025 codes, break-even, stress tests), **data science** (spatial statistics on open data), **software engineering** (a tested API and web app) and **AI** (an agent that is not allowed to invent a number).
 
 ---
 
@@ -419,6 +453,6 @@ Citylyst uses **100% openly licensed data** with full attribution on the map, me
 
 ## License & Author
 
-Built for **SLAY HACKS 2026** by **Bagus Ardin Prayoga** ([@bagusardin25](https://github.com/bagusardin25)), **Telkom University Surabaya**.
+Built for **SLAY HACKS 2026** by **Bagus Ardin Prayoga** ([@bagusardin25](https://github.com/bagusardin25)), **Telkom University Surabaya**, and **Grady Lu**.
 
 Licensed under the **MIT License** — see [`LICENSE`](LICENSE) for details.
